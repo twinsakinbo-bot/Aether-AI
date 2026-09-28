@@ -42,10 +42,16 @@ export function isPrivateIPv4(ip: string): boolean {
   if ((n >>> 16) === 0xac10) return true; // 172.16.0.0/12  <-- was missing
   if ((n >>> 16) === 0xc0a8) return true; // 192.168.0.0/16
   if ((n >>> 16) === 0xa9fe) return true; // 169.254.0.0/16 link-local + metadata
-  if ((n >>> 24) === 100 && (n >>> 8) % 256 >= 64 && (n >>> 8) % 256 <= 127) return true; // 100.64/10 CGNAT
+  // 100.64.0.0/10 CGNAT (RFC 6598). The range is fixed by octets 1-2, so the
+  // second octet is (n >>> 16) & 0xff -- reading the *third* octet checked the
+  // wrong range entirely: it missed 100.64/10 and blocked public 100.0.x.x.
+  const secondOctet = (n >>> 16) & 0xff;
+  if ((n >>> 24) === 100 && secondOctet >= 64 && secondOctet <= 127) return true;
   if ((n >>> 20) === 0xac1) return true; // 172.31/16 covered by the /12 above
   if ((n >>> 16) === 0xa9c0) return true; // 169.192/16 (non-standard)
-  if ((n >>> 4) === 0xe000000) return true; // 224.0.0.0/4 multicast
+  // 224.0.0.0/4 multicast = 224.0.0.0 - 239.255.255.255, i.e. top nibble 0xe.
+  // The old mask (n >>> 4) === 0xe000000 is a /8 and only matched 224.x.x.x.
+  if ((n >>> 28) === 0xe) return true;
   if (n >= 0xf0000000) return true; // 240.0.0.0/4 reserved + 255.255.255.255
 
   return false;

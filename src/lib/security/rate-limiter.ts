@@ -44,20 +44,27 @@ function trustingProxy(): boolean {
   return Boolean(process.env.VERCEL);
 }
 
+/**
+ * Enforces the hard entry cap. This MUST run on every insert, not inside the
+ * throttled sweep: the sweep only fires once a minute, so a fast flood of
+ * forged identities could grow the map without bound in between and exhaust
+ * memory. Evicting the oldest entries is O(n log n), so it only runs once the
+ * cap is actually exceeded.
+ */
+function enforceCap(): void {
+  if (rateLimitMap.size <= MAX_ENTRIES) return;
+  const byAge = [...rateLimitMap.entries()].sort((a, b) => a[1].lastSeen - b[1].lastSeen);
+  for (let i = 0; i < rateLimitMap.size - MAX_ENTRIES; i++) {
+    rateLimitMap.delete(byAge[i][0]);
+  }
+}
+
+/** Throttled expiry of stale records. Cheap; safe to skip between sweeps. */
 function sweep(now: number): void {
   if (now - lastSweep < SWEEP_INTERVAL_MS) return;
   lastSweep = now;
   for (const [key, record] of rateLimitMap) {
     if (now > record.resetAt) rateLimitMap.delete(key);
-  }
-  // Hard cap so forged headers cannot grow the map without bound.
-  if (rateLimitMap.size > MAX_ENTRIES) {
-    const byAge = [...rateLimitMap.entries()].sort(
-      (a, b) => a[1].lastSeen - b[1].lastSeen
-    );
-    for (let i = 0; i < rateLimitMap.size - MAX_ENTRIES; i++) {
-      rateLimitMap.delete(byAge[i][0]);
-    }
   }
 }
 
@@ -104,6 +111,7 @@ export function checkRateLimit(
 
   if (!record || now > record.resetAt) {
     rateLimitMap.set(identifier, { count: 1, resetAt: now + windowMs, lastSeen: now });
+    enforceCap();
     return {
       allowed: true,
       remaining: Math.max(0, limit - 1),
