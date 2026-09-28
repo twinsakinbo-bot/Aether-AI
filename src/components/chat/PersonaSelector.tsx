@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useRef, useEffect } from 'react';
-import { ChevronDown, Sparkles, Code, BookOpen, PenTool, Check } from 'lucide-react';
+import { ChevronDown, Layers, Code, BookOpen, PenTool, Check } from 'lucide-react';
 
 export interface Persona {
   id: string;
@@ -18,7 +18,7 @@ export const PERSONAS: Persona[] = [
     name: 'Aether 4o',
     badge: 'Smart & Fast',
     description: 'Great for everyday tasks, code, creative writing & logic.',
-    icon: Sparkles,
+    icon: Layers,
     systemPrompt: `You are Aether, a highly capable AI assistant. Give accurate answers and explain complex ideas clearly.`,
   },
   {
@@ -52,7 +52,10 @@ interface PersonaSelectorProps {
   onSelectPersona: (persona: Persona) => void;
 }
 
-export function PersonaSelector({ selectedPersona, onSelectPersona }: PersonaSelectorProps) {
+export function PersonaSelector({
+  selectedPersona,
+  onSelectPersona,
+}: PersonaSelectorProps) {
   const [isOpen, setIsOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
 
@@ -82,9 +85,9 @@ export function PersonaSelector({ selectedPersona, onSelectPersona }: PersonaSel
       </button>
 
       {isOpen && (
-        <div className="absolute left-0 top-full mt-1.5 w-72 rounded-2xl bg-white/90 dark:bg-[#181c28]/95 backdrop-blur-xl border border-slate-200 dark:border-white/10 shadow-2xl z-50 p-1.5 space-y-1 animate-in fade-in duration-150">
+        <div className="absolute left-0 top-full mt-1.5 w-72 rounded-2xl bg-white dark:bg-[#141414] border border-slate-200 dark:border-white/10 shadow-2xl z-50 p-1.5 space-y-1 animate-in fade-in duration-150">
           <div className="px-3 py-1.5 text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
-            Select Model & Persona
+            Select Persona
           </div>
           {PERSONAS.map((p) => {
             const PIcon = p.icon;
@@ -98,17 +101,17 @@ export function PersonaSelector({ selectedPersona, onSelectPersona }: PersonaSel
                 }}
                 className={`w-full flex items-start gap-3 p-2.5 rounded-xl text-left transition-all ${
                   isSelected
-                    ? 'bg-cyan-500/10 dark:bg-white/10 text-slate-900 dark:text-white'
+                    ? 'bg-slate-100 dark:bg-white/[0.08] text-slate-900 dark:text-white'
                     : 'hover:bg-slate-50 dark:hover:bg-white/5 text-slate-700 dark:text-slate-300'
                 }`}
               >
-                <div className="p-1.5 rounded-lg bg-cyan-500/10 text-cyan-500 shrink-0 mt-0.5">
+                <div className="p-1.5 rounded-lg bg-slate-100 dark:bg-white/[0.06] text-slate-600 dark:text-[#8a8a8a] shrink-0 mt-0.5">
                   <PIcon className="w-4 h-4" />
                 </div>
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center justify-between">
                     <span className="text-sm font-semibold">{p.name}</span>
-                    {isSelected && <Check className="w-4 h-4 text-cyan-500" />}
+                    {isSelected && <Check className="w-4 h-4 text-slate-700 dark:text-[#ededed]" />}
                   </div>
                   <p className="text-xs text-slate-500 dark:text-slate-400 line-clamp-2 mt-0.5">
                     {p.description}

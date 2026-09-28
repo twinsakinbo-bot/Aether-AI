@@ -7,16 +7,21 @@ import { MessageList, MessageItem } from './MessageList';
 import { MessageComposer } from '../composer/MessageComposer';
 import { DiagnosticsModal } from '../diagnostics/DiagnosticsModal';
 import { PersonaSelector, PERSONAS, Persona } from './PersonaSelector';
+import { ModelSelector } from './ModelSelector';
 import { ExportChatModal } from './ExportChatModal';
 import { AuthModal } from '../auth/AuthModal';
 import { CanvasViewer } from '../canvas/CanvasViewer';
 import { VoiceModeModal } from '../voice/VoiceModeModal';
-import { ThemeProvider } from '../theme/ThemeProvider';
+
+import { CommandPalette } from '../command/CommandPalette';
 import { ExtractedFileAttachment } from '@/lib/utils/file-parser';
 import { getUserProfile, saveUserProfile, UserProfile } from '@/lib/auth/user-context';
 import { getSupabase, isSupabaseConfigured } from '@/lib/supabase/client';
 import { Tooltip } from '../ui/Tooltip';
-import { Share2, PanelLeft } from 'lucide-react';
+import { Share2, PanelLeft, Command, Settings } from 'lucide-react';
+import Link from 'next/link';
+import { getPreferredModelId } from '@/lib/ai/models';
+import { getMemories } from '@/lib/memory/memory';
 
 export function ChatContent() {
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
@@ -30,7 +35,10 @@ export function ChatContent() {
   const [isExportOpen, setIsExportOpen] = useState(false);
   const [isAuthOpen, setIsAuthOpen] = useState(false);
   const [isVoiceModeOpen, setIsVoiceModeOpen] = useState(false);
+  const [isCommandOpen, setIsCommandOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<'chat' | 'work'>('chat');
+  const [usage, setUsage] = useState<{ tokens: number; latencyMs: number } | null>(null);
+  const [toolActivity, setToolActivity] = useState<{ tool: string; status: 'running' | 'done' }[]>([]);
 
   // Canvas Split-Screen state
   const [canvasState, setCanvasState] = useState<{
@@ -51,8 +59,26 @@ export function ChatContent() {
     isGuest: true,
   });
   const [selectedPersona, setSelectedPersona] = useState<Persona>(PERSONAS[0]);
+  const [selectedModel, setSelectedModel] = useState<string>(process.env.GATEWAY_MODEL || 'inclusionai/ling-3.0-flash-fin');
 
   const abortControllerRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    const preferred = getPreferredModelId();
+    const persona = PERSONAS.find((p) => p.id === preferred);
+    if (persona) setSelectedPersona(persona);
+  }, []);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setIsCommandOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   useEffect(() => {
     setUserProfile(getUserProfile());
@@ -75,6 +101,11 @@ export function ChatContent() {
             };
             setUserProfile(prof);
             saveUserProfile(prof);
+            fetch('/api/auth/sync', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ id: prof.id, email: prof.email, name: prof.name }),
+            }).catch(() => {});
           }
         });
 
@@ -93,6 +124,11 @@ export function ChatContent() {
             };
             setUserProfile(prof);
             saveUserProfile(prof);
+            fetch('/api/auth/sync', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ id: prof.id, email: prof.email, name: prof.name }),
+            }).catch(() => {});
           } else if (event === 'SIGNED_OUT') {
             const guestProf: UserProfile = {
               name: 'Guest',
@@ -111,18 +147,25 @@ export function ChatContent() {
     }
   }, []);
 
-  const fetchConversations = useCallback(async (query?: string) => {
-    try {
-      const url = query ? `/api/conversations?q=${encodeURIComponent(query)}` : '/api/conversations';
-      const res = await fetch(url);
-      if (res.ok) {
-        const json = await res.json();
-        setConversations(json.conversations || []);
+  const fetchConversations = useCallback(
+    async (query?: string) => {
+      try {
+        const params = new URLSearchParams();
+        if (query) params.set('q', query);
+        if (userProfile.id) params.set('userId', userProfile.id);
+        const qs = params.toString();
+        const url = qs ? `/api/conversations?${qs}` : '/api/conversations';
+        const res = await fetch(url);
+        if (res.ok) {
+          const json = await res.json();
+          setConversations(json.conversations || []);
+        }
+      } catch {
+        // Ignore
       }
-    } catch {
-      // Ignore
-    }
-  }, []);
+    },
+    [userProfile.id]
+  );
 
   useEffect(() => {
     fetchConversations(searchQuery);
@@ -195,15 +238,32 @@ export function ChatContent() {
     }
   };
 
+  const handleMoveToFolder = async (id: string, folder: string | null) => {
+    try {
+      await fetch(`/api/conversations/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ folder }),
+      });
+      fetchConversations(searchQuery);
+    } catch {
+      // Ignore
+    }
+  };
+
   const handleSend = async (
     userContent: string,
     attachments?: ExtractedFileAttachment[],
-    customMessagesHistory?: MessageItem[]
+    customMessagesHistory?: MessageItem[],
+    modelOverride?: string
   ): Promise<string | void> => {
     if ((!userContent.trim() && (!attachments || attachments.length === 0)) || isGenerating) return;
 
     setInput('');
     setIsGenerating(true);
+    setUsage(null);
+    setToolActivity([]);
+    const requestStart = Date.now();
 
     const baseHistory = customMessagesHistory || messages;
     let displayContent = userContent;
@@ -243,23 +303,31 @@ export function ChatContent() {
           systemPrompt: effectiveSystemPrompt,
           messages: updatedMessages.map((m) => ({ role: m.role, content: m.content })),
           attachments,
-          userProfile: {
-            userName: userProfile.name,
-            userRole: userProfile.role,
-            customInstructions: userProfile.customInstructions,
-          },
-        }),
+          model: modelOverride || selectedModel,
+           userId: userProfile.id,
+           memories: getMemories().map((m) => m.text),
+           userProfile: {
+             userName: userProfile.name,
+             userRole: userProfile.role,
+             customInstructions: userProfile.customInstructions,
+           },
+         }),
         signal: controller.signal,
       });
 
       if (!res.ok) {
         const errorText = await res.text();
         let errorMessage = 'Failed to stream response';
+        let errorCode: string | undefined;
         try {
           const errJson = JSON.parse(errorText);
           if (errJson.error) errorMessage = errJson.error;
+          if (errJson.code) errorCode = errJson.code;
         } catch {
           // Fallback
+        }
+        if (errorCode === 'model_upgrade_required' && typeof window !== 'undefined') {
+          window.location.href = '/pricing';
         }
         throw new Error(errorMessage);
       }
@@ -307,6 +375,14 @@ export function ChatContent() {
                 };
                 return next;
               });
+            } else if (data.type === 'tool' && data.tool) {
+              setToolActivity((prev) => [...prev, { tool: data.tool, status: 'running' }]);
+            } else if (data.type === 'tool_result' && data.tool) {
+              setToolActivity((prev) =>
+                prev.map((t) =>
+                  t.tool === data.tool ? { ...t, status: 'done' as const } : t
+                )
+              );
             } else if (data.type === 'error') {
               setMessages((prev) => {
                 const next = [...prev];
@@ -323,6 +399,11 @@ export function ChatContent() {
           }
         }
       }
+
+      const approxTokens = Math.round(
+        (updatedMessages.reduce((sum, m) => sum + m.content.length, 0) + currentContent.length) / 4
+      );
+      setUsage({ tokens: approxTokens, latencyMs: Date.now() - requestStart });
 
       return fullGeneratedResponse;
     } catch (err: unknown) {
@@ -352,7 +433,7 @@ export function ChatContent() {
     }
   };
 
-  const handleRegenerate = () => {
+  const handleRegenerate = (modelOverride?: string) => {
     if (messages.length < 2) return;
     const lastUserIdx = [...messages].reverse().findIndex((m) => m.role === 'user');
     if (lastUserIdx === -1) return;
@@ -361,7 +442,12 @@ export function ChatContent() {
     const lastUserMsg = messages[actualIdx];
     const previousHistory = messages.slice(0, actualIdx);
 
-    handleSend(lastUserMsg.content, undefined, previousHistory);
+    handleSend(lastUserMsg.content, undefined, previousHistory, modelOverride);
+  };
+
+  const handleRegenerateWithModel = (modelId: string) => {
+    setSelectedModel(modelId);
+    handleRegenerate(modelId);
   };
 
   const handleEditPrompt = (newPrompt: string) => {
@@ -388,7 +474,7 @@ export function ChatContent() {
     : 'Aether AI';
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-white dark:bg-[#212121] text-slate-900 dark:text-[#ececec]">
+    <div className="flex h-screen w-screen overflow-hidden bg-white dark:bg-[#0a0a0a] text-slate-900 dark:text-[#ededed]">
       {/* Sidebar Component */}
       <Sidebar
         conversations={conversations}
@@ -399,6 +485,7 @@ export function ChatContent() {
         onDeleteConversation={handleDeleteConversation}
         onTogglePinConversation={handleTogglePinConversation}
         onRenameConversation={handleRenameConversation}
+        onMoveToFolder={handleMoveToFolder}
         onOpenDiagnostics={() => setIsDiagnosticsOpen(true)}
         onOpenAuthModal={() => setIsAuthOpen(true)}
         searchQuery={searchQuery}
@@ -410,7 +497,7 @@ export function ChatContent() {
       {/* Main Container + Canvas Split Screen */}
       <div className="flex-1 flex min-w-0 h-full overflow-hidden relative">
         {/* Chat Main Canvas */}
-        <div className="flex-1 flex flex-col h-full min-w-0 bg-white dark:bg-[#212121] relative">
+        <div className="flex-1 flex flex-col h-full min-w-0 bg-white dark:bg-[#0a0a0a] relative">
           {/* Top Bar */}
           <header className="h-12 border-b border-transparent px-4 flex items-center justify-between shrink-0 select-none z-10">
             <div className="flex items-center gap-2">
@@ -426,20 +513,34 @@ export function ChatContent() {
               )}
 
               <PersonaSelector
-                selectedPersona={selectedPersona}
-                onSelectPersona={setSelectedPersona}
+                 selectedPersona={selectedPersona}
+                 onSelectPersona={setSelectedPersona}
+               />
+              <div className="hidden sm:block h-4 w-px bg-slate-200 dark:bg-white/10 mx-1" />
+              <ModelSelector
+                selectedModel={selectedModel}
+                onSelectModel={setSelectedModel}
+                plan={userProfile.plan || 'free'}
+                onUpgradeRequired={() => {
+                  if (typeof window !== 'undefined') window.location.href = '/pricing';
+                }}
               />
+              {usage && (
+                <span className="hidden lg:inline text-[11px] text-slate-400 dark:text-[#5a5a5a] tabular-nums">
+                  {usage.tokens.toLocaleString()} tok · {(usage.latencyMs / 1000).toFixed(1)}s
+                </span>
+              )}
             </div>
 
-            {/* Top Center Pill Switcher [ Chat ] [ + Work ] */}
-            <div className="flex items-center p-0.5 rounded-full bg-slate-100 dark:bg-[#171717] border border-slate-200 dark:border-white/5 text-xs font-medium">
+            {/* Top Center Segmented Switcher */}
+            <div className="flex items-center p-0.5 rounded-lg bg-slate-100 dark:bg-[#141414] border border-slate-200 dark:border-white/[0.07] text-xs font-medium">
               <Tooltip content="General conversational assistant" side="bottom">
                 <button
                   onClick={() => setActiveTab('chat')}
-                  className={`px-3.5 py-1 rounded-full transition-all ${
+                  className={`px-3 py-1 rounded-md transition-all ${
                     activeTab === 'chat'
-                      ? 'bg-white dark:bg-[#2f2f2f] text-slate-900 dark:text-[#ececec] shadow-sm'
-                      : 'text-slate-500 dark:text-[#8e8e8e] hover:text-slate-800 dark:hover:text-[#ececec]'
+                      ? 'bg-white dark:bg-[#242424] text-slate-900 dark:text-[#ededed] shadow-sm'
+                      : 'text-slate-500 dark:text-[#8a8a8a] hover:text-slate-800 dark:hover:text-[#ededed]'
                   }`}
                 >
                   Chat
@@ -448,13 +549,13 @@ export function ChatContent() {
               <Tooltip content="Coding, architecture & debug mode" side="bottom">
                 <button
                   onClick={() => setActiveTab('work')}
-                  className={`px-3.5 py-1 rounded-full transition-all ${
+                  className={`px-3 py-1 rounded-md transition-all ${
                     activeTab === 'work'
-                      ? 'bg-white dark:bg-[#2f2f2f] text-slate-900 dark:text-[#ececec] shadow-sm'
-                      : 'text-slate-500 dark:text-[#8e8e8e] hover:text-slate-800 dark:hover:text-[#ececec]'
+                      ? 'bg-white dark:bg-[#242424] text-slate-900 dark:text-[#ededed] shadow-sm'
+                      : 'text-slate-500 dark:text-[#8a8a8a] hover:text-slate-800 dark:hover:text-[#ededed]'
                   }`}
                 >
-                  + Work
+                  Work
                 </button>
               </Tooltip>
             </div>
@@ -474,7 +575,7 @@ export function ChatContent() {
           </header>
 
           {/* Content Body */}
-          <div className="flex-1 overflow-y-auto">
+          <div className={`flex-1 min-h-0 ${messages.length === 0 ? 'overflow-y-auto' : 'overflow-hidden'}`}>
             {messages.length === 0 ? (
               <HomeScreen
                 input={input}
@@ -484,17 +585,39 @@ export function ChatContent() {
                 }
                 onStop={handleStop}
                 isGenerating={isGenerating}
-                userName={userProfile.name}
+                userName={userProfile.name && userProfile.name !== 'T.boy' ? userProfile.name : undefined}
                 onOpenVoiceMode={() => setIsVoiceModeOpen(true)}
               />
             ) : (
-              <MessageList
-                messages={messages}
-                isGenerating={isGenerating}
-                onRegenerate={handleRegenerate}
-                onEditPrompt={handleEditPrompt}
-                onOpenCanvas={handleOpenCanvas}
-              />
+              <>
+                {toolActivity.length > 0 && (
+                  <div className="max-w-3xl mx-auto px-4 pt-4 flex flex-wrap gap-2">
+                    {toolActivity.map((t, i) => (
+                      <span
+                        key={`${t.tool}-${i}`}
+                        className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs border border-slate-200 dark:border-white/[0.08] bg-white dark:bg-[#141414] text-slate-600 dark:text-[#b4b4b4]"
+                      >
+                        <span
+                          className={`w-1.5 h-1.5 rounded-full ${
+                            t.status === 'running'
+                              ? 'bg-amber-500 animate-pulse'
+                              : 'bg-emerald-500'
+                          }`}
+                        />
+                        {t.status === 'running' ? `Running ${t.tool}…` : `Used ${t.tool}`}
+                      </span>
+                    ))}
+                  </div>
+                )}
+                <MessageList
+                  messages={messages}
+                  isGenerating={isGenerating}
+                  onRegenerate={handleRegenerate}
+                  onRegenerateWithModel={handleRegenerateWithModel}
+                  onEditPrompt={handleEditPrompt}
+                  onOpenCanvas={handleOpenCanvas}
+                />
+              </>
             )}
           </div>
 
@@ -534,6 +657,7 @@ export function ChatContent() {
         onClose={() => setIsExportOpen(false)}
         title={activeTitle}
         messages={messages}
+        conversationId={activeId}
       />
 
       {/* Auth & Personalization Modal */}
@@ -549,14 +673,24 @@ export function ChatContent() {
         onClose={() => setIsVoiceModeOpen(false)}
         onSendMessage={(text) => handleSend(text)}
       />
+
+      {/* Command Palette */}
+      <CommandPalette
+        isOpen={isCommandOpen}
+        onClose={() => setIsCommandOpen(false)}
+        conversations={conversations}
+        onSelectConversation={loadConversation}
+        onNewChat={handleNewChat}
+        onOpenSettings={() => {
+          window.location.href = '/settings';
+        }}
+        onOpenDiagnostics={() => setIsDiagnosticsOpen(true)}
+        onOpenExport={() => setIsExportOpen(true)}
+      />
     </div>
   );
 }
 
 export function ChatContainer() {
-  return (
-    <ThemeProvider>
-      <ChatContent />
-    </ThemeProvider>
-  );
+  return <ChatContent />;
 }

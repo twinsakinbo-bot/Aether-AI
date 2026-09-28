@@ -75,7 +75,7 @@ function CodeBlock({
                 onClick={() => onOpenCanvas(cleanCode, language)}
                 className="flex items-center gap-1.5 px-2.5 py-1 rounded-md hover:bg-white/10 text-slate-300 hover:text-white transition-colors"
               >
-                <Code2 className="w-3.5 h-3.5 text-blue-400" />
+                <Code2 className="w-3.5 h-3.5 text-slate-400" />
                 <span>Canvas</span>
               </button>
             </Tooltip>
@@ -88,8 +88,8 @@ function CodeBlock({
             >
               {copied ? (
                 <>
-                  <Check className="w-3.5 h-3.5 text-blue-400" />
-                  <span className="text-blue-400">Copied</span>
+                  <Check className="w-3.5 h-3.5 text-emerald-400" />
+                  <span className="text-emerald-400">Copied</span>
                 </>
               ) : (
                 <>
@@ -132,7 +132,7 @@ export function MarkdownRenderer({ content, onOpenCanvas }: MarkdownRendererProp
             if (isInline) {
               return (
                 <code
-                  className="px-1.5 py-0.5 rounded text-xs font-mono bg-slate-200 dark:bg-white/10 text-blue-500 dark:text-blue-400"
+                  className="px-1.5 py-0.5 rounded text-xs font-mono bg-slate-200 dark:bg-white/10 text-slate-700 dark:text-[#ededed]"
                   {...props}
                 >
                   {rawText || children}
@@ -177,7 +177,7 @@ export function MarkdownRenderer({ content, onOpenCanvas }: MarkdownRendererProp
                 href={href}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-blue-500 hover:underline hover:text-blue-400"
+                className="text-slate-700 dark:text-[#ededed] hover:underline"
               >
                 {children}
               </a>

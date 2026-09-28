@@ -1,4 +1,6 @@
 import { AIProvider, AIResponse, AIStreamChunk, GenerationOptions, Message } from './types';
+import { CloudflareProvider } from './providers/cloudflare';
+import { GatewayProvider } from './providers/gateway';
 import { GroqProvider } from './providers/groq';
 import { CerebrasProvider } from './providers/cerebras';
 import { OpenRouterProvider } from './providers/openrouter';
@@ -10,6 +12,8 @@ export class ProviderRouter {
 
   constructor(customProviders?: AIProvider[]) {
     this.providers = customProviders || [
+      new CloudflareProvider(),
+      new GatewayProvider(),
       new GroqProvider(),
       new CerebrasProvider(),
       new OpenRouterProvider(),

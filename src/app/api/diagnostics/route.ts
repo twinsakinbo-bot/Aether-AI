@@ -7,13 +7,23 @@ export const runtime = 'nodejs';
 
 export async function GET() {
   try {
+    const gatewayKey = process.env.AI_GATEWAY_API_KEY || AI_CONFIG.gateway.apiKey;
+    const gatewayModel = process.env.GATEWAY_MODEL || AI_CONFIG.gateway.model;
+    const gatewayAvailable = Boolean(gatewayKey && gatewayKey.trim().length > 0);
+
     const groqKey = process.env.GROQ_API_KEY || AI_CONFIG.groq.apiKey;
     const cerebrasKey = process.env.CEREBRAS_API_KEY || AI_CONFIG.cerebras.apiKey;
     const openrouterKey = process.env.OPENROUTER_API_KEY || AI_CONFIG.openrouter.apiKey;
 
-    const providerHealth = {
+    const providerHealth: any = {
+      gateway: {
+        name: 'Vercel AI Gateway (Primary)',
+        configured: gatewayAvailable,
+        status: gatewayAvailable ? 'Online' : 'Missing API Key',
+        model: gatewayModel,
+      },
       groq: {
-        name: 'Groq (Primary)',
+        name: 'Groq (Backup)',
         configured: Boolean(groqKey && groqKey.trim().length > 0),
         status: groqKey ? 'Online' : 'Missing API Key',
       },

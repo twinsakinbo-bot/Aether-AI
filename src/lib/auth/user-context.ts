@@ -5,6 +5,7 @@ export interface UserProfile {
   avatarUrl?: string;
   role?: string;
   customInstructions?: string;
+  plan?: string;
   isGuest: boolean;
 }
 

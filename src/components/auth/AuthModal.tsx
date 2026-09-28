@@ -6,7 +6,6 @@ import {
   User,
   Lock,
   Mail,
-  Sparkles,
   Check,
   Settings2,
   LogOut,
@@ -25,6 +24,7 @@ import {
   signOut,
 } from '@/lib/supabase/client';
 import { Tooltip } from '../ui/Tooltip';
+import { Logo } from '../ui/Logo';
 
 interface AuthModalProps {
   isOpen: boolean;
@@ -228,8 +228,8 @@ export function AuthModal({ isOpen, onClose, onProfileUpdated }: AuthModalProps)
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 dark:border-white/10 bg-slate-50/50 dark:bg-white/[0.02]">
           <div className="flex items-center gap-2.5">
-            <div className="w-7 h-7 rounded-lg bg-gradient-to-tr from-cyan-500 to-blue-600 text-white flex items-center justify-center shadow-sm">
-              <Sparkles className="w-4 h-4" />
+            <div className="w-7 h-7 rounded-lg bg-[#111111] dark:bg-[#ededed] text-white dark:text-[#0a0a0a] flex items-center justify-center">
+              <Logo size="sm" />
             </div>
             <div>
               <h2 className="text-sm font-semibold text-slate-900 dark:text-white leading-none">
@@ -305,7 +305,7 @@ export function AuthModal({ isOpen, onClose, onProfileUpdated }: AuthModalProps)
               {currentUser && !currentUser.isGuest ? (
                 <div className="space-y-4">
                   <div className="p-4 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 flex items-center gap-3">
-                    <div className="w-11 h-11 rounded-full bg-blue-600 text-white flex items-center justify-center font-bold text-sm shadow">
+                    <div className="w-11 h-11 rounded-full bg-[#111111] dark:bg-[#ededed] text-white dark:text-[#0a0a0a] flex items-center justify-center font-bold text-sm">
                       {(currentUser.name || 'U').slice(0, 2).toUpperCase()}
                     </div>
                     <div className="min-w-0 flex-1">
@@ -379,7 +379,7 @@ export function AuthModal({ isOpen, onClose, onProfileUpdated }: AuthModalProps)
                       onClick={() => setAuthMode('signin')}
                       className={`pb-1 border-b-2 transition-all ${
                         authMode === 'signin'
-                          ? 'border-blue-500 text-blue-500 font-semibold'
+                          ? 'border-slate-900 dark:border-white text-slate-900 dark:text-white font-semibold'
                           : 'border-transparent hover:text-slate-800 dark:hover:text-slate-200'
                       }`}
                     >
@@ -390,7 +390,7 @@ export function AuthModal({ isOpen, onClose, onProfileUpdated }: AuthModalProps)
                       onClick={() => setAuthMode('signup')}
                       className={`pb-1 border-b-2 transition-all ${
                         authMode === 'signup'
-                          ? 'border-blue-500 text-blue-500 font-semibold'
+                          ? 'border-slate-900 dark:border-white text-slate-900 dark:text-white font-semibold'
                           : 'border-transparent hover:text-slate-800 dark:hover:text-slate-200'
                       }`}
                     >
@@ -401,7 +401,7 @@ export function AuthModal({ isOpen, onClose, onProfileUpdated }: AuthModalProps)
                       onClick={() => setAuthMode('magic')}
                       className={`pb-1 border-b-2 transition-all ${
                         authMode === 'magic'
-                          ? 'border-blue-500 text-blue-500 font-semibold'
+                          ? 'border-slate-900 dark:border-white text-slate-900 dark:text-white font-semibold'
                           : 'border-transparent hover:text-slate-800 dark:hover:text-slate-200'
                       }`}
                     >
@@ -423,7 +423,7 @@ export function AuthModal({ isOpen, onClose, onProfileUpdated }: AuthModalProps)
                             value={fullName}
                             onChange={(e) => setFullName(e.target.value)}
                             placeholder="Your Name"
-                            className="w-full bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10 rounded-xl pl-9 pr-3 py-2 text-slate-900 dark:text-slate-100 focus:outline-none focus:border-blue-500"
+                            className="w-full bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10 rounded-xl pl-9 pr-3 py-2 text-slate-900 dark:text-slate-100 focus:outline-none focus:border-slate-900 dark:focus:border-white"
                           />
                         </div>
                       </div>
@@ -441,7 +441,7 @@ export function AuthModal({ isOpen, onClose, onProfileUpdated }: AuthModalProps)
                           value={email}
                           onChange={(e) => setEmail(e.target.value)}
                           placeholder="name@example.com"
-                          className="w-full bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10 rounded-xl pl-9 pr-3 py-2 text-slate-900 dark:text-slate-100 focus:outline-none focus:border-blue-500"
+                          className="w-full bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10 rounded-xl pl-9 pr-3 py-2 text-slate-900 dark:text-slate-100 focus:outline-none focus:border-slate-900 dark:focus:border-white"
                         />
                       </div>
                     </div>
@@ -459,7 +459,7 @@ export function AuthModal({ isOpen, onClose, onProfileUpdated }: AuthModalProps)
                             value={password}
                             onChange={(e) => setPassword(e.target.value)}
                             placeholder="••••••••"
-                            className="w-full bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10 rounded-xl pl-9 pr-10 py-2 text-slate-900 dark:text-slate-100 focus:outline-none focus:border-blue-500"
+                            className="w-full bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10 rounded-xl pl-9 pr-10 py-2 text-slate-900 dark:text-slate-100 focus:outline-none focus:border-slate-900 dark:focus:border-white"
                           />
                           <button
                             type="button"
@@ -475,7 +475,7 @@ export function AuthModal({ isOpen, onClose, onProfileUpdated }: AuthModalProps)
                     <button
                       type="submit"
                       disabled={loading}
-                      className="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold flex items-center justify-center gap-2 shadow-md transition-all mt-2"
+                      className="w-full py-2.5 rounded-xl bg-[#111111] dark:bg-[#ededed] text-white dark:text-[#0a0a0a] font-semibold flex items-center justify-center gap-2 transition-all mt-2"
                     >
                       {loading ? (
                         <span>Processing...</span>
@@ -515,7 +515,7 @@ export function AuthModal({ isOpen, onClose, onProfileUpdated }: AuthModalProps)
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                     placeholder="e.g. T.boy"
-                    className="w-full bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10 rounded-xl pl-9 pr-3 py-2 text-slate-900 dark:text-slate-100 focus:outline-none focus:border-blue-500"
+                    className="w-full bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10 rounded-xl pl-9 pr-3 py-2 text-slate-900 dark:text-slate-100 focus:outline-none focus:border-slate-900 dark:focus:border-white"
                   />
                 </div>
               </div>
@@ -531,7 +531,7 @@ export function AuthModal({ isOpen, onClose, onProfileUpdated }: AuthModalProps)
                     value={role}
                     onChange={(e) => setRole(e.target.value)}
                     placeholder="e.g. Software Engineer, Researcher"
-                    className="w-full bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10 rounded-xl pl-9 pr-3 py-2 text-slate-900 dark:text-slate-100 focus:outline-none focus:border-blue-500"
+                    className="w-full bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10 rounded-xl pl-9 pr-3 py-2 text-slate-900 dark:text-slate-100 focus:outline-none focus:border-slate-900 dark:focus:border-white"
                   />
                 </div>
               </div>
@@ -545,7 +545,7 @@ export function AuthModal({ isOpen, onClose, onProfileUpdated }: AuthModalProps)
                   onChange={(e) => setInstructions(e.target.value)}
                   placeholder="What would you like Aether to know about you to provide tailored answers?"
                   rows={3}
-                  className="w-full bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10 rounded-xl p-3 text-slate-900 dark:text-slate-100 focus:outline-none focus:border-blue-500 resize-none leading-relaxed"
+                  className="w-full bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10 rounded-xl p-3 text-slate-900 dark:text-slate-100 focus:outline-none focus:border-slate-900 dark:focus:border-white resize-none leading-relaxed"
                 />
               </div>
 

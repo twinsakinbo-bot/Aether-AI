@@ -77,7 +77,7 @@ export function CanvasViewer({
       {/* Canvas Top Bar */}
       <div className="h-12 px-4 flex items-center justify-between border-b border-white/5 bg-[#252526] text-[#cccccc]">
         <div className="flex items-center gap-2 min-w-0">
-          <div className="p-1 rounded bg-blue-600/20 text-blue-400">
+          <div className="p-1 rounded bg-slate-200/60 dark:bg-white/[0.08] text-slate-600 dark:text-[#8a8a8a]">
             <Code2 className="w-4 h-4" />
           </div>
           <span className="font-semibold text-xs text-white truncate max-w-[180px]">
@@ -93,7 +93,7 @@ export function CanvasViewer({
             <button
               onClick={() => setWrapLines(!wrapLines)}
               className={`p-1.5 rounded hover:bg-white/10 text-slate-400 hover:text-white transition-colors ${
-                wrapLines ? 'text-blue-400' : ''
+                wrapLines ? 'text-slate-700 dark:text-[#ededed]' : ''
               }`}
             >
               <WrapText className="w-4 h-4" />
@@ -114,7 +114,7 @@ export function CanvasViewer({
               onClick={handleCopy}
               className="flex items-center gap-1 px-2 py-1 rounded hover:bg-white/10 text-slate-400 hover:text-white transition-colors text-xs"
             >
-              {copied ? <Check className="w-3.5 h-3.5 text-blue-400" /> : <Copy className="w-3.5 h-3.5" />}
+              {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
               <span>{copied ? 'Copied' : 'Copy'}</span>
             </button>
           </Tooltip>

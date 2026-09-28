@@ -3,7 +3,7 @@ generator client {
 }
 
 datasource db {
-  provider = "sqlite"
+  provider = "postgresql"
   url      = env("DATABASE_URL")
 }
 
@@ -11,10 +11,25 @@ model User {
   id            String         @id @default(uuid())
   name          String         @default("Guest User")
   email         String?        @unique
+  plan          String         @default("free")
   createdAt     DateTime       @default(now())
   updatedAt     DateTime       @updatedAt
   conversations Conversation[]
   usageLogs     UsageLog[]
+  subscription  Subscription?
+}
+
+model Subscription {
+  id               String    @id @default(uuid())
+  userId           String    @unique
+  user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  plan             String    @default("free")
+  status           String    @default("active")
+  stripeCustomerId String?
+  stripeSubId      String?
+  currentPeriodEnd DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
 }
 
 model Conversation {
@@ -24,6 +39,10 @@ model Conversation {
   title     String    @default("New Chat")
   pinned    Boolean   @default(false)
   archived  Boolean   @default(false)
+  folder    String?
+  tags      String?   // JSON array of tag strings
+  shareId   String?   @unique
+  isPublic  Boolean   @default(false)
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
   messages  Message[]

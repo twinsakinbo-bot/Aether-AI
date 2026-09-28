@@ -1,11 +1,16 @@
 import { AIProvider, AIResponse, AIStreamChunk, GenerationOptions, Message } from '../types';
 import { PermanentProviderError, TemporaryProviderError } from '../errors';
+import { toOpenAITools } from '../tools';
 
 export abstract class BaseOpenAIProvider implements AIProvider {
   public abstract readonly name: string;
   public abstract readonly model: string;
   protected abstract readonly apiUrl: string;
   protected abstract getApiKey(): string;
+
+  public supportsTools(): boolean {
+    return true;
+  }
 
   public isAvailable(): boolean {
     return Boolean(this.getApiKey() && this.getApiKey().trim().length > 0);
@@ -15,17 +20,39 @@ export abstract class BaseOpenAIProvider implements AIProvider {
     return {};
   }
 
-  protected formatMessages(messages: Message[], systemPrompt?: string) {
-    const formatted = [];
+  protected formatMessages(messages: Message[], systemPrompt?: string, images?: string[]) {
+    const formatted: Array<Record<string, unknown>> = [];
     if (systemPrompt) {
       formatted.push({ role: 'system', content: systemPrompt });
     }
-    for (const msg of messages) {
-      formatted.push({
-        role: msg.role,
-        content: msg.content,
-      });
-    }
+
+    const lastUserIndex = messages.map((m) => m.role).lastIndexOf('user');
+
+    messages.forEach((msg, idx) => {
+      const base: Record<string, unknown> = { role: msg.role };
+      
+      if (idx === lastUserIndex && images && images.length > 0) {
+        const parts: Array<Record<string, unknown>> = [{ type: 'text', text: msg.content }];
+        for (const dataUrl of images) {
+          parts.push({ type: 'image_url', image_url: { url: dataUrl } });
+        }
+        base.content = parts;
+      } else {
+        base.content = msg.content;
+      }
+
+      if (msg.role === 'assistant' && msg.tool_calls) {
+        base.tool_calls = msg.tool_calls;
+      }
+
+      if (msg.role === 'tool') {
+        base.tool_call_id = msg.tool_call_id;
+        if (msg.name) base.name = msg.name;
+      }
+
+      formatted.push(base);
+    });
+
     return formatted;
   }
 
@@ -43,6 +70,8 @@ export abstract class BaseOpenAIProvider implements AIProvider {
       );
     }
 
+    const openAITools = options?.tools && this.supportsTools() ? toOpenAITools(options.tools) : undefined;
+
     const controller = new AbortController();
     const timeoutMs = options?.timeoutMs || 30_000;
     const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
@@ -56,11 +85,13 @@ export abstract class BaseOpenAIProvider implements AIProvider {
           ...this.getExtraHeaders(),
         },
         body: JSON.stringify({
-          model: this.model,
-          messages: this.formatMessages(messages, options?.systemPrompt),
+          model: options?.model || this.model,
+          messages: this.formatMessages(messages, options?.systemPrompt, options?.images),
           temperature: options?.temperature ?? 0.7,
           max_tokens: options?.maxTokens ?? 2048,
           stream: false,
+          tools: openAITools,
+          tool_choice: openAITools ? 'auto' : undefined,
         }),
         signal: options?.signal ? options.signal : controller.signal,
       });
@@ -87,6 +118,7 @@ export abstract class BaseOpenAIProvider implements AIProvider {
       const data = await response.json();
       const choice = data.choices?.[0];
       const content = choice?.message?.content || '';
+      const toolCalls = choice?.message?.tool_calls;
       const latencyMs = Date.now() - startTime;
 
       return {
@@ -100,6 +132,10 @@ export abstract class BaseOpenAIProvider implements AIProvider {
         },
         finishReason: choice?.finish_reason,
         latencyMs,
+        toolCalls: toolCalls?.map((tc: { function: { name: string; arguments: string } }) => ({
+          name: tc.function.name,
+          arguments: tc.function.arguments,
+        })),
       };
     } catch (err: unknown) {
       clearTimeout(timeoutId);
@@ -134,6 +170,8 @@ export abstract class BaseOpenAIProvider implements AIProvider {
       );
     }
 
+    const openAITools = options?.tools && this.supportsTools() ? toOpenAITools(options.tools) : undefined;
+
     const controller = new AbortController();
     const timeoutMs = options?.timeoutMs || 30_000;
     const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
@@ -148,11 +186,13 @@ export abstract class BaseOpenAIProvider implements AIProvider {
           ...this.getExtraHeaders(),
         },
         body: JSON.stringify({
-          model: this.model,
-          messages: this.formatMessages(messages, options?.systemPrompt),
+          model: options?.model || this.model,
+          messages: this.formatMessages(messages, options?.systemPrompt, options?.images),
           temperature: options?.temperature ?? 0.7,
           max_tokens: options?.maxTokens ?? 2048,
           stream: true,
+          tools: openAITools,
+          tool_choice: openAITools ? 'auto' : undefined,
         }),
         signal: options?.signal ? options.signal : controller.signal,
       });
@@ -228,8 +268,10 @@ export abstract class BaseOpenAIProvider implements AIProvider {
 
             try {
               const parsed = JSON.parse(dataStr);
-              const contentDelta = parsed.choices?.[0]?.delta?.content;
+              const delta = parsed.choices?.[0]?.delta;
+              const contentDelta = delta?.content;
               const finishReason = parsed.choices?.[0]?.finish_reason;
+              const toolCallsDelta = delta?.tool_calls;
 
               if (contentDelta) {
                 yield {
@@ -237,6 +279,24 @@ export abstract class BaseOpenAIProvider implements AIProvider {
                   content: contentDelta,
                   provider: this.name,
                   model: this.model,
+                };
+              }
+
+              if (toolCallsDelta && toolCallsDelta.length > 0) {
+                yield {
+                  type: 'tool_call',
+                  content: '',
+                  provider: this.name,
+                  model: this.model,
+                  toolCalls: toolCallsDelta.map((tc: any) => ({
+                    index: tc.index,
+                    id: tc.id,
+                    type: 'function',
+                    function: {
+                      name: tc.function?.name,
+                      arguments: tc.function?.arguments,
+                    },
+                  })),
                 };
               }
 

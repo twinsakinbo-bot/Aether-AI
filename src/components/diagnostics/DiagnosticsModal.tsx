@@ -67,7 +67,7 @@ export function DiagnosticsModal({ isOpen, onClose }: DiagnosticsModalProps) {
         {/* Header */}
         <div className="flex items-center justify-between pb-4 border-b border-slate-800">
           <div className="flex items-center gap-2.5">
-            <Activity className="w-5 h-5 text-cyan-400" />
+            <Activity className="w-5 h-5 text-slate-400" />
             <h2 className="text-lg font-semibold text-white">System Diagnostics & Health</h2>
           </div>
           <div className="flex items-center gap-2">
@@ -138,7 +138,7 @@ export function DiagnosticsModal({ isOpen, onClose }: DiagnosticsModalProps) {
               </div>
               <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800">
                 <span className="text-xs text-slate-400 font-medium">Failovers Triggered</span>
-                <p className="text-xl font-bold text-cyan-400 mt-1">
+                <p className="text-xl font-bold text-slate-100 mt-1">
                   {data.metrics.fallbacksTriggered}
                 </p>
               </div>

@@ -5,7 +5,6 @@ import {
   ArrowUp,
   Plus,
   Square,
-  Brain,
   Mic,
   MicOff,
   FileText,
@@ -29,6 +28,15 @@ interface MessageComposerProps {
   onOpenVoiceMode?: () => void;
 }
 
+const SLASH_COMMANDS = [
+  { command: '/summarize', description: 'Summarize the attached document or text' },
+  { command: '/explain', description: 'Explain the topic in simple terms' },
+  { command: '/code', description: 'Write or debug code' },
+  { command: '/translate', description: 'Translate text into another language' },
+  { command: '/search', description: 'Search the web for current information' },
+  { command: '/image', description: 'Generate an image from a description' },
+];
+
 export function MessageComposer({
   input,
   setInput,
@@ -42,7 +50,7 @@ export function MessageComposer({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [attachments, setAttachments] = useState<ExtractedFileAttachment[]>([]);
   const [isListening, setIsListening] = useState(false);
-  const [thinkEnabled, setThinkEnabled] = useState(true);
+  const [showCommands, setShowCommands] = useState(false);
 
   // Auto-resize textarea
   useEffect(() => {
@@ -55,7 +63,20 @@ export function MessageComposer({
     }
   }, [input]);
 
+  useEffect(() => {
+    setShowCommands(input.startsWith('/') && !input.includes(' '));
+  }, [input]);
+
+  const filteredCommands = SLASH_COMMANDS.filter((c) =>
+    c.command.startsWith(input.toLowerCase())
+  );
+
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (showCommands && filteredCommands.length > 0 && (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey))) {
+      e.preventDefault();
+      setInput(`${filteredCommands[0].command} `);
+      return;
+    }
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       if ((input.trim() || attachments.length > 0) && !isGenerating) {
@@ -148,17 +169,32 @@ export function MessageComposer({
         ref={fileInputRef}
         type="file"
         multiple
-        accept=".txt,.md,.json,.csv,.py,.js,.ts,.html,.css,.xml"
+        accept=".txt,.md,.json,.csv,.py,.js,.ts,.html,.css,.xml,image/*"
         onChange={handleFileChange}
         className="hidden"
       />
 
       <form
         onSubmit={handleFormSubmit}
-        className={`relative rounded-3xl bg-slate-100 dark:bg-[#2f2f2f] border border-slate-200/80 dark:border-white/5 shadow-lg focus-within:shadow-xl transition-all duration-150 flex flex-col ${
+        className={`relative rounded-2xl bg-white dark:bg-[#141414] border border-slate-200 dark:border-white/[0.08] shadow-sm focus-within:border-slate-300 dark:focus-within:border-white/20 transition-all duration-150 flex flex-col ${
           centered ? 'py-1' : ''
         }`}
       >
+        {showCommands && filteredCommands.length > 0 && (
+          <div className="absolute bottom-full left-0 right-0 mb-2 rounded-xl bg-white dark:bg-[#141414] border border-slate-200 dark:border-white/[0.08] shadow-lg overflow-hidden z-20">
+            {filteredCommands.map((c) => (
+              <button
+                key={c.command}
+                type="button"
+                onClick={() => setInput(`${c.command} `)}
+                className="w-full flex items-center gap-3 px-3 py-2 text-left hover:bg-slate-50 dark:hover:bg-white/[0.04] transition-colors"
+              >
+                <span className="text-xs font-mono text-slate-700 dark:text-[#ededed]">{c.command}</span>
+                <span className="text-xs text-slate-400 truncate">{c.description}</span>
+              </button>
+            ))}
+          </div>
+        )}
         {/* Attachment Badges */}
         {attachments.length > 0 && (
           <div className="flex flex-wrap gap-2 px-4 pt-3 pb-1 border-b border-slate-200/60 dark:border-white/5">
@@ -167,7 +203,7 @@ export function MessageComposer({
                 key={att.id}
                 className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white dark:bg-white/10 border border-slate-200 dark:border-white/5 text-xs text-slate-800 dark:text-[#ececec] shadow-sm"
               >
-                <FileText className="w-3.5 h-3.5 text-blue-400" />
+                <FileText className="w-3.5 h-3.5 text-slate-400" />
                 <span className="font-medium truncate max-w-[120px]">{att.name}</span>
                 <span className="text-[10px] text-slate-400">({formatFileSize(att.size)})</span>
                 <button
@@ -200,31 +236,13 @@ export function MessageComposer({
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder={isListening ? 'Listening...' : 'Ask anything'}
+            placeholder={isListening ? 'Listening...' : 'Message Aether'}
             rows={1}
             className="w-full resize-none bg-transparent px-2 py-3.5 pr-28 text-sm text-slate-900 dark:text-[#ececec] placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none max-h-48 overflow-y-auto leading-relaxed"
           />
 
           {/* Action cluster on right */}
           <div className="flex items-center gap-1.5 absolute right-3 bottom-2.5">
-            {/* Think toggle */}
-            <Tooltip
-              content={thinkEnabled ? 'Reasoning model enabled' : 'Enable reasoning'}
-              side="top"
-            >
-              <button
-                type="button"
-                onClick={() => setThinkEnabled(!thinkEnabled)}
-                className={`hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs transition-colors ${
-                  thinkEnabled
-                    ? 'text-slate-300 bg-white/10 hover:bg-white/15'
-                    : 'text-slate-500 hover:text-slate-400 hover:bg-white/5'
-                }`}
-              >
-                <Brain className="w-3.5 h-3.5" />
-                <span>Think</span>
-              </button>
-            </Tooltip>
 
             {/* Mic voice dictation */}
             <Tooltip content={isListening ? 'Stop recording' : 'Dictate with voice'} side="top">
@@ -273,7 +291,7 @@ export function MessageComposer({
                       toggleVoiceInput();
                     }
                   }}
-                  className="w-8 h-8 rounded-full bg-blue-600 text-white flex items-center justify-center shadow-md hover:bg-blue-500 transition-colors"
+                  className="w-8 h-8 rounded-full bg-[#111111] dark:bg-[#ededed] text-white dark:text-[#0a0a0a] flex items-center justify-center hover:opacity-90 transition-colors"
                 >
                   <AudioWaveform className="w-4 h-4" />
                 </button>

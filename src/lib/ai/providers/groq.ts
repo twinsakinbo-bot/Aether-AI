@@ -9,4 +9,8 @@ export class GroqProvider extends BaseOpenAIProvider {
   protected getApiKey(): string {
     return process.env.GROQ_API_KEY || AI_CONFIG.groq.apiKey;
   }
+
+  public supportsTools(): boolean {
+    return false;
+  }
 }

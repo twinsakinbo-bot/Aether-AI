@@ -17,6 +17,39 @@ export interface Message {
   attachments?: Attachment[];
   metadata?: Record<string, unknown>;
   createdAt?: Date | string;
+  tool_calls?: Array<{
+    id: string;
+    type: 'function';
+    function: { name: string; arguments: string };
+  }>;
+  tool_call_id?: string;
+  name?: string;
+}
+
+export interface ToolDefinition {
+  name: string;
+  description: string;
+  parameters: {
+    type: 'object';
+    properties: Record<string, { type: string; description: string }>;
+    required?: string[];
+    additionalProperties?: boolean;
+  };
+}
+
+export interface ToolCall {
+  tool: string;
+  arguments: Record<string, unknown>;
+}
+
+export interface ToolCallDelta {
+  index: number;
+  id?: string;
+  type: 'function';
+  function: {
+    name?: string;
+    arguments?: string;
+  };
 }
 
 export interface GenerationOptions {
@@ -26,6 +59,9 @@ export interface GenerationOptions {
   signal?: AbortSignal;
   timeoutMs?: number;
   userId?: string;
+  images?: string[];
+  tools?: ToolDefinition[];
+  model?: string;
 }
 
 export interface AIResponse {
@@ -39,6 +75,7 @@ export interface AIResponse {
   };
   finishReason?: string;
   latencyMs?: number;
+  toolCalls?: Array<{ name: string; arguments: string }>;
 }
 
 export type AIStreamChunk = {
@@ -48,6 +85,8 @@ export type AIStreamChunk = {
   model?: string;
   finishReason?: string;
   error?: string;
+  toolCalls?: ToolCallDelta[];
+  latencyMs?: number;
 };
 
 export interface AIProvider {

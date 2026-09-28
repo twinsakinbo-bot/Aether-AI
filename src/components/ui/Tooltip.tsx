@@ -1,6 +1,7 @@
 'use client';
 
-import React from 'react';
+import React, { useRef, useState, useCallback, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 
 export interface TooltipProps {
   content: React.ReactNode;
@@ -17,36 +18,91 @@ export function Tooltip({
   className = '',
   delay = false,
 }: TooltipProps) {
+  const [open, setOpen] = useState(false);
+  const [coords, setCoords] = useState({ top: 0, left: 0 });
+  const [mounted, setMounted] = useState(false);
+  const ref = useRef<HTMLSpanElement>(null);
+  const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    setMounted(true);
+    return () => {
+      if (timeoutRef.current) clearTimeout(timeoutRef.current);
+    };
+  }, []);
+
+  const position = useCallback(() => {
+    const el = ref.current;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    const gap = 8;
+    let top = 0;
+    let left = 0;
+    if (side === 'top') {
+      top = r.top - gap;
+      left = r.left + r.width / 2;
+    } else if (side === 'bottom') {
+      top = r.bottom + gap;
+      left = r.left + r.width / 2;
+    } else if (side === 'left') {
+      top = r.top + r.height / 2;
+      left = r.left - gap;
+    } else {
+      top = r.top + r.height / 2;
+      left = r.right + gap;
+    }
+    setCoords({ top, left });
+  }, [side]);
+
+  const show = useCallback(() => {
+    position();
+    if (delay) {
+      timeoutRef.current = setTimeout(() => setOpen(true), 150);
+    } else {
+      setOpen(true);
+    }
+  }, [position, delay]);
+
+  const hide = useCallback(() => {
+    if (timeoutRef.current) clearTimeout(timeoutRef.current);
+    setOpen(false);
+  }, []);
+
   if (!content) return <>{children}</>;
 
-  const positionClasses = {
-    top: 'bottom-full left-1/2 -translate-x-1/2 mb-2',
-    bottom: 'top-full left-1/2 -translate-x-1/2 mt-2',
-    left: 'right-full top-1/2 -translate-y-1/2 mr-2',
-    right: 'left-full top-1/2 -translate-y-1/2 ml-2',
-  }[side];
-
-  const arrowClasses = {
-    top: 'top-full left-1/2 -translate-x-1/2 border-t-[#0d0d0d] dark:border-t-[#18181b] border-x-transparent border-b-transparent border-4',
-    bottom: 'bottom-full left-1/2 -translate-x-1/2 border-b-[#0d0d0d] dark:border-b-[#18181b] border-x-transparent border-t-transparent border-4',
-    left: 'left-full top-1/2 -translate-y-1/2 border-l-[#0d0d0d] dark:border-l-[#18181b] border-y-transparent border-r-transparent border-4',
-    right: 'right-full top-1/2 -translate-y-1/2 border-r-[#0d0d0d] dark:border-r-[#18181b] border-y-transparent border-l-transparent border-4',
-  }[side];
+  const transform =
+    side === 'top'
+      ? 'translate(-50%, -100%)'
+      : side === 'bottom'
+      ? 'translate(-50%, 0)'
+      : side === 'left'
+      ? 'translate(-100%, -50%)'
+      : 'translate(0, -50%)';
 
   return (
-    <div className={`relative inline-flex group items-center justify-center ${className}`}>
-      {children}
-      <div
-        role="tooltip"
-        className={`absolute ${positionClasses} pointer-events-none opacity-0 scale-95 group-hover:opacity-100 group-hover:scale-100 transition-all duration-150 ease-out z-50 ${
-          delay ? 'group-hover:delay-150' : ''
-        }`}
+    <>
+      <span
+        ref={ref}
+        className={`relative inline-flex items-center justify-center ${className}`}
+        onMouseEnter={show}
+        onMouseLeave={hide}
+        onFocusCapture={show}
+        onBlurCapture={hide}
       >
-        <div className="relative px-2.5 py-1 text-[11px] font-medium leading-none text-white bg-[#0d0d0d] dark:bg-[#18181b] border border-white/10 rounded-lg shadow-xl whitespace-nowrap">
-          {content}
-          <div className={`absolute ${arrowClasses}`} />
-        </div>
-      </div>
-    </div>
+        {children}
+      </span>
+      {mounted && open && content
+        ? createPortal(
+            <span
+              role="tooltip"
+              style={{ top: coords.top, left: coords.left, transform }}
+              className="fixed z-[9999] pointer-events-none px-2.5 py-1 text-[11px] font-medium leading-none text-white bg-[#0d0d0d] dark:bg-[#18181b] border border-white/10 rounded-lg shadow-xl whitespace-nowrap"
+            >
+              {content}
+            </span>,
+            document.body
+          )
+        : null}
+    </>
   );
 }
