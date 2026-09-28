@@ -1,0 +1,289 @@
+import { createHmac, timingSafeEqual, createPublicKey, verify as verifySignature } from 'crypto';
+import { NextRequest, NextResponse } from 'next/server';
+import { prisma } from '@/lib/db/prisma';
+
+/**
+ * Server-side identity resolution.
+ *
+ * Security model
+ * --------------
+ * The client used to POST a `userId` and the server trusted it. That made every
+ * downstream decision (plan lookup, conversation ownership, pro-model gating)
+ * forgeable: anyone could claim another user's id and inherit their entitlements,
+ * or read and delete their conversations.
+ *
+ * Identity is now derived ONLY from the request:
+ *   1. A Supabase access token from the `Authorization: Bearer` header, verified
+ *      locally against Supabase's JWKS (RS256/ES256). The signature is checked
+ *      before the payload is trusted.
+ *   2. Otherwise, a signed, httpOnly guest cookie so unauthenticated browsing
+ *      still scopes its own data without letting a caller pick its own owner id.
+ *
+ * A caller can never assert its own identity through the request body.
+ */
+
+export interface Session {
+  /** Authenticated user id, or null for guests. */
+  userId: string | null;
+  /** Plan from the DB, never from the client. */
+  plan: string;
+  isGuest: boolean;
+  /** Stable, signed identifier for guest-scoped rows. */
+  guestId: string | null;
+}
+
+export const GUEST_COOKIE = 'aether_guest';
+const GUEST_TTL_MS = 1000 * 60 * 60 * 24 * 365; // 1 year
+
+/**
+ * Secret for guest-cookie HMACs. Must be set in production; a dev fallback keeps
+ * local work unblocked but is clearly marked as unsuitable for deployment.
+ */
+function getAuthSecret(): string {
+  const secret = process.env.AUTH_SECRET?.trim();
+  if (secret && secret.length >= 32) return secret;
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error(
+      'AUTH_SECRET must be set to at least 32 characters in production. ' +
+        'Generate one with: openssl rand -hex 32'
+    );
+  }
+  return 'aether-dev-only-insecure-secret-do-not-ship-32chars';
+}
+
+// ---------------------------------------------------------------------------
+// Guest cookie (HMAC-signed, httpOnly)
+// ---------------------------------------------------------------------------
+
+function sign(payload: string): string {
+  return createHmac('sha256', getAuthSecret()).update(payload).digest('base64url');
+}
+
+function safeEqual(a: string, b: string): boolean {
+  const bufA = Buffer.from(a);
+  const bufB = Buffer.from(b);
+  if (bufA.length !== bufB.length) return false;
+  return timingSafeEqual(bufA, bufB);
+}
+
+function issueGuestId(): string {
+  return `guest_${crypto.randomUUID().replace(/-/g, '')}`;
+}
+
+function readGuestId(req: NextRequest): string | null {
+  const raw = req.cookies.get(GUEST_COOKIE)?.value;
+  if (!raw) return null;
+  const idx = raw.lastIndexOf('.');
+  if (idx <= 0) return null;
+  const id = raw.slice(0, idx);
+  const sig = raw.slice(idx + 1);
+  if (!id.startsWith('guest_')) return null;
+  return safeEqual(sig, sign(id)) ? id : null;
+}
+
+/**
+ * Attaches a guest cookie to a response when one is missing or invalid.
+ * Safe to call on any response; a no-op when a valid cookie is already present.
+ */
+export function withGuestCookie<T>(res: NextResponse<T>, guestId: string): NextResponse<T> {
+  res.cookies.set(GUEST_COOKIE, `${guestId}.${sign(guestId)}`, {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: process.env.NODE_ENV === 'production',
+    path: '/',
+    maxAge: Math.floor(GUEST_TTL_MS / 1000),
+  });
+  return res;
+}
+
+/**
+ * Serialises a signed guest cookie for direct use in a response header
+ * (streaming responses cannot have cookies set after the fact).
+ */
+export function buildGuestCookie(guestId: string): string {
+  const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
+  return `${GUEST_COOKIE}=${guestId}.${sign(guestId)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${Math.floor(
+    GUEST_TTL_MS / 1000
+  )}${secure}`;
+}
+
+// ---------------------------------------------------------------------------
+// Supabase JWT verification (local, via JWKS — no network round trip per call)
+// ---------------------------------------------------------------------------
+
+interface Jwk {
+  kty: string;
+  kid: string;
+  n?: string;
+  e?: string;
+  crv?: string;
+  x?: string;
+  y?: string;
+  alg?: string;
+  use?: string;
+}
+
+let jwksCache: { keys: Jwk[]; fetchedAt: number } | null = null;
+const JWKS_TTL_MS = 1000 * 60 * 60;
+
+function supabaseAuthBase(): string | null {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
+  if (!url || !url.startsWith('http') || url.includes('placeholder') || url.includes('your-project')) {
+    return null;
+  }
+  return url.replace(/\/+$/, '');
+}
+
+async function getJwks(): Promise<Jwk[]> {
+  if (jwksCache && Date.now() - jwksCache.fetchedAt < JWKS_TTL_MS) {
+    return jwksCache.keys;
+  }
+  const base = supabaseAuthBase();
+  if (!base) return [];
+
+  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim();
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 5000);
+  try {
+    const res = await fetch(`${base}/auth/v1/.well-known/jwks.json`, {
+      signal: controller.signal,
+      headers: anonKey ? { apikey: anonKey } : undefined,
+      cache: 'no-store',
+    });
+    if (!res.ok) return jwksCache?.keys ?? [];
+    const json = (await res.json()) as { keys?: Jwk[] };
+    const keys = Array.isArray(json.keys) ? json.keys : [];
+    jwksCache = { keys, fetchedAt: Date.now() };
+    return keys;
+  } catch {
+    return jwksCache?.keys ?? [];
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+function base64UrlToBuffer(input: string): Buffer {
+  return Buffer.from(input.replace(/-/g, '+').replace(/_/g, '/'), 'base64');
+}
+
+function verifyJwtSignature(token: string, jwk: Jwk): boolean {
+  try {
+    const key = createPublicKey({ key: jwk as never, format: 'jwk' });
+    const [headerB64, payloadB64, signatureB64] = token.split('.');
+    if (!headerB64 || !payloadB64 || !signatureB64) return false;
+    const signingInput = Buffer.from(`${headerB64}.${payloadB64}`);
+    const signature = base64UrlToBuffer(signatureB64);
+
+    if (jwk.kty === 'RSA') {
+      return verifySignature('RSA-SHA256', signingInput, key, signature);
+    }
+    if (jwk.kty === 'EC') {
+      const digest = jwk.crv === 'ES384' ? 'sha384' : jwk.crv === 'ES512' ? 'sha512' : 'sha256';
+      return verifySignature(digest, signingInput, key, signature);
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+export interface VerifiedClaims {
+  sub: string;
+  exp: number;
+  role?: string;
+  email?: string;
+}
+
+async function verifySupabaseToken(token: string): Promise<VerifiedClaims | null> {
+  const parts = token.split('.');
+  if (parts.length !== 3) return null;
+  const [headerB64, payloadB64] = parts;
+
+  let header: { alg?: string; kid?: string };
+  try {
+    header = JSON.parse(base64UrlToBuffer(headerB64).toString('utf8'));
+  } catch {
+    return null;
+  }
+
+  // Reject anything that is not an asymmetric algorithm — prevents `none` and
+  // HMAC confusion attacks against a public key.
+  const alg = (header.alg || '').toUpperCase();
+  if (!['RS256', 'RS384', 'RS512', 'ES256', 'ES384', 'ES512'].includes(alg)) return null;
+
+  const keys = await getJwks();
+  const candidates = keys.length
+    ? keys.filter((k) => !header.kid || k.kid === header.kid)
+    : [];
+
+  const verified = candidates.some((k) => verifyJwtSignature(token, k));
+  if (!verified) return null;
+
+  let payload: VerifiedClaims;
+  try {
+    payload = JSON.parse(base64UrlToBuffer(payloadB64).toString('utf8'));
+  } catch {
+    return null;
+  }
+
+  if (!payload.sub || typeof payload.exp !== 'number') return null;
+  if (payload.exp * 1000 <= Date.now()) return null;
+
+  return payload;
+}
+
+// ---------------------------------------------------------------------------
+// Public entry point
+// ---------------------------------------------------------------------------
+
+/**
+ * Resolves the caller's identity from the request itself.
+ *
+ * Returns a session whose `userId` and `plan` are server-derived. A failed or
+ * missing token degrades to a guest session — it never inherits the identity
+ * the caller claimed in the body.
+ */
+export async function resolveSession(req: NextRequest): Promise<Session> {
+  const authHeader = req.headers.get('authorization') || '';
+  const match = authHeader.match(/^Bearer\s+(\S+)$/i);
+
+  if (match) {
+    const claims = await verifySupabaseToken(match[1]);
+    if (claims) {
+      try {
+        // The DB is the source of truth for plan — never the token payload.
+        const user = await prisma.user.findUnique({
+          where: { id: claims.sub },
+          select: { plan: true },
+        });
+        return {
+          userId: claims.sub,
+          plan: user?.plan || 'free',
+          isGuest: false,
+          guestId: null,
+        };
+      } catch {
+        return { userId: claims.sub, plan: 'free', isGuest: false, guestId: null };
+      }
+    }
+  }
+
+  return {
+    userId: null,
+    plan: 'free',
+    isGuest: true,
+    guestId: readGuestId(req) || issueGuestId(),
+  };
+}
+
+/**
+ * Owner key written onto conversation rows. Authenticated users own by user id;
+ * guests own by signed cookie id. Anonymous rows (userId null, no guest owner)
+ * are treated as unowned and are never handed to a caller by id.
+ */
+export function ownerKeysFor(session: Session): string[] {
+  const keys: string[] = [];
+  if (session.userId) keys.push(session.userId);
+  if (session.guestId) keys.push(session.guestId);
+  return keys;
+}

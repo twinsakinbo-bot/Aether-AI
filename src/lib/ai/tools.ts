@@ -1,3 +1,5 @@
+import { safeFetchText, htmlToText } from '@/lib/security/ssrf-guard';
+
 export interface ToolDefinition {
   name: string;
   description: string;
@@ -13,7 +15,7 @@ export const TOOLS: ToolDefinition[] = [
   {
     name: 'run_javascript',
     description:
-      'Execute a short JavaScript snippet in a sandbox and return the result. Use for computation, data transformation, or quick algorithms.',
+      'Execute a short JavaScript snippet in an isolated remote sandbox and return the result. Use for computation, data transformation, or quick algorithms. Use `return` to output a value.',
     parameters: {
       type: 'object',
       properties: {
@@ -129,47 +131,102 @@ export function toOpenAITools(definitions: ToolDefinition[] = TOOLS) {
   }));
 }
 
-const JS_TIMEOUT_MS = 1500;
 const FETCH_TIMEOUT_MS = 8000;
 const MAX_FETCH_CHARS = 6000;
+const MAX_CODE_BYTES = 16 * 1024;
+const CODE_EXEC_TIMEOUT_MS = 15_000;
+const MAX_CODE_OUTPUT_CHARS = 6000;
 
-function runJavascript(code: string): string {
-  const banned = /\b(require|import|process|globalThis|global|window|document|fetch|XMLHttpRequest|eval|Function|WebAssembly)\b/;
-  if (banned.test(code)) {
-    throw new Error('This sandbox does not allow host or module access.');
+/**
+ * Model-authored code is NEVER evaluated in this process.
+ *
+ * The previous implementation built a function with `new Function` and guarded
+ * it with a word blocklist. That guard was bypassable — `[].constructor.constructor`
+ * reaches `Function` without matching `\bFunction\b` — and the timeout was only
+ * checked after the call returned, so `while(true){}` pinned the worker forever.
+ *
+ * There is no in-process JS escape hatch left to harden. `run_javascript` and
+ * `run_code` both execute inside the remote Piston container, which gives real
+ * process isolation, a network namespace, and a hard kill signal.
+ */
+async function runCodeRemote(
+  language: string,
+  code: string,
+  label: string
+): Promise<string> {
+  if (typeof code !== 'string' || code.trim().length === 0) {
+    throw new Error(`${label}: no code provided.`);
+  }
+  if (Buffer.byteLength(code, 'utf8') > MAX_CODE_BYTES) {
+    throw new Error(`${label}: code exceeds the ${Math.floor(MAX_CODE_BYTES / 1024)}KB limit.`);
   }
 
-  const sandbox: Record<string, unknown> = {
-    Math,
-    JSON,
-    Date,
-    Number,
-    String,
-    Boolean,
-    Array,
-    Object,
-    RegExp,
-    Map,
-    Set,
-    parseInt,
-    parseFloat,
-    isNaN,
-    isFinite,
-  };
+  const lang = PISTON_LANG_MAP[language.toLowerCase()] || language.toLowerCase();
 
-  const keys = Object.keys(sandbox);
-  const values = keys.map((k) => sandbox[k]);
+  // `return` at top level is invalid outside a function; wrap so the documented
+  // "use return to output a value" contract keeps working in a plain script.
+  const wrapped = language.toLowerCase() === 'javascript' ? `(function(){\n${code}\n})()` : code;
 
-  const wrapped = `"use strict";\n${code}`;
-  const fn = new Function(...keys, wrapped);
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), CODE_EXEC_TIMEOUT_MS);
+  try {
+    const res = await fetch('https://emkc.org/api/v2/piston/execute', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        language: lang,
+        version: '*',
+        files: [{ content: wrapped }],
+        run_timeout: CODE_EXEC_TIMEOUT_MS,
+        compile_timeout: CODE_EXEC_TIMEOUT_MS,
+      }),
+      signal: controller.signal,
+    });
 
-  const start = Date.now();
-  const out = fn(...values);
-  if (Date.now() - start > JS_TIMEOUT_MS * 4) {
-    throw new Error('Execution took too long.');
+    if (!res.ok) {
+      const text = await res.text().catch(() => '');
+      throw new Error(`Sandbox error (${res.status}): ${text.slice(0, 200)}`);
+    }
+
+    const data = (await res.json()) as {
+      run?: { stdout?: string; stderr?: string; code?: number; output?: string; signal?: string };
+      message?: string;
+    };
+
+    const run = data.run || {};
+    const stdout = (run.stdout || '').slice(0, MAX_CODE_OUTPUT_CHARS);
+
+    if (run.signal) {
+      throw new Error(
+        `${label}: execution was terminated (${run.signal}). The code most likely hit the ${CODE_EXEC_TIMEOUT_MS / 1000}s or memory limit.`
+      );
+    }
+
+    if (stdout.trim()) return stdout.trim();
+
+    if (run.output) return run.output.slice(0, MAX_CODE_OUTPUT_CHARS).trim();
+
+    if (run.stderr) {
+      const stderr = run.stderr.slice(0, 2000).trim();
+      return stderr ? `${label} failed:\n${stderr}` : `${label} produced no output.`;
+    }
+
+    return data.message?.trim() || `${label} produced no output.`;
+  } catch (err) {
+    if (err instanceof Error && err.name === 'AbortError') {
+      throw new Error(
+        `${label}: execution exceeded ${CODE_EXEC_TIMEOUT_MS / 1000}s and was stopped.`
+      );
+    }
+    throw err;
+  } finally {
+    clearTimeout(timeout);
   }
+}
 
-  return typeof out === 'string' ? out : JSON.stringify(out);
+async function runJavascript(code: string): Promise<string> {
+  const out = await runCodeRemote('javascript', code, 'run_javascript');
+  return out === '(no output)' ? 'undefined' : out;
 }
 
 function calculator(expression: string): string {
@@ -201,44 +258,14 @@ function getCurrentTime(timezone?: string): string {
 }
 
 async function fetchUrl(url: string): Promise<string> {
-  let parsed: URL;
-  try {
-    parsed = new URL(url);
-  } catch {
-    throw new Error('Invalid URL.');
-  }
-  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-    throw new Error('Only http and https URLs are allowed.');
-  }
-  if (
-    parsed.hostname === 'localhost' ||
-    parsed.hostname === '127.0.0.1' ||
-    parsed.hostname.endsWith('.local') ||
-    parsed.hostname.startsWith('169.254.') ||
-    /^10\./.test(parsed.hostname) ||
-    /^192\.168\./.test(parsed.hostname)
-  ) {
-    throw new Error('Local and private network addresses are blocked.');
-  }
-
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
-  try {
-    const res = await fetch(url, {
-      signal: controller.signal,
-      headers: { 'User-Agent': 'AetherBot/1.0' },
-    });
-    const text = await res.text();
-    const stripped = text
-      .replace(/<script[\s\S]*?<\/script>/gi, '')
-      .replace(/<style[\s\S]*?<\/style>/gi, '')
-      .replace(/<[^>]+>/g, ' ')
-      .replace(/\s+/g, ' ')
-      .trim();
-    return `${res.status} ${parsed.hostname}\n${stripped.slice(0, MAX_FETCH_CHARS)}`;
-  } finally {
-    clearTimeout(timeout);
-  }
+  // Validation (scheme, DNS resolution, private ranges) and redirect handling
+  // both live in the SSRF guard — a public URL must not be able to 302 into
+  // the internal network after it has been approved.
+  const { status, hostname, text } = await safeFetchText(url, {
+    timeoutMs: FETCH_TIMEOUT_MS,
+    maxChars: MAX_FETCH_CHARS,
+  });
+  return `${status} ${hostname}\n${htmlToText(text)}`;
 }
 
 async function webSearch(query: string): Promise<string> {
@@ -306,34 +333,7 @@ const PISTON_LANG_MAP: Record<string, string> = {
 };
 
 async function runCode(language: string, code: string): Promise<string> {
-  const lang = PISTON_LANG_MAP[language.toLowerCase()] || language.toLowerCase();
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 15_000);
-  try {
-    const res = await fetch('https://emkc.org/api/v2/piston/execute', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        language: lang,
-        version: '*',
-        files: [{ content: code }],
-      }),
-      signal: controller.signal,
-    });
-    if (!res.ok) {
-      const text = await res.text().catch(() => '');
-      throw new Error(`Sandbox error (${res.status}): ${text.slice(0, 200)}`);
-    }
-    const data = await res.json();
-    const run = data.run || {};
-    const stdout = (run.stdout || '').slice(0, 6000);
-    const stderr = (run.stderr || '').slice(0, 2000);
-    return [stdout && `stdout:\n${stdout}`, stderr && `stderr:\n${stderr}`]
-      .filter(Boolean)
-      .join('\n\n') || '(no output)';
-  } finally {
-    clearTimeout(timeout);
-  }
+  return runCodeRemote(language, code, `run_code (${language})`);
 }
 
 export async function executeTool(call: ToolCall): Promise<ToolResult> {
@@ -341,7 +341,7 @@ export async function executeTool(call: ToolCall): Promise<ToolResult> {
   try {
     switch (call.tool) {
       case 'run_javascript':
-        return { tool: call.tool, ok: true, result: runJavascript(String(args.code ?? '')) };
+        return { tool: call.tool, ok: true, result: await runJavascript(String(args.code ?? '')) };
       case 'calculator':
         return { tool: call.tool, ok: true, result: calculator(String(args.expression ?? '')) };
       case 'get_current_time':

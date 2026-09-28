@@ -147,15 +147,44 @@ export function ChatContent() {
     }
   }, []);
 
+  /**
+   * Builds auth headers for our own API routes.
+   *
+   * The server no longer accepts a `userId` in the request body — identity is
+   * derived from this verified bearer token (or the signed guest cookie), so
+   * a client cannot impersonate another user.
+   */
+  const authHeaders = useCallback(async (): Promise<Record<string, string>> => {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    try {
+      const client = getSupabase();
+      const session = client ? (await client.auth.getSession()).data.session : null;
+      if (session?.access_token) {
+        headers.Authorization = `Bearer ${session.access_token}`;
+      }
+    } catch {
+      // Fall through: guests are identified by cookie.
+    }
+    return headers;
+  }, []);
+
   const fetchConversations = useCallback(
     async (query?: string) => {
       try {
+        // Identity now travels as a verified bearer token, not a userId the
+        // server would have to trust. Guests rely on the signed httpOnly cookie.
+        const client = getSupabase();
+        const session = client ? (await client.auth.getSession()).data.session : null;
+        const headers: Record<string, string> = {};
+        if (session?.access_token) {
+          headers.Authorization = `Bearer ${session.access_token}`;
+        }
+
         const params = new URLSearchParams();
         if (query) params.set('q', query);
-        if (userProfile.id) params.set('userId', userProfile.id);
         const qs = params.toString();
         const url = qs ? `/api/conversations?${qs}` : '/api/conversations';
-        const res = await fetch(url);
+        const res = await fetch(url, { headers, credentials: 'include' });
         if (res.ok) {
           const json = await res.json();
           setConversations(json.conversations || []);
@@ -164,7 +193,7 @@ export function ChatContent() {
         // Ignore
       }
     },
-    [userProfile.id]
+    []
   );
 
   useEffect(() => {
@@ -173,7 +202,10 @@ export function ChatContent() {
 
   const loadConversation = async (id: string) => {
     try {
-      const res = await fetch(`/api/conversations/${id}`);
+      const res = await fetch(`/api/conversations/${id}`, {
+        headers: await authHeaders(),
+        credentials: 'include',
+      });
       if (res.ok) {
         const json = await res.json();
         setActiveId(id);
@@ -201,7 +233,11 @@ export function ChatContent() {
 
   const handleDeleteConversation = async (id: string) => {
     try {
-      await fetch(`/api/conversations/${id}`, { method: 'DELETE' });
+      await fetch(`/api/conversations/${id}`, {
+        method: 'DELETE',
+        headers: await authHeaders(),
+        credentials: 'include',
+      });
       setConversations((prev) => prev.filter((c) => c.id !== id));
       if (activeId === id) {
         handleNewChat();
@@ -216,7 +252,8 @@ export function ChatContent() {
       const newPinned = !currentPinned;
       await fetch(`/api/conversations/${id}`, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
+        headers: await authHeaders(),
+        credentials: 'include',
         body: JSON.stringify({ pinned: newPinned }),
       });
       fetchConversations(searchQuery);
@@ -229,7 +266,8 @@ export function ChatContent() {
     try {
       await fetch(`/api/conversations/${id}`, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
+        headers: await authHeaders(),
+        credentials: 'include',
         body: JSON.stringify({ title: newTitle }),
       });
       fetchConversations(searchQuery);
@@ -242,7 +280,8 @@ export function ChatContent() {
     try {
       await fetch(`/api/conversations/${id}`, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
+        headers: await authHeaders(),
+        credentials: 'include',
         body: JSON.stringify({ folder }),
       });
       fetchConversations(searchQuery);
@@ -297,21 +336,24 @@ export function ChatContent() {
     try {
       const res = await fetch('/api/chat', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: await authHeaders(),
+        credentials: 'include',
         body: JSON.stringify({
           conversationId: activeId || undefined,
           systemPrompt: effectiveSystemPrompt,
           messages: updatedMessages.map((m) => ({ role: m.role, content: m.content })),
           attachments,
           model: modelOverride || selectedModel,
-           userId: userProfile.id,
-           memories: getMemories().map((m) => m.text),
-           userProfile: {
-             userName: userProfile.name,
-             userRole: userProfile.role,
-             customInstructions: userProfile.customInstructions,
-           },
-         }),
+          // `userId` is intentionally NOT sent. The server derives identity
+          // from the bearer token / signed guest cookie and would reject a
+          // client-asserted user id anyway.
+          memories: getMemories().map((m) => m.text),
+          userProfile: {
+            userName: userProfile.name,
+            userRole: userProfile.role,
+            customInstructions: userProfile.customInstructions,
+          },
+        }),
         signal: controller.signal,
       });
 

@@ -2,13 +2,13 @@ import { NextRequest, NextResponse } from 'next/server';
 import { defaultRouter } from '@/lib/ai/router';
 import { getSystemPrompt, generateSmartTitlePrompt } from '@/lib/ai/system-prompt';
 import { prisma } from '@/lib/db/prisma';
-import { checkRateLimit } from '@/lib/security/rate-limiter';
+import { checkRateLimit, getClientIp } from '@/lib/security/rate-limiter';
 import { Message } from '@/lib/ai/types';
 import { getEntitlements, recordUsage, estimateTokens, isOverLimit } from '@/lib/usage/metering';
-import { getUserById } from '@/lib/auth/server-user';
-import { executeTool } from '@/lib/ai/tools';
-import { TOOLS } from '@/lib/ai/tools';
+import { executeTool, TOOLS } from '@/lib/ai/tools';
+import { runToolLoop } from '@/lib/ai/tool-loop';
 import { canUseModel } from '@/lib/ai/model-access';
+import { resolveSession, ownerKeysFor, buildGuestCookie, GUEST_COOKIE } from '@/lib/auth/session';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -17,7 +17,7 @@ const MAX_TOOL_ROUNDS = 3;
 
 export async function POST(req: NextRequest) {
   try {
-    const clientIp = req.headers.get('x-forwarded-for') || 'local-client';
+    const clientIp = getClientIp(req as unknown as Parameters<typeof getClientIp>[0]);
     const rateLimit = checkRateLimit(clientIp, 30, 60_000);
 
     if (!rateLimit.allowed) {
@@ -36,8 +36,6 @@ export async function POST(req: NextRequest) {
       systemPrompt: customPrompt,
       attachments,
       userProfile,
-      userId,
-      memories,
       model: requestedModel,
     } = body;
 
@@ -48,11 +46,12 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    let planId = 'free';
-    if (userId && typeof userId === 'string') {
-      const user = await getUserById(userId);
-      if (user) planId = user.plan;
-    }
+    // Identity is derived from the request (verified token or signed guest
+    // cookie). A `userId` in the body is deliberately ignored — trusting it
+    // previously let any caller assume another user's plan and conversations.
+    const session = await resolveSession(req);
+    const planId = session.plan;
+    const ownerId = session.userId || session.guestId || null;
 
     if (typeof requestedModel === 'string' && requestedModel.trim()) {
       if (!canUseModel(planId, requestedModel.trim())) {
@@ -68,10 +67,7 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    const entitlements = await getEntitlements(
-      typeof userId === 'string' ? userId : null,
-      planId
-    );
+    const entitlements = await getEntitlements(session.userId, planId);
 
     if (isOverLimit(entitlements)) {
       return NextResponse.json(
@@ -114,16 +110,29 @@ export async function POST(req: NextRequest) {
     let conversationId = inputConversationId;
 
     try {
-      const ownerId = typeof userId === 'string' ? userId : undefined;
       if (!conversationId) {
         const newConv = await prisma.conversation.create({
           data: { title: 'New Chat', userId: ownerId },
         });
         conversationId = newConv.id;
       } else {
+        // Ownership gate: a caller must not be able to append to, or read, a
+        // conversation merely by guessing or leaking its id.
         const existingConv = await prisma.conversation.findUnique({
           where: { id: conversationId },
+          select: { userId: true, isPublic: true },
         });
+
+        if (existingConv && existingConv.userId) {
+          const allowed = ownerKeysFor(session);
+          if (!allowed.includes(existingConv.userId)) {
+            return NextResponse.json(
+              { error: 'You do not have access to this conversation.' },
+              { status: 403 }
+            );
+          }
+        }
+
         if (!existingConv) {
           const newConv = await prisma.conversation.create({
             data: { id: conversationId, title: 'New Chat', userId: ownerId },
@@ -175,8 +184,8 @@ export async function POST(req: NextRequest) {
       }
     })();
 
-    const memoryList: string[] = Array.isArray(memories)
-      ? memories.filter((m: unknown): m is string => typeof m === 'string').slice(0, 50)
+    const memoryList: string[] = Array.isArray(body.memories)
+      ? body.memories.filter((m: unknown): m is string => typeof m === 'string').slice(0, 50)
       : [];
     const systemPrompt = getSystemPrompt(customPrompt, userProfile, memoryList);
     const encoder = new TextEncoder();
@@ -200,101 +209,34 @@ export async function POST(req: NextRequest) {
         };
 
         try {
-          let rounds = 0;
-          let continueLoop = true;
-
-          while (continueLoop && rounds <= MAX_TOOL_ROUNDS) {
-            continueLoop = false;
-            accumulatedContent = '';
-
-            let currentToolCalls: Array<{ index: number; id?: string; function: { name?: string; arguments: string } }> = [];
-
-            const aiStream = defaultRouter.streamResponse(processedMessages as Message[], options);
-
-            for await (const chunk of aiStream) {
-              if (chunk.provider) usedProvider = chunk.provider;
-              if (chunk.model) usedModel = chunk.model;
-
-              if (chunk.type === 'text' && chunk.content) {
-                accumulatedContent += chunk.content;
-                send({ type: 'text', content: chunk.content, provider: usedProvider, model: usedModel });
-              } else if (chunk.type === 'tool_call' && chunk.toolCalls) {
-                for (const tc of chunk.toolCalls) {
-                  if (tc.index >= currentToolCalls.length) {
-                    currentToolCalls.push({ index: tc.index, id: tc.id, function: { name: '', arguments: '' } });
-                  }
-                  const tcRef = currentToolCalls[tc.index];
-                  if (tc.id) tcRef.id = tc.id;
-                  if (tc.function?.name) tcRef.function.name = tc.function.name;
-                  if (tc.function?.arguments) tcRef.function.arguments = (tcRef.function.arguments || '') + (tc.function.arguments || '');
-                }
-              } else if (chunk.type === 'error') {
-                send(chunk);
-              }
-            }
-
-            const detectedCalls: Array<{ name: string; arguments: string }> = [];
-            for (const tc of currentToolCalls) {
-              if (tc.function?.name && tc.function?.arguments) {
-                try {
-                  const args = JSON.parse(tc.function.arguments);
-                  detectedCalls.push({ name: tc.function.name, arguments: JSON.stringify(args) });
-                } catch {
-                  // Invalid JSON, skip
-                }
-              }
-            }
-
-            if (detectedCalls.length > 0 && rounds < MAX_TOOL_ROUNDS) {
-              rounds += 1;
-
-              const toolResults = await Promise.all(
-                detectedCalls.map(async (call) => {
-                  try {
-                    const args = JSON.parse(call.arguments);
-                    const result = await executeTool({ tool: call.name, arguments: args });
-                    return { call, result };
-                  } catch {
-                    return {
-                      call,
-                      result: { tool: call.name, ok: false, result: `Invalid arguments for ${call.name}` },
-                    };
-                  }
-                })
-              );
-
-              for (const { call, result } of toolResults) {
-                const tc = currentToolCalls.find((t) => t.function.name === call.name);
-                const toolCallId = tc?.id || `call_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
-
-                send({ type: 'tool', tool: call.name, arguments: call.arguments, toolCallId });
-                send({ type: 'tool_result', tool: result.tool, ok: result.ok, result: result.result, toolCallId });
-              }
-
-              const toolCallMessage = {
-                role: 'assistant' as const,
-                content: null,
-                tool_calls: detectedCalls.map((call, i) => ({
-                  id: `call_${i}_${Date.now()}`,
-                  type: 'function' as const,
-                  function: { name: call.name, arguments: call.arguments },
-                })),
-              };
-
-              const toolResultMessages = toolResults.map(({ result }, i) => ({
-                role: 'tool' as const,
-                content: result.result,
-                tool_call_id: `call_${i}_${Date.now()}`,
-              }));
-
-              processedMessages = [
-                ...processedMessages,
-                toolCallMessage,
-                ...toolResultMessages,
-              ] as Message[];
-              continueLoop = true;
-            } else if (detectedCalls.length > 0 && rounds >= MAX_TOOL_ROUNDS) {
-              send({ type: 'error', error: 'Tool limit reached. Please try again with a simpler request.' });
+          // Text from EVERY round is accumulated, not just the last one, so a
+          // reply that used tools is not truncated in the saved transcript.
+          for await (const event of runToolLoop({
+            initialMessages: processedMessages as Message[],
+            options,
+            maxToolRounds: MAX_TOOL_ROUNDS,
+            stream: (msgs, opts) => defaultRouter.streamResponse(msgs, opts),
+            execute: ({ name, arguments: args }) => executeTool({ tool: name, arguments: args }),
+          })) {
+            switch (event.type) {
+              case 'text':
+                accumulatedContent += event.content;
+                send({ type: 'text', content: event.content, provider: usedProvider, model: usedModel });
+                break;
+              case 'tool_call':
+                send({ type: 'tool', tool: event.name, arguments: event.arguments, toolCallId: event.id });
+                break;
+              case 'tool_result':
+                send({ type: 'tool_result', tool: event.name, ok: event.ok, result: event.result, toolCallId: event.id });
+                break;
+              case 'error':
+                send({ type: 'error', error: event.error });
+                break;
+              case 'done':
+                if (event.provider) usedProvider = event.provider;
+                if (event.model) usedModel = event.model;
+                send({ type: 'done', provider: usedProvider, model: usedModel });
+                break;
             }
           }
 
@@ -315,13 +257,7 @@ export async function POST(req: NextRequest) {
 
           const tokensUsed =
             estimateTokens(lastUserMessage.content) + estimateTokens(accumulatedContent);
-          await recordUsage(
-            typeof userId === 'string' ? userId : null,
-            clientIp,
-            tokensUsed
-          );
-
-          send({ type: 'done', provider: usedProvider, model: usedModel });
+          await recordUsage(session.userId, clientIp, tokensUsed);
         } catch (err: unknown) {
           const error = err as Error;
           send({ type: 'error', error: error.message || 'An unexpected error occurred.' });
@@ -331,13 +267,19 @@ export async function POST(req: NextRequest) {
       },
     });
 
-    return new NextResponse(stream, {
-      headers: {
-        'Content-Type': 'text/event-stream; charset=utf-8',
-        'Cache-Control': 'no-cache, no-transform',
-        Connection: 'keep-alive',
-      },
-    });
+    const responseHeaders: Record<string, string> = {
+      'Content-Type': 'text/event-stream; charset=utf-8',
+      'Cache-Control': 'no-cache, no-transform',
+      Connection: 'keep-alive',
+    };
+
+    // Guests need a stable, signed owner id so their conversations stay theirs
+    // across requests. Only set it when it is actually new.
+    if (session.isGuest && session.guestId && !req.cookies.get(GUEST_COOKIE)?.value) {
+      responseHeaders['Set-Cookie'] = buildGuestCookie(session.guestId);
+    }
+
+    return new NextResponse(stream, { headers: responseHeaders });
   } catch (err: unknown) {
     const error = err as Error;
     return NextResponse.json(

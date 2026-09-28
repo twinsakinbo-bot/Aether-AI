@@ -1,19 +1,30 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { upsertUser } from '@/lib/auth/server-user';
+import { resolveSession } from '@/lib/auth/session';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 
+/**
+ * Mirrors the signed-in user's profile into our own database.
+ *
+ * The id is taken from the verified session, never from the body. Trusting the
+ * body meant anyone could POST any `id` and overwrite that account's email and
+ * display name. `plan` is never written here — it is owned by billing.
+ */
 export async function POST(req: NextRequest) {
   try {
-    const body = await req.json().catch(() => ({}));
-    const { id, email, name } = body;
+    const session = await resolveSession(req);
 
-    if (!id || typeof id !== 'string') {
-      return NextResponse.json({ error: 'User id is required.' }, { status: 400 });
+    if (!session.userId) {
+      return NextResponse.json({ error: 'Authentication required.' }, { status: 401 });
     }
 
-    const user = await upsertUser(id, email ?? null, name);
+    const body = await req.json().catch(() => ({}) as Record<string, unknown>);
+    const email = typeof body.email === 'string' ? body.email : null;
+    const name = typeof body.name === 'string' ? body.name : undefined;
+
+    const user = await upsertUser(session.userId, email, name);
     if (!user) {
       return NextResponse.json({ synced: false });
     }
