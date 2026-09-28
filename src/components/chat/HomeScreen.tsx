@@ -52,9 +52,26 @@ export function HomeScreen({
   onOpenVoiceMode,
 }: HomeScreenProps) {
   return (
-    <div className="flex flex-col items-center justify-center min-h-[75vh] max-w-2xl mx-auto px-4 select-none animate-in fade-in duration-200">
-      <h1 className="text-2xl sm:text-3xl font-medium tracking-tight text-slate-900 dark:text-[#ededed] mb-9 text-center">
-        {userName ? `What can I help with, ${userName}?` : 'What can I help with?'}
+    <div className="relative flex flex-col items-center justify-center min-h-[75vh] max-w-2xl mx-auto px-4 select-none animate-in fade-in duration-200">
+      <div className="aether-glow absolute inset-0 -z-10 pointer-events-none" aria-hidden="true" />
+
+      <div className="w-10 h-10 rounded-2xl flex items-center justify-center mb-5"
+        style={{ background: 'var(--accent-subtle)' }}
+      >
+        <SparkleIcon />
+      </div>
+
+      <h1 className="font-display text-2xl sm:text-3xl font-semibold tracking-tight mb-9 text-center">
+        {userName ? (
+          <>
+            What can I help with,{' '}
+            <span className="aether-gradient-text">{userName}</span>?
+          </>
+        ) : (
+          <>
+            What can I help <span className="aether-gradient-text">with</span>?
+          </>
+        )}
       </h1>
 
       <div className="w-full mb-6">
@@ -69,23 +86,27 @@ export function HomeScreen({
         />
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 w-full max-w-xl">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 w-full max-w-xl">
         {SUGGESTIONS.map((item) => {
           const Icon = item.icon;
           return (
             <button
               key={item.title}
               onClick={() => onSend(item.prompt)}
-              className="group flex items-start gap-3 p-3 rounded-xl text-left border border-slate-200 dark:border-white/[0.08] hover:bg-slate-50 dark:hover:bg-white/[0.04] hover:border-slate-300 dark:hover:border-white/[0.14] transition-colors"
+              className="aether-card group flex items-start gap-3 p-3.5 text-left"
             >
-              <div className="p-1.5 rounded-lg bg-slate-100 dark:bg-white/[0.06] text-slate-500 dark:text-[#8a8a8a] group-hover:text-slate-900 dark:group-hover:text-[#ededed] transition-colors shrink-0">
+              <div
+                className="p-2 rounded-xl shrink-0 transition-colors"
+                style={{
+                  background: 'var(--accent-subtle)',
+                  color: 'var(--accent)',
+                }}
+              >
                 <Icon className="w-4 h-4" />
               </div>
               <div className="min-w-0">
-                <span className="block text-sm font-medium text-slate-800 dark:text-[#ededed]">
-                  {item.title}
-                </span>
-                <span className="block text-xs text-slate-500 dark:text-[#8a8a8a] mt-0.5">
+                <span className="block text-sm font-medium">{item.title}</span>
+                <span className="block text-xs mt-0.5" style={{ color: 'var(--text-secondary)' }}>
                   {item.subtitle}
                 </span>
               </div>
@@ -94,5 +115,16 @@ export function HomeScreen({
         })}
       </div>
     </div>
+  );
+}
+
+function SparkleIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" className="w-5 h-5" style={{ color: 'var(--accent)' }} aria-hidden="true">
+      <path
+        d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"
+        fill="currentColor"
+      />
+    </svg>
   );
 }

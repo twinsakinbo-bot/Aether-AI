@@ -200,9 +200,18 @@ export function Sidebar({
         onMouseLeave={() => setHoveredId(null)}
         className={`group relative flex items-center justify-between px-3 py-2 rounded-xl text-xs cursor-pointer transition-all duration-150 select-none ${
           isActive
-            ? 'bg-slate-200/80 dark:bg-[#212121] text-slate-900 dark:text-white font-medium shadow-sm'
-            : 'text-slate-600 dark:text-[#b4b4b4] hover:bg-slate-200/50 dark:hover:bg-[#212121]/70 hover:text-slate-900 dark:hover:text-[#ececec]'
+            ? 'font-medium'
+            : 'text-slate-600 dark:text-[#b4b4b4] hover:bg-slate-200/50 dark:hover:bg-white/[0.04] hover:text-slate-900 dark:hover:text-[#ececec]'
         }`}
+        style={
+          isActive
+            ? {
+                background: 'var(--accent-subtle)',
+                color: 'var(--text-primary)',
+                boxShadow: 'inset 2px 0 0 var(--accent)',
+              }
+            : undefined
+        }
         onClick={() => onSelectConversation(conv.id)}
       >
         {isEditing ? (
@@ -303,7 +312,14 @@ export function Sidebar({
   };
 
   const sidebarContent = (
-    <div className="flex flex-col h-full bg-[#f5f5f5] dark:bg-[#0f0f0f] text-slate-900 dark:text-[#ededed] border-r border-slate-200 dark:border-white/[0.06] p-3 select-none w-64">
+    <div
+      className="flex flex-col h-full w-64 p-3 select-none border-r"
+      style={{
+        background: 'var(--bg-sidebar)',
+        color: 'var(--text-primary)',
+        borderColor: 'var(--border-color)',
+      }}
+    >
       {/* Top Header */}
       <div className="flex items-center justify-between pb-2 mb-1">
         <div className="flex items-center gap-2">

@@ -1,67 +1,176 @@
 @import "tailwindcss";
 
+/*
+ * Aether design tokens.
+ *
+ * The palette is a deep electric blue (#0066ff) on a refined near-black canvas
+ * instead of the previous flat grayscale, so the product has an identity rather
+ * than reading as an unstyled ChatGPT clone. Every colour is a token; components
+ * consume tokens and never hardcode hex values.
+ */
+
+@theme {
+  --color-accent: #0066ff;
+  --color-accent-hover: #0052cc;
+  --color-accent-soft: rgba(0, 102, 255, 0.12);
+  --color-accent-soft-hover: rgba(0, 102, 255, 0.2);
+  --color-cyan: #00d4ff;
+
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-display: var(--font-display), var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+
+  --radius-xl: 0.875rem;
+  --radius-2xl: 1.125rem;
+  --radius-3xl: 1.5rem;
+
+  --animate-fade-up: fade-up 0.5s cubic-bezier(0.16, 1, 0.3, 1) both;
+  --animate-glow: glow 2.4s ease-in-out infinite;
+}
+
+@keyframes fade-up {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes glow {
+  0%, 100% { opacity: 0.55; }
+  50% { opacity: 0.9; }
+}
+
 @layer base {
   :root {
-    --bg-main: #fafafa;
-    --bg-surface: #f0f0f0;
-    --bg-sidebar: #f5f5f5;
+    --bg-main: #f7f8fa;
+    --bg-surface: #ffffff;
+    --bg-sidebar: #fbfbfd;
     --bg-elevated: #ffffff;
-    --border-color: #e2e2e2;
-    --border-subtle: #eeede8;
-    --text-primary: #111111;
-    --text-secondary: #555555;
-    --text-muted: #888888;
+    --border-color: #e4e7ec;
+    --border-subtle: #eef1f5;
+    --text-primary: #0b0f19;
+    --text-secondary: #4a5364;
+    --text-muted: #8a93a3;
     --composer-bg: #ffffff;
-    --composer-border: #e0e0e0;
-    --user-bubble: #ececec;
-    --user-text: #111111;
-    --accent: #111111;
-    --accent-hover: #333333;
-    --accent-subtle: #111111;
+    --composer-border: #dfe3ea;
+    --user-bubble: #e8f0ff;
+    --user-text: #0b0f19;
+    --accent: #0066ff;
+    --accent-hover: #0052cc;
+    --accent-contrast: #ffffff;
+    --accent-subtle: rgba(0, 102, 255, 0.09);
+    --ring: rgba(0, 102, 255, 0.35);
   }
 
   .dark {
-    --bg-main: #0a0a0a;
-    --bg-surface: #141414;
-    --bg-sidebar: #0f0f0f;
-    --bg-elevated: #1a1a1a;
-    --border-color: rgba(255, 255, 255, 0.07);
-    --border-subtle: rgba(255, 255, 255, 0.04);
-    --text-primary: #ededed;
-    --text-secondary: #8a8a8a;
-    --text-muted: #5a5a5a;
-    --composer-bg: #141414;
-    --composer-border: rgba(255, 255, 255, 0.08);
-    --user-bubble: #1e1e1e;
-    --user-text: #ededed;
-    --accent: #ededed;
-    --accent-hover: #ffffff;
-    --accent-subtle: rgba(255, 255, 255, 0.06);
+    --bg-main: #07080c;
+    --bg-surface: #0d1017;
+    --bg-sidebar: #090b11;
+    --bg-elevated: #12161f;
+    --border-color: rgba(255, 255, 255, 0.09);
+    --border-subtle: rgba(255, 255, 255, 0.05);
+    --text-primary: #eef1f7;
+    --text-secondary: #98a2b3;
+    --text-muted: #6b7687;
+    --composer-bg: #0f131b;
+    --composer-border: rgba(255, 255, 255, 0.1);
+    --user-bubble: #10233f;
+    --user-text: #eef1f7;
+    --accent: #2b8bff;
+    --accent-hover: #4da2ff;
+    --accent-contrast: #04070d;
+    --accent-subtle: rgba(0, 102, 255, 0.16);
+    --ring: rgba(43, 139, 255, 0.5);
+  }
+
+  * {
+    border-color: var(--border-color);
   }
 
   body {
     background-color: var(--bg-main);
     color: var(--text-primary);
-    font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
-    transition: background-color 0.15s ease, color 0.15s ease;
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    transition: background-color 0.2s ease, color 0.2s ease;
     overflow-x: hidden;
+  }
+
+  /* A visible, on-brand focus ring everywhere. */
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+
+  ::selection {
+    background: rgba(0, 102, 255, 0.28);
+    color: var(--text-primary);
   }
 }
 
-/* Custom Scrollbar matching ChatGPT */
+/* Scrollbar — slim and unobtrusive, matches the dark canvas. */
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 8px;
+  height: 8px;
 }
 ::-webkit-scrollbar-track {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(142, 142, 142, 0.2);
+  background: color-mix(in srgb, var(--text-muted) 28%, transparent);
   border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(142, 142, 142, 0.4);
+  background: color-mix(in srgb, var(--text-muted) 50%, transparent);
+}
+
+/* Ambient brand wash behind page content. */
+.aether-glow::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(58rem 32rem at 50% -10%, rgba(0, 102, 255, 0.16), transparent 70%),
+    radial-gradient(40rem 26rem at 88% 8%, rgba(0, 212, 255, 0.09), transparent 70%);
+  z-index: 0;
+}
+
+/* Subtle grid, gives large flat areas some structure. */
+.aether-grid {
+  background-image:
+    linear-gradient(to right, color-mix(in srgb, var(--border-color) 45%, transparent) 1px, transparent 1px),
+    linear-gradient(to bottom, color-mix(in srgb, var(--border-color) 45%, transparent) 1px, transparent 1px);
+  background-size: 56px 56px;
+  mask-image: radial-gradient(70% 55% at 50% 0%, #000 35%, transparent 78%);
+  -webkit-mask-image: radial-gradient(70% 55% at 50% 0%, #000 35%, transparent 78%);
+}
+
+/* Glassy surface used by the nav and floating panels. */
+.aether-glass {
+  background: color-mix(in srgb, var(--bg-main) 72%, transparent);
+  backdrop-filter: blur(14px) saturate(180%);
+  -webkit-backdrop-filter: blur(14px) saturate(180%);
+}
+
+.aether-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-2xl);
+  transition: border-color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.aether-card:hover {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border-color));
+  transform: translateY(-2px);
+  box-shadow: 0 12px 32px -12px rgba(0, 102, 255, 0.28);
+}
+
+/* Gradient text for headline accents. */
+.aether-gradient-text {
+  background: linear-gradient(120deg, var(--text-primary) 18%, var(--accent) 58%, var(--color-cyan, #00d4ff) 96%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
 }
 
 .katex-display {
@@ -69,4 +178,14 @@
   overflow-x: auto;
   overflow-y: hidden;
   padding: 0.5em 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

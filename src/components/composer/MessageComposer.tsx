@@ -51,6 +51,7 @@ export function MessageComposer({
   const [attachments, setAttachments] = useState<ExtractedFileAttachment[]>([]);
   const [isListening, setIsListening] = useState(false);
   const [showCommands, setShowCommands] = useState(false);
+  const [isFocused, setIsFocused] = useState(false);
 
   // Auto-resize textarea
   useEffect(() => {
@@ -176,9 +177,18 @@ export function MessageComposer({
 
       <form
         onSubmit={handleFormSubmit}
-        className={`relative rounded-2xl bg-white dark:bg-[#141414] border border-slate-200 dark:border-white/[0.08] shadow-sm focus-within:border-slate-300 dark:focus-within:border-white/20 transition-all duration-150 flex flex-col ${
-          centered ? 'py-1' : ''
-        }`}
+        className={`relative rounded-2xl border flex flex-col transition-all duration-200 ${centered ? 'py-1' : ''}`}
+        style={{
+          background: 'var(--composer-bg)',
+          borderColor: isFocused ? 'var(--ring)' : 'var(--composer-border)',
+          boxShadow: isFocused
+            ? '0 4px 20px -6px rgba(0, 102, 255, 0.22)'
+            : '0 2px 12px -4px rgba(0,0,0,0.18)',
+        }}
+        onFocus={() => setIsFocused(true)}
+        onBlur={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node)) setIsFocused(false);
+        }}
       >
         {showCommands && filteredCommands.length > 0 && (
           <div className="absolute bottom-full left-0 right-0 mb-2 rounded-xl bg-white dark:bg-[#141414] border border-slate-200 dark:border-white/[0.08] shadow-lg overflow-hidden z-20">
@@ -265,7 +275,8 @@ export function MessageComposer({
                 <button
                   type="button"
                   onClick={onStop}
-                  className="w-8 h-8 rounded-full bg-slate-900 dark:bg-white text-white dark:text-slate-900 flex items-center justify-center transition-all shadow-md"
+                  className="w-8 h-8 rounded-full flex items-center justify-center transition-all shadow-md"
+                  style={{ background: 'var(--text-primary)', color: 'var(--bg-main)' }}
                 >
                   <Square className="w-3.5 h-3.5 fill-current" />
                 </button>
@@ -274,13 +285,18 @@ export function MessageComposer({
               <Tooltip content="Send prompt" side="top">
                 <button
                   type="submit"
-                  className="w-8 h-8 rounded-full bg-slate-900 dark:bg-white text-white dark:text-slate-900 flex items-center justify-center transition-all shadow-md hover:opacity-90"
+                  className="w-8 h-8 rounded-full flex items-center justify-center transition-all hover:brightness-110 hover:scale-105"
+                  style={{
+                    background: 'var(--accent)',
+                    color: 'var(--accent-contrast)',
+                    boxShadow: '0 4px 14px -4px rgba(0, 102, 255, 0.75)',
+                  }}
                 >
                   <ArrowUp className="w-4 h-4 stroke-[2.5]" />
                 </button>
               </Tooltip>
             ) : (
-              /* ChatGPT's signature blue waveform voice circle */
+              /* Signature voice circle */
               <Tooltip content="Open Voice Mode" side="top">
                 <button
                   type="button"
@@ -291,7 +307,12 @@ export function MessageComposer({
                       toggleVoiceInput();
                     }
                   }}
-                  className="w-8 h-8 rounded-full bg-[#111111] dark:bg-[#ededed] text-white dark:text-[#0a0a0a] flex items-center justify-center hover:opacity-90 transition-colors"
+                  className="w-8 h-8 rounded-full flex items-center justify-center hover:brightness-110 transition-all"
+                  style={{
+                    background: 'var(--accent)',
+                    color: 'var(--accent-contrast)',
+                    boxShadow: '0 4px 14px -4px rgba(0, 102, 255, 0.6)',
+                  }}
                 >
                   <AudioWaveform className="w-4 h-4" />
                 </button>
