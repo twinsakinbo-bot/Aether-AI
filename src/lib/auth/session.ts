@@ -30,6 +30,13 @@ export interface Session {
   isGuest: boolean;
   /** Stable, signed identifier for guest-scoped rows. */
   guestId: string | null;
+  /**
+   * Email from the verified token claim, used only for admin gating. Never used
+   * as an identity key — a caller cannot change it without a valid token, but it
+   * is also not trusted for authorization decisions beyond the ADMIN_EMAILS
+   * allowlist, and the DB plan remains the source of truth.
+   */
+  email: string | null;
 }
 
 export const GUEST_COOKIE = 'aether_guest';
@@ -254,16 +261,23 @@ export async function resolveSession(req: NextRequest): Promise<Session> {
         // The DB is the source of truth for plan — never the token payload.
         const user = await prisma.user.findUnique({
           where: { id: claims.sub },
-          select: { plan: true },
+          select: { plan: true, email: true },
         });
         return {
           userId: claims.sub,
           plan: user?.plan || 'free',
           isGuest: false,
           guestId: null,
+          email: user?.email ?? claims.email ?? null,
         };
       } catch {
-        return { userId: claims.sub, plan: 'free', isGuest: false, guestId: null };
+        return {
+          userId: claims.sub,
+          plan: 'free',
+          isGuest: false,
+          guestId: null,
+          email: claims.email ?? null,
+        };
       }
     }
   }
@@ -273,6 +287,7 @@ export async function resolveSession(req: NextRequest): Promise<Session> {
     plan: 'free',
     isGuest: true,
     guestId: readGuestId(req) || issueGuestId(),
+    email: null,
   };
 }
 

@@ -28,6 +28,7 @@ const accountSession: Session = {
   plan: 'pro',
   isGuest: false,
   guestId: null,
+  email: 'user@example.com',
 };
 
 const guestSession: Session = {
@@ -35,6 +36,7 @@ const guestSession: Session = {
   plan: 'free',
   isGuest: true,
   guestId: 'guest_abc123',
+  email: null,
 };
 
 describe('currentPeriod', () => {
@@ -123,7 +125,13 @@ describe('quota behaviour for anonymous callers', () => {
   });
 
   it('excludes an ownerless caller from the free tier by giving it no headroom', async () => {
-    const noOwner: Session = { userId: null, plan: 'free', isGuest: true, guestId: null };
+    const noOwner: Session = {
+      userId: null,
+      plan: 'free',
+      isGuest: true,
+      guestId: null,
+      email: null,
+    };
     const e = await getEntitlements(noOwner);
     expect(e.usedMessages).toBe(0);
     expect(e.planId).toBe('free');

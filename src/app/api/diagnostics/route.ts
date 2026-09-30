@@ -1,64 +1,138 @@
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/db/prisma';
 import { AI_CONFIG } from '@/lib/ai/config';
+import { resolveSession } from '@/lib/auth/session';
+import { checkRateLimit, getClientIp } from '@/lib/security/rate-limiter';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 
-export async function GET() {
+/**
+ * Provider health + event feed.
+ *
+ * This endpoint was completely unauthenticated and returned, to anyone who asked:
+ *   - which providers are configured and which API keys are missing
+ *   - the exact model id in use
+ *   - `ProviderEvent` rows including raw `errorMessage` text straight from
+ *     upstream providers
+ *
+ * That is a free reconnaissance endpoint: it tells an attacker which credentials
+ * are absent, which provider to hammer, and leaks internal error strings. On a
+ * public deployment it is a standing invitation to abuse the fallback chain.
+ *
+ * Now gated three ways:
+ *   1. Rate limited, so it cannot be polled.
+ *   2. Requires an authenticated account (guests get 401).
+ *   3. Requires ADMIN_EMAILS membership for the detailed event feed; ordinary
+ *      signed-in users get a redacted, aggregate-only summary instead.
+ *
+ * Raw upstream error text is never returned to a non-admin, and is truncated
+ * even for admins so a provider cannot inject arbitrary content into the UI.
+ */
+
+const ADMIN_EMAILS = (process.env.ADMIN_EMAILS ?? '')
+  .split(',')
+  .map((e) => e.trim().toLowerCase())
+  .filter(Boolean);
+
+function isAdmin(email: string | null | undefined): boolean {
+  if (!email) return false;
+  return ADMIN_EMAILS.includes(email.trim().toLowerCase());
+}
+
+/** Never echo a raw upstream error to a client; keep it for logs only. */
+function summarizeError(message: string | null): string | null {
+  if (!message) return null;
+  const firstLine = message.split('\n')[0];
+  return firstLine.length > 160 ? `${firstLine.slice(0, 157)}...` : firstLine;
+}
+
+export async function GET(req: NextRequest) {
   try {
-    const gatewayKey = process.env.AI_GATEWAY_API_KEY || AI_CONFIG.gateway.apiKey;
-    const gatewayModel = process.env.GATEWAY_MODEL || AI_CONFIG.gateway.model;
-    const gatewayAvailable = Boolean(gatewayKey && gatewayKey.trim().length > 0);
+    const clientIp = getClientIp(req as unknown as Parameters<typeof getClientIp>[0]);
+    const rateLimit = checkRateLimit(`diagnostics:${clientIp}`, 10, 60_000);
+    if (!rateLimit.allowed) {
+      return NextResponse.json({ error: 'Too many requests' }, { status: 429 });
+    }
 
-    const groqKey = process.env.GROQ_API_KEY || AI_CONFIG.groq.apiKey;
-    const cerebrasKey = process.env.CEREBRAS_API_KEY || AI_CONFIG.cerebras.apiKey;
-    const openrouterKey = process.env.OPENROUTER_API_KEY || AI_CONFIG.openrouter.apiKey;
+    const session = await resolveSession(req);
 
-    const providerHealth: any = {
-      gateway: {
-        name: 'Vercel AI Gateway (Primary)',
-        configured: gatewayAvailable,
-        status: gatewayAvailable ? 'Online' : 'Missing API Key',
-        model: gatewayModel,
-      },
-      groq: {
-        name: 'Groq (Backup)',
-        configured: Boolean(groqKey && groqKey.trim().length > 0),
-        status: groqKey ? 'Online' : 'Missing API Key',
-      },
-      cerebras: {
-        name: 'Cerebras (Backup)',
-        configured: Boolean(cerebrasKey && cerebrasKey.trim().length > 0),
-        status: cerebrasKey ? 'Online' : 'Missing API Key',
-      },
-      openrouter: {
-        name: 'OpenRouter (Fallback)',
-        configured: Boolean(openrouterKey && openrouterKey.trim().length > 0),
-        status: openrouterKey ? 'Online' : 'Missing API Key',
-      },
+    if (!session.userId) {
+      return NextResponse.json(
+        { error: 'Authentication required' },
+        { status: 401 }
+      );
+    }
+
+    // Which credentials are present is itself sensitive, so a non-admin only
+    // ever learns whether the deployment is serving, not the topology.
+    const gatewayAvailable = Boolean(
+      (process.env.AI_GATEWAY_API_KEY || AI_CONFIG.gateway.apiKey || '').trim()
+    );
+    const anyProviderAvailable = gatewayAvailable || [
+      AI_CONFIG.groq.apiKey,
+      AI_CONFIG.cerebras.apiKey,
+      AI_CONFIG.openrouter.apiKey,
+    ].some((k) => k && k.trim().length > 0);
+
+    const admin = isAdmin(session.email);
+    const period = new Date().toISOString().slice(0, 10);
+
+    const [totalRequests, fallbacksTriggered, failuresToday] = await Promise.all([
+      prisma.providerEvent.count(),
+      prisma.providerEvent.count({ where: { fallbackTriggered: true } }),
+      prisma.providerEvent.count({
+        where: { status: 'FAILURE', createdAt: { gte: new Date(period) } },
+      }),
+    ]);
+
+    const metrics = {
+      totalRequests,
+      fallbacksTriggered,
+      failuresToday,
     };
+
+    if (!admin) {
+      return NextResponse.json({
+        healthy: anyProviderAvailable,
+        metrics,
+        detail: 'Full provider telemetry is restricted to administrators.',
+      });
+    }
 
     const recentEvents = await prisma.providerEvent.findMany({
       take: 20,
       orderBy: { createdAt: 'desc' },
-    });
-
-    const totalRequests = await prisma.providerEvent.count();
-    const fallbacksTriggered = await prisma.providerEvent.count({
-      where: { fallbackTriggered: true },
+      select: {
+        provider: true,
+        model: true,
+        status: true,
+        statusCode: true,
+        latencyMs: true,
+        fallbackTriggered: true,
+        errorMessage: true,
+        createdAt: true,
+      },
     });
 
     return NextResponse.json({
-      health: providerHealth,
-      metrics: {
-        totalRequests,
-        fallbacksTriggered,
+      healthy: anyProviderAvailable,
+      health: {
+        gateway: { configured: gatewayAvailable, model: AI_CONFIG.gateway.model },
+        groq: { configured: Boolean(AI_CONFIG.groq.apiKey?.trim()) },
+        cerebras: { configured: Boolean(AI_CONFIG.cerebras.apiKey?.trim()) },
+        openrouter: { configured: Boolean(AI_CONFIG.openrouter.apiKey?.trim()) },
       },
-      recentEvents,
+      metrics,
+      recentEvents: recentEvents.map((e) => ({
+        ...e,
+        errorMessage: summarizeError(e.errorMessage),
+      })),
     });
   } catch (err: unknown) {
-    const error = err as Error;
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    // Do not return err.message: a DB or provider error string can contain
+    // connection details and credentials.
+    console.error('[Diagnostics] failed:', (err as Error).message);
+    return NextResponse.json({ error: 'Diagnostics unavailable' }, { status: 500 });
   }
 }
