@@ -45,3 +45,7 @@ Thumbs.db
 
 .vercel
 .env*
+
+# Local screenshot artifacts
+shots/
+Screenshot*.png
