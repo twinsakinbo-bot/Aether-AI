@@ -34,6 +34,21 @@ model Subscription {
 
 model Conversation {
   id        String    @id @default(uuid())
+  /**
+   * Owner key: a real user id, or a `guest_*` id from the signed guest cookie.
+   *
+   * This is the universal ownership column and deliberately has NO foreign key,
+   * because a guest id has no `User` row to point at. The bug this replaces:
+   * the chat route wrote the guest's signed cookie id straight into `userId`,
+   * which raised `Conversation_userId_fkey`; the error was swallowed by a
+   * try/catch, so guest conversations were silently never saved.
+   */
+  ownerId   String?
+  /**
+   * Optional relational link to a real account. Nullable, so guests simply
+   * leave it null and the FK is never exercised for them. Kept as a relation so
+   * deleting an account still cascades to its conversations.
+   */
   userId    String?
   user      User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
   title     String    @default("New Chat")
@@ -57,6 +72,8 @@ model Message {
   attachments    String?      // JSON array of attachments
   metadata       String?      // JSON object storing provider, model, tokens, latency, etc.
   createdAt      DateTime     @default(now())
+
+  @@index([conversationId, createdAt])
 }
 
 model ProviderEvent {
@@ -69,10 +86,22 @@ model ProviderEvent {
   fallbackTriggered Boolean  @default(false)
   errorMessage      String?
   createdAt         DateTime @default(now())
+
+  @@index([createdAt])
 }
 
 model UsageLog {
   id           String   @id @default(uuid())
+  /**
+   * Same owner-key shape as Conversation: a user id or a `guest_*` id, with no
+   * FK. Free-tier quotas must apply to anonymous traffic too, and a guest
+   * cannot have a User row to reference.
+   */
+  ownerId      String?
+  /**
+   * Optional relational link, only set for real accounts. The FK is onDelete:
+   * Cascade so deleting an account removes its usage rows.
+   */
   userId       String?
   user         User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
   ipAddress    String?
@@ -80,4 +109,7 @@ model UsageLog {
   tokensUsed   Int      @default(0)
   date         String   // YYYY-MM-DD
   createdAt    DateTime @default(now())
+
+  @@unique([ownerId, date])
+  @@index([ownerId, date])
 }

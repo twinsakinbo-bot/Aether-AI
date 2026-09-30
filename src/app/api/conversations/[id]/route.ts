@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/db/prisma';
-import { resolveSession, ownerKeysFor } from '@/lib/auth/session';
+import { resolveSession } from '@/lib/auth/session';
+import { ownedByWhere } from '@/lib/auth/ownership';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -14,20 +15,14 @@ export const runtime = 'nodejs';
  */
 async function loadOwnedConversation(req: NextRequest, id: string) {
   const session = await resolveSession(req);
-  const conversation = await prisma.conversation.findUnique({
-    where: { id },
+  // Scope the read to the caller's own rows rather than fetching by id and
+  // checking afterwards, so an unauthorized id never loads its messages at all.
+  const conversation = await prisma.conversation.findFirst({
+    where: { AND: [{ id }, ownedByWhere(session)] },
     include: { messages: { orderBy: { createdAt: 'asc' } } },
   });
 
-  if (!conversation) return { session, conversation: null, authorized: false };
-
-  // Rows with no owner predate guest scoping and are treated as unowned:
-  // nobody may act on them by id alone.
-  const authorized = Boolean(
-    conversation.userId && ownerKeysFor(session).includes(conversation.userId)
-  );
-
-  return { session, conversation, authorized };
+  return { session, conversation };
 }
 
 export async function GET(
@@ -36,13 +31,12 @@ export async function GET(
 ) {
   try {
     const { id } = await params;
-    const { conversation, authorized } = await loadOwnedConversation(req, id);
+    const { conversation } = await loadOwnedConversation(req, id);
 
+    // 404 rather than 403 for both "missing" and "not yours", so the endpoint
+    // cannot be used to probe which conversation ids exist.
     if (!conversation) {
       return NextResponse.json({ error: 'Conversation not found' }, { status: 404 });
-    }
-    if (!authorized) {
-      return NextResponse.json({ error: 'You do not have access to this conversation.' }, { status: 403 });
     }
 
     return NextResponse.json({ conversation });
@@ -59,13 +53,10 @@ export async function PATCH(
 ) {
   try {
     const { id } = await params;
-    const { conversation, authorized } = await loadOwnedConversation(req, id);
+    const { conversation } = await loadOwnedConversation(req, id);
 
     if (!conversation) {
       return NextResponse.json({ error: 'Conversation not found' }, { status: 404 });
-    }
-    if (!authorized) {
-      return NextResponse.json({ error: 'You do not have access to this conversation.' }, { status: 403 });
     }
 
     const body = await req.json();
@@ -102,13 +93,10 @@ export async function DELETE(
 ) {
   try {
     const { id } = await params;
-    const { conversation, authorized } = await loadOwnedConversation(req, id);
+    const { conversation } = await loadOwnedConversation(req, id);
 
     if (!conversation) {
       return NextResponse.json({ error: 'Conversation not found' }, { status: 404 });
-    }
-    if (!authorized) {
-      return NextResponse.json({ error: 'You do not have access to this conversation.' }, { status: 403 });
     }
 
     await prisma.conversation.delete({ where: { id } });

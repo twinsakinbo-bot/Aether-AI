@@ -4,11 +4,12 @@ import { getSystemPrompt, generateSmartTitlePrompt } from '@/lib/ai/system-promp
 import { prisma } from '@/lib/db/prisma';
 import { checkRateLimit, getClientIp } from '@/lib/security/rate-limiter';
 import { Message } from '@/lib/ai/types';
-import { getEntitlements, recordUsage, estimateTokens, isOverLimit } from '@/lib/usage/metering';
+import { getEntitlements, recordUsage, estimateTokens, isOverLimit, remainingQuota } from '@/lib/usage/metering';
 import { executeTool, TOOLS } from '@/lib/ai/tools';
 import { runToolLoop } from '@/lib/ai/tool-loop';
 import { canUseModel } from '@/lib/ai/model-access';
-import { resolveSession, ownerKeysFor, buildGuestCookie, GUEST_COOKIE } from '@/lib/auth/session';
+import { resolveSession, buildGuestCookie, GUEST_COOKIE } from '@/lib/auth/session';
+import { ownerKeyFor, relationalUserIdFor, ownedByWhere } from '@/lib/auth/ownership';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -51,7 +52,11 @@ export async function POST(req: NextRequest) {
     // previously let any caller assume another user's plan and conversations.
     const session = await resolveSession(req);
     const planId = session.plan;
-    const ownerId = session.userId || session.guestId || null;
+    // Guest and account callers are both persisted; the owner key is a plain
+    // string with no FK, so a guest conversation is a real row rather than a
+    // write that fails constraint validation and gets swallowed.
+    const ownerId = ownerKeyFor(session);
+    const relationalUserId = relationalUserIdFor(session);
 
     if (typeof requestedModel === 'string' && requestedModel.trim()) {
       if (!canUseModel(planId, requestedModel.trim())) {
@@ -67,14 +72,17 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    const entitlements = await getEntitlements(session.userId, planId);
+    const entitlements = await getEntitlements(session, planId);
 
     if (isOverLimit(entitlements)) {
       return NextResponse.json(
         {
           error: 'You have reached your plan limit. Upgrade to continue.',
           code: 'plan_limit',
-          entitlements,
+          entitlements: {
+            ...entitlements,
+            remaining: remainingQuota(entitlements),
+          },
         },
         { status: 402 }
       );
@@ -112,30 +120,44 @@ export async function POST(req: NextRequest) {
     try {
       if (!conversationId) {
         const newConv = await prisma.conversation.create({
-          data: { title: 'New Chat', userId: ownerId },
+          data: { title: 'New Chat', ownerId, userId: relationalUserId },
         });
         conversationId = newConv.id;
       } else {
         // Ownership gate: a caller must not be able to append to, or read, a
-        // conversation merely by guessing or leaking its id.
-        const existingConv = await prisma.conversation.findUnique({
-          where: { id: conversationId },
-          select: { userId: true, isPublic: true },
+        // conversation merely by guessing or leaking its id. Rows that have no
+        // owner at all predate guest scoping and are treated as unowned — they
+        // must never be reachable by id alone.
+        const existingConv = await prisma.conversation.findFirst({
+          where: { AND: [{ id: conversationId }, ownedByWhere(session)] },
+          select: { id: true, ownerId: true },
         });
 
-        if (existingConv && existingConv.userId) {
-          const allowed = ownerKeysFor(session);
-          if (!allowed.includes(existingConv.userId)) {
+        if (existingConv) {
+          conversationId = existingConv.id;
+        } else {
+          const collides = await prisma.conversation.findUnique({
+            where: { id: conversationId },
+            select: { id: true },
+          });
+
+          if (collides) {
+            // The id exists but belongs to someone else. Refuse rather than
+            // silently minting a new chat, which would be confusing and could
+            // be used to probe for valid ids.
             return NextResponse.json(
               { error: 'You do not have access to this conversation.' },
               { status: 403 }
             );
           }
-        }
 
-        if (!existingConv) {
           const newConv = await prisma.conversation.create({
-            data: { id: conversationId, title: 'New Chat', userId: ownerId },
+            data: {
+              id: conversationId,
+              title: 'New Chat',
+              ownerId,
+              userId: relationalUserId,
+            },
           });
           conversationId = newConv.id;
         }
@@ -257,7 +279,7 @@ export async function POST(req: NextRequest) {
 
           const tokensUsed =
             estimateTokens(lastUserMessage.content) + estimateTokens(accumulatedContent);
-          await recordUsage(session.userId, clientIp, tokensUsed);
+          await recordUsage(session, clientIp, tokensUsed);
         } catch (err: unknown) {
           const error = err as Error;
           send({ type: 'error', error: error.message || 'An unexpected error occurred.' });

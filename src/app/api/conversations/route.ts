@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/db/prisma';
-import { resolveSession, ownerKeysFor, buildGuestCookie, GUEST_COOKIE } from '@/lib/auth/session';
+import { resolveSession, buildGuestCookie, GUEST_COOKIE } from '@/lib/auth/session';
+import { ownerKeyFor, relationalUserIdFor, ownedByWhere, hasOwnerKeys } from '@/lib/auth/ownership';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -26,17 +27,15 @@ export async function GET(req: NextRequest) {
     const query = searchParams.get('q');
     const folder = searchParams.get('folder');
 
-    const ownerIds = ownerKeysFor(session);
-    const isGuest = session.isGuest;
 
-    if (isGuest && ownerIds.length === 0) {
+    if (!hasOwnerKeys(session)) {
       // No signed cookie yet: the caller owns nothing, so return an empty list
       // rather than leaking anything.
       return NextResponse.json({ conversations: [] });
     }
 
     const where: Record<string, unknown> = {
-      userId: { in: ownerIds },
+      ...ownedByWhere(session),
     };
 
     if (folder) where.folder = folder;
@@ -76,12 +75,13 @@ export async function POST(req: NextRequest) {
   try {
     const session = await resolveSession(req);
     const body = await req.json().catch(() => ({}));
-    const ownerId = session.userId || session.guestId || null;
+    const ownerId = ownerKeyFor(session);
 
     const conversation = await prisma.conversation.create({
       data: {
         title: typeof body.title === 'string' ? body.title.slice(0, 200) : 'New Chat',
-        userId: ownerId,
+        ownerId,
+        userId: relationalUserIdFor(session),
       },
     });
 
@@ -107,14 +107,13 @@ export async function POST(req: NextRequest) {
 export async function DELETE(req: NextRequest) {
   try {
     const session = await resolveSession(req);
-    const ownerIds = ownerKeysFor(session);
 
-    if (session.isGuest && ownerIds.length === 0) {
+    if (!hasOwnerKeys(session)) {
       return NextResponse.json({ error: 'Nothing to delete.' }, { status: 400 });
     }
 
     const result = await prisma.conversation.deleteMany({
-      where: { userId: { in: ownerIds } },
+      where: ownedByWhere(session),
     });
 
     return NextResponse.json({ success: true, deleted: result.count });

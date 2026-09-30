@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getEntitlements } from '@/lib/usage/metering';
+import { getEntitlements, remainingQuota } from '@/lib/usage/metering';
 import { resolveSession } from '@/lib/auth/session';
 
 export const dynamic = 'force-dynamic';
@@ -15,8 +15,8 @@ export const runtime = 'nodejs';
 export async function GET(req: NextRequest) {
   try {
     const session = await resolveSession(req);
-    const entitlements = await getEntitlements(session.userId, session.plan);
-    return NextResponse.json({ entitlements });
+    const entitlements = await getEntitlements(session, session.plan);
+    return NextResponse.json({ entitlements: { ...entitlements, remaining: remainingQuota(entitlements) } });
   } catch (err: unknown) {
     const error = err as Error;
     return NextResponse.json({ error: error.message }, { status: 500 });
