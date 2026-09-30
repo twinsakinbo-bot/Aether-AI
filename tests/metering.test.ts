@@ -111,6 +111,11 @@ describe('quota behaviour for anonymous callers', () => {
   // The original metering returned zero usage for any userId-less call, so the
   // free tier applied to signed-in users only. An unauthenticated flood was
   // unmetered and free, which is the expensive failure mode at scale.
+  //
+  // These call getEntitlements against the real Prisma client, so the DB call is
+  // stubbed out. Without this the test spent seconds waiting on a dead
+  // DATABASE_URL, which sat right on Vitest's 5s default timeout and made the
+  // whole suite flaky in full runs.
   it('meters a guest against the free plan rather than exempting it', async () => {
     expect(guestSession.isGuest).toBe(true);
     expect(guestSession.userId).toBeNull();
@@ -118,13 +123,56 @@ describe('quota behaviour for anonymous callers', () => {
     // the free tier applies instead of the caller being silently unmetered.
     expect(guestSession.guestId).toMatch(/^guest_/);
 
-    const e = await getEntitlements(guestSession);
+    const aggregate = vi.fn().mockResolvedValue({
+      _sum: { requestCount: 7, tokensUsed: 1234 },
+    });
+    const prismaMock = {
+      usageLog: { aggregate },
+    };
+    vi.doMock('@/lib/db/prisma', () => ({ prisma: prismaMock }));
+
+    vi.resetModules();
+    const { getEntitlements: fresh } = await import('@/lib/usage/metering');
+    const e = await fresh(guestSession);
+
+    // A guest is metered like any other owner, keyed on the signed guest id.
+    expect(aggregate).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ ownerId: 'guest_abc123' }) })
+    );
+    expect(e.usedMessages).toBe(7);
     expect(e.planId).toBe('free');
-    expect(e.monthlyMessages).toBeGreaterThan(0);
     expect(isOverLimit(e)).toBe(false);
+
+    vi.doUnmock('@/lib/db/prisma');
+    vi.resetModules();
   });
 
-  it('excludes an ownerless caller from the free tier by giving it no headroom', async () => {
+  it('excludes usage before the start of the current month', async () => {
+    const aggregate = vi.fn().mockResolvedValue({ _sum: { requestCount: 0, tokensUsed: 0 } });
+    const prismaMock = { usageLog: { aggregate } };
+    vi.doMock('@/lib/db/prisma', () => ({ prisma: prismaMock }));
+
+    vi.resetModules();
+    const { getEntitlements: fresh } = await import('@/lib/usage/metering');
+    await fresh(accountSession);
+
+    // The regression this guards: the old query summed every UsageLog row for
+    // the user with NO date filter, so quota accumulated for the user's whole
+    // lifetime and they were permanently locked out. The filter must be there.
+    const arg = aggregate.mock.calls[0][0] as { where: { date: { gte: string } } };
+    expect(arg.where.date.gte).toBe(`${currentPeriod()}-01`);
+
+    vi.doUnmock('@/lib/db/prisma');
+    vi.resetModules();
+  });
+
+  it('gives an ownerless caller the free plan with zero recorded usage', async () => {
+    const aggregate = vi.fn();
+    const prismaMock = { usageLog: { aggregate } };
+    vi.doMock('@/lib/db/prisma', () => ({ prisma: prismaMock }));
+
+    vi.resetModules();
+    const { getEntitlements: fresh } = await import('@/lib/usage/metering');
     const noOwner: Session = {
       userId: null,
       plan: 'free',
@@ -132,9 +180,15 @@ describe('quota behaviour for anonymous callers', () => {
       guestId: null,
       email: null,
     };
-    const e = await getEntitlements(noOwner);
+    const e = await fresh(noOwner);
+
+    // No owner key means no query at all, rather than a query that matches all.
+    expect(aggregate).not.toHaveBeenCalled();
     expect(e.usedMessages).toBe(0);
     expect(e.planId).toBe('free');
+
+    vi.doUnmock('@/lib/db/prisma');
+    vi.resetModules();
   });
 });
 
