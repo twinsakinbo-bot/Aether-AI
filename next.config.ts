@@ -54,6 +54,18 @@ const nextConfig: NextConfig = {
   reactStrictMode: true,
   outputFileTracingRoot: path.join(__dirname),
   poweredByHeader: false,
+  env: {
+    /**
+     * The id of the build, baked into the client bundle.
+     *
+     * A tab that stays open across a deploy keeps running the JavaScript it
+     * was loaded with, and old code can behave differently from new code in a
+     * way that matters. The client compares this against the one it recorded
+     * and reloads itself when they differ, so a stale tab cannot keep causing
+     * the problem it was causing before.
+     */
+    NEXT_PUBLIC_BUILD_ID: process.env.VERCEL_GIT_COMMIT_SHA || `local-${Date.now()}`,
+  },
   async headers() {
     return [
       {

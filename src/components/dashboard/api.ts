@@ -145,10 +145,14 @@ export async function apiRequest<T>(path: string, token: string, init?: RequestI
   }
 
   if (!response.ok) {
-    throw new DashboardApiError(
-      readErrorMessage(payload, `The request failed with status ${response.status}.`),
-      response.status
-    );
+    // A 401 means the session is gone, not that the request was wrong. Saying
+    // so plainly saves the user from thinking their account is broken.
+    const message =
+      response.status === 401
+        ? 'Your session has expired. Sign in again to continue.'
+        : readErrorMessage(payload, `The request failed with status ${response.status}.`);
+
+    throw new DashboardApiError(message, response.status);
   }
 
   if (isRecord(payload) && 'data' in payload) {

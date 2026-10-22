@@ -49,17 +49,32 @@ function formatNumber(value: number): string {
   return value.toLocaleString('en-US');
 }
 
-function formatTokens(value: number | null): string {
+function formatTokens(value: number | null | undefined): string {
+  return formatAllowance(value);
+}
+
+/**
+ * The fraction of the allowance that has been used, from 0 to 1.
+ *
+ * A null limit means the plan has no monthly cap, so there is no fraction.
+ */
+function usedFraction(used: number, limit: number | null | undefined): number {
+  if (limit === null || limit === undefined || limit <= 0) return 0;
+  return Math.min(1, used / limit);
+}
+
+/**
+ * The allowance, in a form a person can read.
+ *
+ * Undefined means the allowance is not known yet, which is not the same as
+ * there being no limit.
+ */
+function formatAllowance(value: number | null | undefined): string {
+  if (value === undefined) return '—';
   if (value === null) return 'Unlimited';
   if (value >= 1_000_000) return `${Number((value / 1_000_000).toFixed(2))}M`;
   if (value >= 1_000) return `${Math.round(value / 1_000)}K`;
   return String(value);
-}
-
-/** The fraction of the allowance that has been used, from 0 to 1. */
-function usedFraction(used: number, limit: number | null): number {
-  if (limit === null || limit <= 0) return 0;
-  return Math.min(1, used / limit);
 }
 
 export function DashboardOverview() {
@@ -106,9 +121,13 @@ export function DashboardOverview() {
   }, [token]);
 
   const usedTokens = quota?.usedTokens ?? 0;
-  const remainingTokens = quota?.remainingTokens ?? null;
-  const monthlyTokens = quota?.monthlyTokens ?? null;
-  const fraction = usedFraction(usedTokens, monthlyTokens);
+  // Three states, not two. `undefined` means there is no quota to show, which
+  // is what a failed fetch looks like. `null` means the plan genuinely has no
+  // monthly cap. A number is the allowance. Collapsing the first two made a
+  // failed fetch report an unlimited allowance.
+  const remainingTokens = quota ? quota.remainingTokens : undefined;
+  const monthlyTokens = quota ? quota.monthlyTokens : undefined;
+  const fraction = usedFraction(usedTokens, monthlyTokens ?? null);
   const planName = PLAN_NAMES[quota?.planSlug ?? 'free'] ?? 'Free';
 
   const siteUrl =

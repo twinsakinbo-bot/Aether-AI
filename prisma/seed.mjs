@@ -168,6 +168,19 @@ async function main() {
     console.log(`  ok    plan ${plan.slug}`);
   }
 
+  // Remove plan rows that are no longer in the catalogue.
+  //
+  // An upsert only touches the slugs it knows about, so a plan that was
+  // renamed or retired left a row behind with the old numbers. That row
+  // still resolves for an account whose plan points at it, and it shows the
+  // wrong allowance.
+  const stale = await prisma.plan.deleteMany({
+    where: { slug: { notIn: PLANS.map((plan) => plan.slug) } },
+  });
+  if (stale.count > 0) {
+    console.log(`  removed ${stale.count} retired plan row(s)`);
+  }
+
   console.log(`\nSeeded ${seeded} providers (${skipped} skipped) and ${PLANS.length} plans.`);
 }
 

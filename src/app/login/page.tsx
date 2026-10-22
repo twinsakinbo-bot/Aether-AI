@@ -16,6 +16,7 @@ import {
   getSession,
 } from '@/lib/supabase/client';
 import { saveUserProfile, UserProfile } from '@/lib/auth/user-context';
+import { BuildGuard } from '@/components/gateway/BuildGuard';
 
 type Mode = 'signin' | 'signup' | 'magic';
 
@@ -176,6 +177,8 @@ function LoginForm() {
       style={{ background: 'var(--bg-main)', color: 'var(--text-primary)' }}
     >
       <div className="aether-glow absolute inset-0 overflow-hidden pointer-events-none" aria-hidden="true" />
+
+      <BuildGuard />
 
       <header className="relative z-10 h-16 px-5 sm:px-8 flex items-center justify-between border-b border-[var(--border-color)] aether-glass">
         <Link href="/" className="flex items-center gap-2.5 rounded-lg">

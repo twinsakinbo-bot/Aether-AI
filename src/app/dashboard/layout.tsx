@@ -5,6 +5,7 @@ import { ThemeToggle } from '@/components/theme/ThemeToggle';
 import { DashboardSessionProvider } from '@/components/dashboard/DashboardSessionProvider';
 import { AuthGate } from '@/components/dashboard/AuthGate';
 import { DashboardSidebar } from '@/components/dashboard/DashboardSidebar';
+import { BuildGuard } from '@/components/gateway/BuildGuard';
 
 export const metadata: Metadata = {
   title: 'Dashboard',
@@ -29,6 +30,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       <div className="aether-grid absolute inset-0 opacity-40 pointer-events-none" aria-hidden="true" />
 
       <DashboardSessionProvider>
+        <BuildGuard />
         <header
           className="relative z-10 border-b aether-glass sticky top-0"
           style={{ borderColor: 'var(--border-color)' }}
