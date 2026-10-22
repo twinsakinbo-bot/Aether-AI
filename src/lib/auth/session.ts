@@ -221,6 +221,8 @@ export type RejectReason =
   | 'no-subject';
 
 let lastRejectReason: RejectReason | null = null;
+/** The algorithm of the token that was rejected, for the logs. */
+let lastRejectAlg: string | null = null;
 
 /** The reason the most recent verification failed, for the logs. */
 export function lastReject(): RejectReason | null {
@@ -256,6 +258,7 @@ export async function verifySupabaseToken(token: string): Promise<VerifiedClaims
   };
 
   lastRejectReason = null;
+  lastRejectAlg = null;
 
   const parts = token.split('.');
   if (parts.length !== 3) return reject('not-a-jwt');
@@ -269,6 +272,7 @@ export async function verifySupabaseToken(token: string): Promise<VerifiedClaims
   }
 
   const alg = (header.alg || '').toUpperCase();
+  lastRejectAlg = alg;
 
   if (alg === 'HS256') {
     const claims = verifyWithSharedSecret(token, headerB64, payloadB64, signatureB64);
@@ -392,7 +396,9 @@ export async function resolveSession(req: NextRequest): Promise<Session> {
     // A token was sent and it was not accepted. The reason is logged, never
     // the token, because a session that stops working with no explanation is
     // the hardest kind of bug to chase.
-    console.warn(`[Auth] A bearer token was rejected: ${lastRejectReason ?? 'unknown'}.`);
+    console.warn(
+      `[Auth] A bearer token was rejected: ${lastRejectReason ?? 'unknown'} (alg ${lastRejectAlg ?? 'unknown'}).`
+    );
   }
 
   return {
