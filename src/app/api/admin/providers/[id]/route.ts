@@ -124,6 +124,20 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   const provider = await prisma.provider.update({ where: { id }, data });
   invalidateProviderCache();
 
+  // Switching a provider on or off takes effect at once.
+  //
+  // The catalogue holds the models each provider serves, and a model is only
+  // servable while its provider is enabled. So a provider that is switched
+  // off takes its models out of the catalogue, and one that is switched on
+  // puts them back. Without this, enabling a provider appears to do nothing
+  // until somebody remembers to press the sync button.
+  if (typeof body.isEnabled === 'boolean') {
+    await prisma.gatewayModel.updateMany({
+      where: { providerId: id },
+      data: { isEnabled: body.isEnabled, isAutoSelectable: body.isEnabled },
+    });
+  }
+
   return NextResponse.json({ data: redact(provider) });
 }
 

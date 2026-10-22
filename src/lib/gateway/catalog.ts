@@ -607,19 +607,68 @@ function modelsEndpointFor(row: ProviderRecord): string | null {
 }
 
 /**
+ * Whether a provider's models endpoint can be reached.
+ *
+ * A provider that serves no models and a provider that could not be reached
+ * both come back as an empty list. The difference matters, because one of them
+ * means the catalogue should shrink and the other means the request failed.
+ */
+async function providerReachable(row: ProviderRecord): Promise<boolean> {
+  const endpoint = modelsEndpointFor(row);
+  if (!endpoint) return false;
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 5000);
+  try {
+    const res = await fetch(endpoint, {
+      headers: {
+        Authorization: `Bearer ${row.apiKey}`,
+        'Content-Type': 'application/json',
+      },
+      signal: controller.signal,
+      cache: 'no-store',
+    });
+    return res.ok;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+export interface DiscoveryResult {
+  models: DiscoveredModel[];
+  /**
+   * The providers that answered. A provider that could not be reached is not
+   * in this list, and its models are left alone rather than treated as gone.
+   */
+  answeredProviders: string[];
+  /** The providers that could not be reached. */
+  failedProviders: string[];
+}
+
+/**
  * Discovers every model across every enabled provider and collapses the
  * duplicates.
  *
  * When two providers offer the same model, the one with the lower priority
  * number wins, because that is the backend we would actually route to first.
  */
-export async function discoverModels(): Promise<DiscoveredModel[]> {
+export async function discoverModels(): Promise<DiscoveryResult> {
   const providers = await getEnabledProviders();
   const usable = providers.filter((p) => p.apiKey && p.apiKey.trim());
-  if (usable.length === 0) return [];
+  if (usable.length === 0) {
+    return { models: [], answeredProviders: [], failedProviders: [] };
+  }
 
   const results = await Promise.all(
-    usable.map(async (row) => ({ row, models: await fetchLiveModels(row) }))
+    usable.map(async (row) => {
+      const models = await fetchLiveModels(row);
+      // An empty list is either a provider that serves no models, or one that
+      // could not be reached. The two are told apart by whether the request
+      // worked at all.
+      return { row, models, reached: models.length > 0 || await providerReachable(row) };
+    })
   );
 
   // First sighting of a signature wins, so providers are visited in priority
@@ -678,9 +727,13 @@ export async function discoverModels(): Promise<DiscoveredModel[]> {
     }
   }
 
-  return [...bySignature.values()].sort(
-    (a, b) => a.sortOrder - b.sortOrder || a.displayName.localeCompare(b.displayName)
-  );
+  return {
+    models: [...bySignature.values()].sort(
+      (a, b) => a.sortOrder - b.sortOrder || a.displayName.localeCompare(b.displayName)
+    ),
+    answeredProviders: results.filter((r) => r.reached).map((r) => r.row.id),
+    failedProviders: results.filter((r) => !r.reached).map((r) => r.row.id),
+  };
 }
 
 /**
@@ -696,11 +749,14 @@ export async function discoverModels(): Promise<DiscoveredModel[]> {
  * request that triggered it to time out.
  */
 export async function syncCatalog(): Promise<{ added: number; updated: number; disabled: number }> {
-  const discovered = await discoverModels();
+  const discovery = await discoverModels();
+  const discovered = discovery.models;
   if (discovered.length === 0) return { added: 0, updated: 0, disabled: 0 };
 
-  const existing = await prisma.gatewayModel.findMany({ select: { id: true, slug: true } });
-  const existingSlugs = new Set(existing.map((m) => m.slug));
+  const existingModels = await prisma.gatewayModel.findMany({
+    select: { id: true, slug: true, providerId: true },
+  });
+  const existingSlugs = new Set(existingModels.map((m) => m.slug));
 
   const added = discovered.filter((m) => !existingSlugs.has(m.slug)).length;
   const updated = discovered.length - added;
@@ -764,8 +820,19 @@ export async function syncCatalog(): Promise<{ added: number; updated: number; d
   // Disable catalogue entries whose upstream model is gone. They stay in the
   // table so existing keys that reference them keep resolving to a clear
   // "model unavailable" error rather than a generic 404.
+  //
+  // Only the models of a provider that answered are considered. A provider
+  // that could not be reached is not evidence that its models are gone, and
+  // treating a network blip as a withdrawal emptied the catalogue once: a
+  // single failed request took hundreds of models out of rotation.
   const liveSlugs = new Set(discovered.map((d) => d.slug));
-  const stale = existing.filter((m) => !liveSlugs.has(m.slug));
+  const answered = new Set(discovery.answeredProviders);
+
+  const stale = existingModels.filter((m) => {
+    if (liveSlugs.has(m.slug)) return false;
+    // A model whose provider did not answer keeps whatever state it had.
+    return answered.has(m.providerId);
+  });
 
   let disabled = 0;
   if (stale.length > 0) {
@@ -774,6 +841,13 @@ export async function syncCatalog(): Promise<{ added: number; updated: number; d
       data: { isEnabled: false, isAutoSelectable: false },
     });
     disabled = result.count;
+  }
+
+  if (discovery.failedProviders.length > 0) {
+    console.warn(
+      `[Gateway] ${discovery.failedProviders.length} provider(s) could not be reached. ` +
+        'Their models were left as they were.'
+    );
   }
 
   return { added, updated, disabled };

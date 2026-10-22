@@ -250,7 +250,7 @@ afterEach(() => {
 
 describe('discoverModels', () => {
   it('collapses the same model from two providers into one entry', async () => {
-    const models = await discoverModels();
+    const { models } = await discoverModels();
 
     // The Vercel listing and the OpenRouter listing are the same model.
     const llama = models.filter((m) => m.upstreamSignature === 'llama-3-3-70b');
@@ -258,7 +258,7 @@ describe('discoverModels', () => {
   });
 
   it('keeps the entry from the higher-priority provider', async () => {
-    const models = await discoverModels();
+    const { models } = await discoverModels();
     const llama = models.find((m) => m.upstreamSignature === 'llama-3-3-70b');
 
     // Vercel is priority 0 and is visited first, so it wins.
@@ -267,7 +267,7 @@ describe('discoverModels', () => {
   });
 
   it('publishes under an id we own, not the upstream id', async () => {
-    const models = await discoverModels();
+    const { models } = await discoverModels();
     const llama = models.find((m) => m.upstreamSignature === 'llama-3-3-70b');
 
     expect(llama?.slug).toBe('aether-llama-3-3-70b');
@@ -275,7 +275,7 @@ describe('discoverModels', () => {
   });
 
   it('reads the Vercel pricing field, so a metered model is not free', async () => {
-    const models = await discoverModels();
+    const { models } = await discoverModels();
     const llama = models.find((m) => m.upstreamSignature === 'llama-3-3-70b');
 
     // Vercel quotes pricing.input / pricing.output, not prompt / completion.
@@ -285,7 +285,7 @@ describe('discoverModels', () => {
   });
 
   it('reads the OpenRouter pricing field too', async () => {
-    const models = await discoverModels();
+    const { models } = await discoverModels();
     const paid = models.find((m) => m.upstreamSignature === 'paid-model');
 
     expect(paid?.inputPricePerMillion).toBe(15);
@@ -294,7 +294,7 @@ describe('discoverModels', () => {
   });
 
   it('reads the context window from either field name', async () => {
-    const models = await discoverModels();
+    const { models } = await discoverModels();
 
     // Vercel reports context_window, OpenRouter reports context_length.
     const llama = models.find((m) => m.upstreamSignature === 'llama-3-3-70b');
@@ -305,14 +305,14 @@ describe('discoverModels', () => {
   });
 
   it('marks a zero-priced model as free', async () => {
-    const models = await discoverModels();
+    const { models } = await discoverModels();
     const free = models.find((m) => m.upstreamSignature === 'free-model');
 
     expect(free?.isFree).toBe(true);
   });
 
   it('detects vision from the modalities the provider reported', async () => {
-    const models = await discoverModels();
+    const { models } = await discoverModels();
     // The serving suffix is stripped, so the signature drops "-instruct".
     const vision = models.find((m) => m.upstreamSignature === 'qwen3-vl');
 
@@ -323,21 +323,21 @@ describe('discoverModels', () => {
   });
 
   it('detects tool support from the tags the provider reported', async () => {
-    const models = await discoverModels();
+    const { models } = await discoverModels();
     const llama = models.find((m) => m.upstreamSignature === 'llama-3-3-70b');
 
     expect(llama?.capabilities).toContain('tools');
   });
 
   it('never publishes the same slug twice', async () => {
-    const models = await discoverModels();
+    const { models } = await discoverModels();
     const slugs = models.map((m) => m.slug);
 
     expect(new Set(slugs).size).toBe(slugs.length);
   });
 
   it('does not publish a router entry as if it were a model', async () => {
-    const models = await discoverModels();
+    const { models } = await discoverModels();
 
     // OpenRouter's own router entries are routers, not models. This gateway
     // does its own routing, so publishing them would be confusing.
@@ -346,14 +346,14 @@ describe('discoverModels', () => {
   });
 
   it('never publishes an id that would shadow the auto-selection sentinel', async () => {
-    const models = await discoverModels();
+    const { models } = await discoverModels();
 
     // "auto" and "aether-auto" mean automatic model selection to the gateway.
     expect(models.find((m) => m.slug === 'aether-auto')).toBeUndefined();
   });
 
   it('publishes only models that can answer a chat completion', async () => {
-    const models = await discoverModels();
+    const { models } = await discoverModels();
 
     // The gateway serves video, image, embedding, reranking, speech,
     // transcription, evaluation, and realtime models as well. None of them
@@ -364,7 +364,7 @@ describe('discoverModels', () => {
   });
 
   it('drops a model whose output is not text, whichever field reported it', async () => {
-    const models = await discoverModels();
+    const { models } = await discoverModels();
 
     // OpenRouter describes the output modality rather than a model type.
     expect(models.find((m) => m.upstreamModel === 'some/image-model')).toBeUndefined();
@@ -376,7 +376,7 @@ describe('discoverModels', () => {
   });
 
   it('detects vision from a top-level input modality', async () => {
-    const models = await discoverModels();
+    const { models } = await discoverModels();
     const vision = models.find((m) => m.upstreamModel === 'groq/vision-model');
 
     expect(vision?.capabilities).toContain('vision');
@@ -407,8 +407,10 @@ describe('syncCatalog', () => {
   });
 
   it('disables a published model whose upstream listing is gone', async () => {
+    // The provider answered, so its catalogue is authoritative and a model it
+    // no longer lists really has gone.
     prismaMock.gatewayModel.findMany.mockResolvedValue([
-      { id: 'stale', slug: 'aether-removed-model', upstreamModel: 'vendor/removed-model' },
+      { id: 'stale', slug: 'aether-removed-model', upstreamModel: 'vendor/removed-model', providerId: 'p1' },
     ] as never);
 
     // The real count comes back from the database, so the mock reports the
@@ -429,9 +431,28 @@ describe('syncCatalog', () => {
     );
   });
 
+  it('leaves a model alone when its provider could not be reached', async () => {
+    // A provider that fails to answer is not evidence that its models are
+    // gone. Treating a network blip as a withdrawal emptied the catalogue
+    // once, and took hundreds of models out of rotation with it.
+    prismaMock.gatewayModel.findMany.mockResolvedValue([
+      { id: 'kept', slug: 'aether-kept-model', upstreamModel: 'vendor/kept-model', providerId: 'unreachable' },
+    ] as never);
+
+    prismaMock.gatewayModel.updateMany.mockImplementation(async (args: unknown) => {
+      const where = (args as { where: { id: { in: string[] } } }).where;
+      return { count: where.id.in.length } as never;
+    });
+
+    const result = await syncCatalog();
+
+    expect(result.disabled).toBe(0);
+    expect(prismaMock.gatewayModel.updateMany).not.toHaveBeenCalled();
+  });
+
   it('does not disable anything when every published model is still live', async () => {
     prismaMock.gatewayModel.findMany.mockResolvedValue([
-      { id: 'live', slug: 'aether-llama-3-3-70b', upstreamModel: 'meta-llama/llama-3.3-70b-instruct' },
+      { id: 'live', slug: 'aether-llama-3-3-70b', upstreamModel: 'meta-llama/llama-3.3-70b-instruct', providerId: 'p1' },
     ] as never);
 
     const result = await syncCatalog();
