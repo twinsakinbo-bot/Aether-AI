@@ -52,8 +52,8 @@ export default async function ModelsPage() {
             Every model, one list
           </h1>
           <p className="text-[15px] sm:text-base leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-            Pulled live from the providers behind the gateway and collapsed so a model
-            offered by two of them appears once. Each one is published under an id we
+            Pulled live from the model providers and collapsed so a model offered by
+            more than one of them appears once, under an id we own. Each one is published under an id we
             own, so the id in your code stays valid even when the backend behind it
             changes.
           </p>

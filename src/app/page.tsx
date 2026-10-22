@@ -36,16 +36,14 @@ export const dynamic = 'force-dynamic';
 
 const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'https://obasi-ai.vercel.app';
 
-/** The seeded provider registry, in routing order. */
-const BACKENDS = [
-  { name: 'Vercel AI Gateway', role: 'primary' },
-  { name: 'OpenRouter', role: 'failover' },
-  { name: 'Groq', role: 'failover' },
-  { name: 'Cerebras', role: 'failover' },
-  { name: 'Cloudflare Workers AI', role: 'failover' },
-] as const;
-
-/** The three steps a request takes. */
+/**
+ * The steps a request takes.
+ *
+ * The backends are not named. The suppliers behind the gateway are the
+ * operator's business, and a page that names them tells a competitor where to
+ * buy and tells a visitor where to route around the gateway. The model id is
+ * the whole contract.
+ */
 const FLOW = [
   {
     title: 'Your app',
@@ -56,8 +54,8 @@ const FLOW = [
     body: 'The key is checked, the monthly token allowance is checked, and the published model id is resolved to a backend. The usage is recorded either way.',
   },
   {
-    title: 'The provider',
-    body: 'One of the backends below serves the request. Which one it was is in the response header, so you never have to guess.',
+    title: 'The model',
+    body: 'The model you asked for answers, on a backend chosen for you. If that one cannot serve the request, another one does, inside the same call.',
   },
 ];
 
@@ -160,32 +158,25 @@ const AUTO_RULES = [
 ];
 
 export default async function LandingPage() {
-  // The catalogue and the provider registry live in the database, so both
-  // counts are read at request time. When the database cannot be reached the
-  // page still renders, it just does not claim a number it cannot verify.
+  // The catalogue lives in the database, so the count is read at request time.
+  // When the database cannot be reached the page still renders, it just does
+  // not claim a number it cannot verify.
   let catalogueCount: number | null = null;
-  let liveBackends: Array<{ name: string; role: 'primary' | 'failover' }> = [];
+  let providerCount: number | null = null;
 
   try {
     const [catalogue, providers] = await Promise.all([listCatalog(), listProviders()]);
     catalogueCount = catalogue.length;
-
-    const enabled = providers.filter((p) => p.isEnabled);
-    liveBackends = enabled.map((provider, index) => ({
-      name: provider.displayName,
-      role: index === 0 ? 'primary' : 'failover',
-    }));
+    providerCount = providers.filter((p) => p.isEnabled).length;
   } catch {
     catalogueCount = null;
   }
 
-  // The static registry is the fallback when the database is unreachable.
-  const backends = liveBackends.length > 0 ? liveBackends : [...BACKENDS];
-
   const freePlan = PLAN_CATALOG[0];
 
   const stats = [
-    { k: 'Providers', v: String(backends.length) },
+    // The count is enough. Naming them would tell a competitor where to buy.
+    { k: 'Backends', v: providerCount === null ? 'live' : String(providerCount) },
     // A count of zero means the catalogue has not been synced yet, so the
     // page says the list is live rather than claiming an empty catalogue.
     { k: 'Models', v: catalogueCount ? String(catalogueCount) : 'live' },
@@ -301,7 +292,7 @@ export default async function LandingPage() {
               tabs={REQUEST_TABS}
               endpoint="POST /api/v1/chat/completions"
               response={RESPONSE}
-              responseMeta="200 · x-aether-provider: groq · x-aether-substitute: 0"
+              responseMeta="200 · x-aether-substitute: 0"
             />
           </div>
         </div>
@@ -358,7 +349,13 @@ export default async function LandingPage() {
               </ol>
 
               <div className="mt-9 flex flex-wrap gap-2">
-                {backends.map((backend) => (
+                {[
+                  { name: 'Streaming', role: 'primary' },
+                  { name: 'Tool calling', role: 'failover' },
+                  { name: 'Vision', role: 'failover' },
+                  { name: 'Reasoning', role: 'failover' },
+                  { name: 'Automatic routing', role: 'failover' },
+                ].map((backend) => (
                   <span
                     key={backend.name}
                     className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-mono rounded-md border"
@@ -384,7 +381,7 @@ export default async function LandingPage() {
                 ))}
               </div>
               <p className="mt-3 text-[12px] font-mono" style={{ color: 'var(--text-muted)' }}>
-                Providers are added from the admin dashboard, no redeploy.
+                Backends are added from the admin dashboard, no redeploy.
               </p>
             </div>
 
@@ -660,11 +657,8 @@ export default async function LandingPage() {
                 className="mt-5 text-[12.5px] leading-relaxed"
                 style={{ color: 'var(--text-secondary)' }}
               >
-                The response header tells you what answered:{' '}
-                <code className="font-mono text-[12px]">x-aether-provider</code> for
-                the backend and{' '}
-                <code className="font-mono text-[12px]">x-aether-upstream-model</code>{' '}
-                for the model on it.
+                The response body names the model that answered, so you always know
+                which one you are talking to.
               </p>
             </div>
           </div>

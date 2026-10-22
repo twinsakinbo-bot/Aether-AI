@@ -120,7 +120,8 @@ export async function POST(req: NextRequest) {
         controller.enqueue(encoder.encode(`data: ${JSON.stringify(payload)}\n\n`));
       };
 
-      send({ type: 'meta', model: model.slug, provider });
+      // The browser is not told which backend served the request.
+      send({ type: 'meta', model: model.slug });
 
       try {
         for await (const event of routeStream(model, messages, options as never)) {

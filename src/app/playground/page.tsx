@@ -36,7 +36,7 @@ export default async function PlaygroundPage() {
           </h1>
           <p className="text-sm sm:text-base leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
             Same routing, same failover, same metering as the public endpoint. The
-            backend that served the request is shown underneath the output.
+            model that answered is shown underneath the output.
           </p>
         </div>
 

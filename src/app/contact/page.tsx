@@ -259,7 +259,7 @@ export default function ContactPage() {
                       usage page
                     </Link>{' '}
                     in your dashboard shows every recent request with its latency,
-                    status, and the backend that served it.
+                    status, and the model that answered it.
                   </span>
                 </li>
               </ul>

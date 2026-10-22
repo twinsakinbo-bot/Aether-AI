@@ -91,16 +91,14 @@ describe('the sign-in page', () => {
 });
 
 describe('the allowance shown on the dashboard', () => {
-  const overview = read('src', 'components', 'dashboard', 'OverviewPanel.tsx');
   const dashboard = read('src', 'components', 'dashboard', 'DashboardOverview.tsx');
-  const source = overview + dashboard;
 
   it('tells an unknown allowance apart from a plan with no cap', () => {
     // A missing quota and a plan with no monthly cap were both null, so a
     // failed fetch reported an unlimited allowance. The free plan appeared
     // to have no limit.
-    expect(source).toMatch(/undefined/);
-    expect(source).toMatch(/'Unlimited'/);
+    expect(dashboard).toMatch(/undefined/);
+    expect(dashboard).toMatch(/'Unlimited'/);
   });
 
   it('does not default a missing quota to a null allowance', () => {
@@ -108,6 +106,6 @@ describe('the allowance shown on the dashboard', () => {
   });
 
   it('shows a dash when the allowance is not known', () => {
-    expect(source).toMatch(/return '—'/);
+    expect(dashboard).toMatch(/return '—'/);
   });
 });

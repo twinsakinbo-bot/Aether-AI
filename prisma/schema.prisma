@@ -15,76 +15,15 @@ model User {
   plan          String         @default("free")
   createdAt     DateTime       @default(now())
   updatedAt     DateTime       @updatedAt
-  conversations Conversation[]
-  usageLogs     UsageLog[]
-  subscription  Subscription?
   apiKeys       ApiKey[]
   requests      GatewayRequest[]
 }
 
-model Subscription {
-  id               String    @id @default(uuid())
-  userId           String    @unique
-  user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  plan             String    @default("free")
-  status           String    @default("active")
-  stripeCustomerId String?
-  stripeSubId      String?
-  currentPeriodEnd DateTime?
-  createdAt        DateTime  @default(now())
-  updatedAt        DateTime  @updatedAt
-}
-
-// The three tables below are the chat application's conversation store. The
-// product is a gateway now and nothing writes to them, but the rows are left
-// in place rather than dropped, because dropping a table is not reversible
-// and there is no reason to destroy history nobody has asked to destroy.
-// Remove them when the gateway has been running long enough that nobody will
-// want them back.
-
-model Conversation {
-  id        String    @id @default(uuid())
-  /**
-   * Owner key: a real user id, or a `guest_*` id from the signed guest cookie.
-   *
-   * This is the universal ownership column and deliberately has NO foreign key,
-   * because a guest id has no `User` row to point at. The bug this replaces:
-   * the chat route wrote the guest's signed cookie id straight into `userId`,
-   * which raised `Conversation_userId_fkey`; the error was swallowed by a
-   * try/catch, so guest conversations were silently never saved.
-   */
-  ownerId   String?
-  /**
-   * Optional relational link to a real account. Nullable, so guests simply
-   * leave it null and the FK is never exercised for them. Kept as a relation so
-   * deleting an account still cascades to its conversations.
-   */
-  userId    String?
-  user      User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  title     String    @default("New Chat")
-  pinned    Boolean   @default(false)
-  archived  Boolean   @default(false)
-  folder    String?
-  tags      String?   // JSON array of tag strings
-  shareId   String?   @unique
-  isPublic  Boolean   @default(false)
-  createdAt DateTime  @default(now())
-  updatedAt DateTime  @updatedAt
-  messages  Message[]
-}
-
-model Message {
-  id             String       @id @default(uuid())
-  conversationId String
-  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
-  role           String       // system | user | assistant | tool
-  content        String
-  attachments    String?      // JSON array of attachments
-  metadata       String?      // JSON object storing provider, model, tokens, latency, etc.
-  createdAt      DateTime     @default(now())
-
-  @@index([conversationId, createdAt])
-}
+// The chat application's tables are gone. The product is a gateway, and the
+// conversation store, the message store, the usage log and the subscription
+// record were all part of the product this replaced. Nothing reads or writes
+// them any more, so they are dropped rather than left as dead weight that
+// looks like it still matters.
 
 model ProviderEvent {
   id                String   @id @default(uuid())
@@ -102,30 +41,6 @@ model ProviderEvent {
 
   @@index([createdAt])
   @@index([providerId])
-}
-
-model UsageLog {
-  id           String   @id @default(uuid())
-  /**
-   * Same owner-key shape as Conversation: a user id or a `guest_*` id, with no
-   * FK. Free-tier quotas must apply to anonymous traffic too, and a guest
-   * cannot have a User row to reference.
-   */
-  ownerId      String?
-  /**
-   * Optional relational link, only set for real accounts. The FK is onDelete:
-   * Cascade so deleting an account removes its usage rows.
-   */
-  userId       String?
-  user         User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
-  ipAddress    String?
-  requestCount Int      @default(1)
-  tokensUsed   Int      @default(0)
-  date         String   // YYYY-MM-DD
-  createdAt    DateTime @default(now())
-
-  @@unique([ownerId, date])
-  @@index([ownerId, date])
 }
 
 model Provider {

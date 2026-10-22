@@ -90,8 +90,6 @@ function parseRequestEntry(value: unknown): RequestLogEntry {
   return {
     id: readString(raw.id),
     modelSlug: readString(raw.modelSlug),
-    provider: readString(raw.provider),
-    upstreamModel: readString(raw.upstreamModel),
     status,
     statusCode: typeof raw.statusCode === 'number' ? raw.statusCode : null,
     latencyMs: readNumber(raw.latencyMs),

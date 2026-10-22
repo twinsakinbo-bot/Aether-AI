@@ -56,8 +56,6 @@ export type RequestStatus = 'SUCCESS' | 'FAILURE';
 export interface RequestLogEntry {
   id: string;
   modelSlug: string;
-  provider: string;
-  upstreamModel: string;
   status: RequestStatus;
   statusCode: number | null;
   latencyMs: number;

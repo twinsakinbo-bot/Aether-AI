@@ -7,18 +7,18 @@ import { PLANS as PLAN_CATALOG } from '@/lib/billing/plans';
 export const metadata: Metadata = {
   title: 'Pricing',
   description:
-    'Aether plans are a monthly token and request allowance. The free plan covers 1,000,000 tokens and 1,000 requests a month, with no card required.',
+    'Aether plans are a monthly token allowance. The free plan covers 1,000,000 tokens a month, with no card required.',
 };
 
 /**
  * The pricing page.
  *
  * The numbers come from the limits the gateway actually enforces, which live
- * in `lib/billing/plans.ts`. The free plan there is one million tokens and a
- * thousand requests a month, and that is the number shown here.
+ * in `lib/billing/plans.ts`. The free plan there is one million tokens a
+ * month, and that is the number shown here.
  *
  * Everything on this page is about the allowance. The endpoint, the model
- * ids, the routing rules, and the failover are the same on all three plans,
+ * ids, the routing rules, and the failover are the same on every plan,
  * so the table says so rather than inventing differences that are not in the
  * code.
  */
@@ -71,7 +71,7 @@ const COMPARISON: { label: string; values: string[] }[] = [
     values: PLANS.map(() => 'Included'),
   },
   {
-    label: 'A log of every call and the backend that served it',
+    label: 'A log of every call and the model that answered it',
     values: PLANS.map(() => 'Included'),
   },
 ];

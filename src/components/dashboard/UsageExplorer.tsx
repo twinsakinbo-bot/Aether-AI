@@ -65,11 +65,7 @@ export function UsageExplorer() {
     return data.requests.filter((request) => {
       if (statusFilter !== 'all' && request.status !== statusFilter) return false;
       if (!query) return true;
-      return (
-        request.modelSlug.toLowerCase().includes(query) ||
-        request.upstreamModel.toLowerCase().includes(query) ||
-        request.provider.toLowerCase().includes(query)
-      );
+      return request.modelSlug.toLowerCase().includes(query);
     });
   }, [data, statusFilter, modelQuery]);
 
@@ -280,11 +276,8 @@ export function UsageExplorer() {
                     <td className="py-2.5 pr-4 text-xs whitespace-nowrap" style={{ color: 'var(--text-secondary)' }}>
                       {formatTimestamp(request.createdAt)}
                     </td>
-                    <td className="py-2.5 pr-4 font-mono text-xs" title={request.upstreamModel}>
+                    <td className="py-2.5 pr-4 font-mono text-xs" title={request.modelSlug}>
                       {request.modelSlug}
-                    </td>
-                    <td className="py-2.5 pr-4 text-xs" style={{ color: 'var(--text-secondary)' }}>
-                      {request.provider}
                     </td>
                     <td className="py-2.5 pr-4">
                       <span className="inline-flex items-center gap-1.5">

@@ -54,10 +54,10 @@ const SECTIONS: { title: string; body: React.ReactNode }[] = [
             <span className="font-medium" style={{ color: 'var(--text-primary)' }}>
               Request metadata.
             </span>{' '}
-            The model id you asked for, the provider that served the call, the
-            model that provider ran, the endpoint, the timestamp, the status
-            code, the latency, and whether a failover happened. When a request
-            fails, the error message from the provider is recorded with it.
+            The model id you asked for, the model that answered, the endpoint,
+            the timestamp, the status code, the latency, the token counts, and
+            whether a failover happened. When a request fails, the error
+            message from the provider is recorded with it.
           </li>
           <li>
             <span className="font-medium" style={{ color: 'var(--text-primary)' }}>

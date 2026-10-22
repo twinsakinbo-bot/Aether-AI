@@ -70,7 +70,7 @@ const PIPELINE: {
 
 const FAILOVER = [
   'A rate limit or a server error from the first backend moves the request to the next backend that serves the same model, and then to another model of the same tier.',
-  'Your code receives an ordinary response. The header x-aether-provider names the backend that served it.',
+  'Your code receives an ordinary response, and the body names the model that answered it.',
   'If a different model ended up answering, x-aether-substitute is set to 1 so the substitution is visible in your logs.',
   'A malformed request, a rejected key, or a missing allowance comes back straight away, because retrying those cannot work.',
 ];
@@ -90,7 +90,7 @@ const PRINCIPLES = [
   },
   {
     title: 'Visible failures',
-    body: 'Every response says which backend served it, and every substitution is flagged in a header.',
+    body: 'Every substitution is flagged in a header, so you can see when a request was answered by a model you did not ask for.',
   },
 ];
 
@@ -270,8 +270,7 @@ export default function AboutPage() {
               className="text-sm leading-relaxed"
               style={{ color: 'var(--text-secondary)' }}
             >
-              The free plan covers a million tokens and a thousand requests a
-              month, with no card.
+              The free plan covers a million tokens a month, with no card.
             </p>
           </div>
           <div className="flex flex-wrap gap-3">

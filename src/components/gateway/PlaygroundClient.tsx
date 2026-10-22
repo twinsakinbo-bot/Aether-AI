@@ -29,7 +29,7 @@ export function PlaygroundClient({ models: initialModels }: { models: Playground
   const [response, setResponse] = useState('');
   const [streaming, setStreaming] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [meta, setMeta] = useState<{ provider?: string; model?: string }>({});
+  const [meta, setMeta] = useState<{ model?: string }>({});
   const [signedIn, setSignedIn] = useState<boolean | null>(null);
 
   const abortRef = useRef<AbortController | null>(null);
@@ -128,9 +128,9 @@ export function PlaygroundClient({ models: initialModels }: { models: Playground
             if (event.type === 'text') {
               setResponse((prev) => prev + (event.content || ''));
             } else if (event.type === 'meta') {
-              setMeta({ provider: event.provider, model: event.model });
+              setMeta({ model: event.model });
             } else if (event.type === 'done') {
-              setMeta({ provider: event.provider, model: event.model });
+              setMeta({ model: event.model });
             } else if (event.type === 'error') {
               setError(event.error);
             }
@@ -262,13 +262,12 @@ export function PlaygroundClient({ models: initialModels }: { models: Playground
           </div>
 
           {/* meta bar */}
-          {(meta.provider || meta.model) && (
+          {meta.model && (
             <div
               className="flex items-center gap-3 px-5 h-9 border-t text-[11px] font-mono"
               style={{ borderColor: 'var(--border-color)', background: 'var(--bg-sidebar)', color: 'var(--text-muted)' }}
             >
-              {meta.provider && <span>via {meta.provider}</span>}
-              {meta.model && <span className="truncate">{meta.model}</span>}
+              <span className="truncate">{meta.model}</span>
             </div>
           )}
 

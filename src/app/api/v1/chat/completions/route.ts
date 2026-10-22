@@ -20,10 +20,13 @@ export const dynamic = 'force-dynamic';
  * The gateway's chat completions endpoint.
  *
  * The wire format is OpenAI's, so a client only has to change its base URL
- * and its key. Two Aether-specific additions ride along in the headers:
+ * and its key. One Aether-specific addition rides along in the headers:
  *
- *   x-aether-provider  which backend actually served the request
  *   x-aether-substitute  "1" when a different model served it than was asked
+ *
+ * The response does not say which backend served the request. The backends
+ * are the operator's business, and a client that knows them can route around
+ * the gateway. The model id is the contract.
  *
  * The body is a superset of OpenAI's. `model` accepts a published id
  * (`aether-llama-3-3-70b`) or the literal `auto`, which lets the gateway pick
