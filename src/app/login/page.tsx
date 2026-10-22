@@ -52,7 +52,7 @@ function LoginForm() {
     if (searchParams.get('confirmed') === '1') {
       getSession().then((session) => {
         if (session?.access_token) {
-          router.push(nextPath);
+          window.location.assign(nextPath);
         } else {
           setMode('signin');
           setSuccessMessage('Your email is confirmed. Sign in to continue.');
@@ -63,7 +63,12 @@ function LoginForm() {
 
   const persistAndRedirect = (prof: UserProfile) => {
     saveUserProfile(prof);
-    router.push(nextPath);
+    if (typeof window !== 'undefined') {
+      // A full navigation, not a client-side one. The dashboard reads the
+      // session from storage when it mounts, and a soft navigation can mount
+      // it before the auth client has finished writing the new session.
+      window.location.assign(nextPath);
+    }
   };
 
   const handleGoogle = async () => {
