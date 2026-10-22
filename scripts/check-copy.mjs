@@ -64,7 +64,10 @@ for (const path of PAGES) {
     .replace(/&[a-z#0-9]+;/gi, ' ')
     .replace(/\s+/g, ' ');
 
-  const hits = CHAT_ERA.filter((phrase) => text.toLowerCase().includes(phrase.toLowerCase()));
+  const hits = CHAT_ERA.filter((phrase) =>
+    // A word boundary, so "personal information" does not match "persona".
+    new RegExp(`\\b${phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(text)
+  );
   if (hits.length > 0) {
     total += hits.length;
     console.log(`  ${path}`);

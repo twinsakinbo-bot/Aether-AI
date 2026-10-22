@@ -61,18 +61,22 @@ const FLOW = [
 
 /** The order the router tries candidates in. */
 const FAILOVER = [
-  { n: '01', text: 'The model you asked for, on its own provider.' },
-  { n: '02', text: 'The same model on a different provider.' },
+  { n: '01', text: 'The model you asked for, on the backend that serves it.' },
+  { n: '02', text: 'The same model on a different backend.' },
   { n: '03', text: 'Another model of the same tier.' },
 ];
 
 /**
- * How provider listings collapse onto the ids we publish. Both rows are real
- * seeded models, and both reduce to the same canonical signature.
+ * How provider listings collapse onto the ids we publish.
+ *
+ * Both rows are the same model as two different suppliers list it, and both
+ * reduce to the same canonical signature. The suppliers are not named. The
+ * model vendor is in the id, and that is public knowledge, but where the
+ * model is bought from is not.
  */
 const ID_MAP = [
-  { provider: 'openrouter', upstream: 'meta-llama/llama-3.3-70b-instruct:free' },
-  { provider: 'groq', upstream: 'llama-3.3-70b-versatile' },
+  { upstream: 'meta-llama/llama-3.3-70b-instruct:free' },
+  { upstream: 'llama-3.3-70b-versatile' },
 ];
 
 const REQUEST_TABS: CodeTab[] = [
@@ -516,7 +520,7 @@ export default async function LandingPage() {
               <div className="space-y-2 font-mono text-[12px] sm:text-[12.5px]">
                 {ID_MAP.map((row) => (
                   <div
-                    key={row.provider}
+                    key={row.upstream}
                     className="rounded-xl border overflow-hidden"
                     style={{ borderColor: 'var(--border-color)', background: 'var(--bg-main)' }}
                   >
@@ -524,9 +528,9 @@ export default async function LandingPage() {
                       className="px-3.5 py-2 border-b"
                       style={{ borderColor: 'var(--border-subtle)' }}
                     >
-                      <span style={{ color: 'var(--text-muted)' }}>{row.provider}</span>
+                      <span style={{ color: 'var(--text-muted)' }}>listed as</span>
                       <span className="mx-2" style={{ color: 'var(--text-muted)' }}>
-                        /
+                        →
                       </span>
                       <span className="break-all" style={{ color: 'var(--text-secondary)' }}>
                         {row.upstream}
@@ -545,9 +549,9 @@ export default async function LandingPage() {
                 className="mt-5 text-[12.5px] leading-relaxed"
                 style={{ color: 'var(--text-secondary)' }}
               >
-                Both rows are real provider listings. The vendor prefix, the price
-                tag, and the serving suffix are stripped, so the two reduce to the
-                same signature and the catalogue keeps one entry for them.
+                Both rows are real listings. The vendor prefix, the price tag,
+                and the serving suffix are stripped, so the two reduce to the same
+                signature and the catalogue keeps one entry for them.
               </p>
             </div>
           </div>
