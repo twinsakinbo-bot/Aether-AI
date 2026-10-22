@@ -110,11 +110,13 @@ describe('autoSelectModel', () => {
   it('picks a reasoning model when a reasoning budget is asked for', async () => {
     setRows([
       row({ slug: 'aether-plain', tier: 'balanced', contextWindow: 128000, capabilities: 'chat' }),
-      row({ slug: 'aether-reasoner', tier: 'reasoning', contextWindow: 128000, capabilities: 'chat,reasoning' }),
+      row({ slug: 'aether-reasoner', tier: 'balanced', contextWindow: 128000, capabilities: 'chat,reasoning' }),
     ]);
 
     const model = await autoSelectModel({ wantsReasoning: true });
 
+    // Reasoning is a capability. The tier says how fast and how good a model
+    // is, not what it can do.
     expect(model?.slug).toBe('aether-reasoner');
   });
 

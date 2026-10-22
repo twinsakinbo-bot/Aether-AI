@@ -330,20 +330,19 @@ function inferCapabilities(model: LiveModel): string[] {
 /**
  * Assigns a speed/quality tier.
  *
- * The tier drives automatic model selection. A cheap model is not
- * automatically a good model, so the size of the family is the main signal
- * and the price is a tiebreaker.
+ * The tier is about speed and quality and nothing else. It is what the
+ * automatic picker uses to decide what to reach for by default, so it has to
+ * mean one thing.
+ *
+ * Vision and reasoning are capabilities, not tiers. Most current models
+ * accept an image as well as text, and many can reason, so putting them in
+ * their own tiers both mislabelled them and stopped the picker choosing them
+ * for ordinary work. The capability tags record what a model can do, and
+ * the picker reads those tags when a request asks for them.
  */
 export function inferTier(model: LiveModel, input: number, output: number): string {
   const id = (model.id || '').toLowerCase();
-  const caps = inferCapabilities(model);
   const free = input === 0 && output === 0;
-
-  if (caps.includes('vision') && !free) return 'vision';
-
-  // A reasoning model that costs real money is a reasoning-tier model. A
-  // cheap model that merely supports a reasoning parameter is not.
-  if (caps.includes('reasoning') && input >= 0.3) return 'reasoning';
 
   const small = /mini|flash|small|haiku|8b|7b|3b|lite|nano|tiny/.test(id);
   const large = /max|ultra|opus|70b|405b|120b|235b|sonnet/.test(id);

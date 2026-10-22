@@ -116,22 +116,27 @@ describe('inferTier', () => {
     expect(tier).toBe('fast');
   });
 
-  it('puts a vision model in the vision tier', () => {
+  it('does not make a vision model its own tier', () => {
     const tier = inferTier(
       withTags('x/qwen3-vl-instruct', ['vision'], { input: '0.0000002', output: '0.0000006' }),
       0.2,
       0.6
     );
-    expect(tier).toBe('vision');
+    // Vision is a capability. A model that can see is still a general
+    // purpose model, and putting it in its own tier stopped the picker
+    // choosing it for ordinary work.
+    expect(tier).not.toBe('vision');
+    expect(tier).toBe('balanced');
   });
 
-  it('puts a paid reasoning model in the reasoning tier', () => {
+  it('does not make a reasoning model its own tier', () => {
     const tier = inferTier(
       withTags('x/deepseek-r1', ['reasoning'], { input: '0.000003', output: '0.000008' }),
       3,
       8
     );
-    expect(tier).toBe('reasoning');
+    // Reasoning is a capability, and the tier is about speed and quality.
+    expect(tier).not.toBe('reasoning');
   });
 
   it('does not call a cheap model a reasoning model just because it supports the parameter', () => {

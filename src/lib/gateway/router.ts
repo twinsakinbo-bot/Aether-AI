@@ -87,15 +87,16 @@ export async function resolveModel(slug: string): Promise<ResolvedModel | null> 
  *
  * A balanced model is the sensible default for a request that says nothing
  * about what it needs. Quality is a close second. Fast models are the
- * cheapest, and vision and reasoning are only right when the request asks
- * for them.
+ * cheapest.
+ *
+ * The tier is about speed and quality. Vision and reasoning are capabilities
+ * and are scored from the capability list, because a model that can see is
+ * still a general purpose model.
  */
 const TIER_BASE_SCORE: Record<string, number> = {
   balanced: 40,
   quality: 35,
   fast: 30,
-  vision: 25,
-  reasoning: 25,
 };
 
 /**
@@ -144,8 +145,10 @@ export async function autoSelectModel(input: {
         else score -= 40;
       }
       if (input.wantsReasoning) {
-        if (row.tier === 'reasoning') score += 100;
-        else if (row.tier === 'fast') score -= 25;
+        // Reasoning is a capability. The tier says how fast and how good a
+        // model is, not what it can do.
+        if (caps.includes('reasoning')) score += 100;
+        else score -= 25;
       }
       if (input.prefersFree && row.isFree) score += 15;
 

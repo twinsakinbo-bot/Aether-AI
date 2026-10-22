@@ -317,7 +317,9 @@ describe('discoverModels', () => {
     const vision = models.find((m) => m.upstreamSignature === 'qwen3-vl');
 
     expect(vision?.capabilities).toContain('vision');
-    expect(vision?.tier).toBe('vision');
+    // Vision is a capability, not a tier. A model that can see is still a
+    // general purpose model.
+    expect(vision?.tier).not.toBe('vision');
   });
 
   it('detects tool support from the tags the provider reported', async () => {
