@@ -1,4 +1,5 @@
 import { UsageChart } from '@/components/admin/UsageChart';
+import { AdminSessionPending } from '@/components/admin/AdminSessionPending';
 import {
   Badge,
   SectionTitle,
@@ -9,6 +10,7 @@ import {
   formatTimestamp,
 } from '@/components/admin/ui';
 import { readUsage } from '../_lib/data';
+import { resolveAdminState } from '../_lib/auth';
 
 export const dynamic = 'force-dynamic';
 
@@ -19,6 +21,10 @@ export const dynamic = 'force-dynamic';
  * has to read the `GatewayRequest` table itself.
  */
 export default async function AdminUsagePage() {
+  // The request log is only read after the role check.
+  const state = await resolveAdminState();
+  if (state.kind !== 'admin') return <AdminSessionPending />;
+
   const usage = await readUsage(30);
   const { totals, daily, recent } = usage;
 

@@ -37,6 +37,9 @@ export function ModelsManager({
   const [search, setSearch] = useState('');
   const [providerFilter, setProviderFilter] = useState('all');
   const [tierFilter, setTierFilter] = useState('all');
+  // The catalogue runs to hundreds of rows. Only a slice is rendered at a
+  // time so the page stays light; the filters still run over every row.
+  const [limit, setLimit] = useState(100);
 
   const [message, setMessage] = useState<{ tone: 'success' | 'error'; text: string } | null>(null);
   const [pendingEnabled, setPendingEnabled] = useState<Record<string, boolean>>({});
@@ -367,7 +370,7 @@ export function ModelsManager({
               </thead>
 
               <tbody>
-                {filtered.map((model) => {
+                {filtered.slice(0, limit).map((model) => {
                   const capabilities = (model.capabilities || '')
                     .split(',')
                     .map((c) => c.trim())
@@ -502,10 +505,22 @@ export function ModelsManager({
           </div>
 
           <div
-            className="px-4 py-2.5 border-t text-[11px] font-mono"
+            className="px-4 py-2.5 border-t flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono"
             style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-muted)' }}
           >
-            {filtered.length} of {models.length} models
+            <span>
+              {filtered.length} of {models.length} models
+            </span>
+            {filtered.length > limit ? (
+              <button
+                type="button"
+                onClick={() => setLimit((value) => value + 100)}
+                className="transition-colors hover:opacity-70"
+                style={{ color: 'var(--accent)' }}
+              >
+                Show 100 more
+              </button>
+            ) : null}
           </div>
         </div>
       )}

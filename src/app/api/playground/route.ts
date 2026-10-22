@@ -63,6 +63,14 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  // Only a language model can answer a chat completion.
+  if (!model.capabilities.includes('chat')) {
+    return NextResponse.json(
+      { error: `"${model.slug}" is not a chat model.` },
+      { status: 400 }
+    );
+  }
+
   // The free plan reaches the free models only.
   if (!model.isFree && !planCanUsePaidModels(plan)) {
     return NextResponse.json(

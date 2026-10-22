@@ -1,31 +1,108 @@
-# Aether AI
+# Aether
 
-A multi-provider AI chat application: streaming chat with tool use, voice
-(transcription + TTS), shared conversations, usage-metered plans, and Supabase
-auth.
+An AI gateway. One OpenAI-compatible endpoint in front of every model, with a
+live catalogue, automatic model routing, and failover between providers.
+
+Users sign up, get an API key, and point their own application at
+`POST /api/v1/chat/completions`. The gateway resolves a published model id to a
+provider, routes the request, falls over to another backend when the first one
+fails, and meters the tokens against the account's plan.
+
+## The API
+
+```
+POST /api/v1/chat/completions   OpenAI's chat completions format
+GET  /api/v1/models              The published catalogue
+GET  /api/v1/providers           The backends that are live
+```
+
+Authentication is a bearer token. Keys look like `aether_live_<secret>` and are
+created in the dashboard. Only a SHA-256 digest is stored, so a database leak
+cannot be replayed against the gateway.
+
+```bash
+curl https://obasi-ai.vercel.app/api/v1/chat/completions \
+  -H "Authorization: Bearer aether_live_..." \
+  -H "Content-Type: application/json" \
+  -d '{"model":"auto","messages":[{"role":"user","content":"Hello"}]}'
+```
+
+The full reference lives at `/docs`.
+
+## How it works
+
+**The catalogue is live.** Each provider's model list is fetched at runtime,
+not written by hand. The two providers that are read do not agree on field
+names, so both shapes are read. Every listing is collapsed onto a canonical
+signature, so a model two backends serve appears once. In practice that turns
+950 raw listings into about 745 published models.
+
+**The ids are ours.** Every model is published under an id we own
+(`aether-llama-3-3-70b`), decoupled from the upstream provider's id. A model
+can move to a different backend without breaking anyone's code.
+
+**Routing picks a model.** `model: "auto"` selects one from what the request
+contains: a vision model for images, the reasoning tier for a reasoning budget,
+balanced otherwise. A free plan only ever sees free models.
+
+**Failover happens inside one request.** The requested model on its own
+provider, then the same model on a different provider, then another model of the
+same tier. Only 429 and 5xx trigger it. A 400 or a 401 comes straight back,
+because retrying a rejected request cannot succeed and would burn the
+caller's quota.
+
+**Providers are configuration, not code.** They live in the `Provider` table, so
+one can be added, reprioritised, or disabled from the admin dashboard without a
+redeploy. The environment seeds the table on first boot.
+
+## Plans
+
+| Plan | Tokens / month | Requests / month | Models |
+| --- | --- | --- | --- |
+| Free | 1,000,000 | 1,000 | Free models only |
+| Pro | 10,000,000 | 50,000 | Every model |
+| Team | 50,000,000 | 500,000 | Every model |
+
+The ceiling is checked before the request reaches a provider, so a request that
+would exceed it is refused with a 402 and the remaining balance.
 
 ## Stack
 
 | Layer | Choice | Why |
 | --- | --- | --- |
-| Framework | Next.js 15 (App Router) | SSR + API routes in one deploy target |
+| Framework | Next.js 15 (App Router) | SSR and API routes in one deploy target |
 | Language | TypeScript (strict) | `tsc --noEmit` is clean |
 | Database | **Postgres on Supabase** | Managed, pooled, scales past a single instance |
-| Query layer | Prisma | Typed client over that Postgres — *not* a separate database |
-| Auth | Supabase Auth (`supabase-js`) | Sessions, OAuth, email+password |
-| AI | Groq, Cerebras, OpenRouter, Vercel AI Gateway | Automatic failover between providers |
+| Query layer | Prisma | Typed client over that Postgres, not a separate database |
+| Auth | Supabase Auth (`supabase-js`) | Sessions, OAuth, email and password |
+| Providers | Vercel AI Gateway, OpenRouter, Groq, Cerebras | Configurable, with failover |
 
 Supabase does two jobs here: it **hosts the Postgres database** and it provides
 **Auth**. Prisma is only the query builder on top of that same Postgres
 (`DATABASE_URL` points at the Supabase pooler), so the two are not alternatives.
 
+## Layout
+
+```
+src/lib/gateway/      providers, catalogue, routing, keys, metering, auth
+src/lib/ai/           the provider client, the OpenAI-shaped base provider
+src/app/api/v1/       the public gateway
+src/app/api/admin/    provider and catalogue management
+src/app/models/       the catalogue and model detail pages
+src/app/playground/   sending a prompt by hand
+src/app/dashboard/    API keys, quota, usage, request log
+src/app/admin/        the operator's control panel
+```
+
 ## Local setup
 
 ```bash
 npm install
-cp .env.example .env          # fill in DATABASE_URL + provider keys
+cp .env.example .env          # fill in DATABASE_URL and the provider keys
 npx prisma generate
 npx prisma db push            # creates the tables
+npm run db:seed               # the provider registry and the plan rows
+npm run catalog:sync          # pull the live catalogue
 npm run dev
 ```
 
@@ -34,12 +111,14 @@ npm run dev
 | Command | Purpose |
 | --- | --- |
 | `npm run dev` | Dev server |
-| `npm run build` | `prisma generate` + production build |
+| `npm run build` | `prisma generate` and the production build |
 | `npm start` | Serve the production build |
 | `npm test` | Vitest suite |
 | `npx tsc --noEmit` | Typecheck |
-| `npm run db:push` | Sync schema to the database |
-| `npm run db:deploy` | Apply migrations |
+| `npm run db:push` | Sync the schema to the database |
+| `npm run db:deploy` | Apply the migrations |
+| `npm run db:seed` | Seed the provider registry and the plans |
+| `npm run catalog:sync` | Rebuild the catalogue from the live provider lists |
 
 ## Environment
 
@@ -51,8 +130,10 @@ See `.env.example` for the full list. The ones that matter most:
 | `AUTH_SECRET` | yes (prod) | ≥32 chars, e.g. `openssl rand -hex 32`. Boots fail fast without it |
 | `NEXT_PUBLIC_SUPABASE_URL` | yes | |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | yes | |
-| `GROQ_API_KEY` / `CEREBRAS_API_KEY` / `OPENROUTER_API_KEY` | one of | At least one AI provider is required |
-| `ADMIN_EMAILS` | no | Comma-separated; unlocks full `/api/diagnostics` telemetry |
+| `AI_GATEWAY_API_KEY` / `OPENROUTER_API_KEY` / `GROQ_API_KEY` / `CEREBRAS_API_KEY` | one of | At least one provider is required |
+| `ADMIN_EMAILS` | no | Comma-separated. Unlocks the `/admin` dashboard |
+| `TRUST_PROXY` | prod | `true` on Vercel, so rate limiting keys on the real client IP |
+| `NEXT_PUBLIC_SITE_URL` | prod | The public URL, used in the docs and the code samples |
 | `STRIPE_*` | no | Omit to stay in demo billing mode |
 
 ## Before production
@@ -60,8 +141,10 @@ See `.env.example` for the full list. The ones that matter most:
 - [ ] Apply migrations: `npx prisma migrate deploy`
 - [ ] Use the Supabase **connection pooler** (port 6543) for `DATABASE_URL`.
       The direct port exhausts connections under serverless traffic.
+- [ ] Seed and sync: `npm run db:seed` then `npm run catalog:sync`
 - [ ] Set `AUTH_SECRET` to a real random value
-- [ ] Set `TRUST_PROXY=true` when deploying behind Vercel so rate limiting keys
-      on the real client IP rather than the proxy's
-- [ ] Set `ADMIN_EMAILS` for whoever needs provider telemetry
-- [ ] Point `NEXT_PUBLIC_SITE_URL` at the real domain (sitemap + robots)
+- [ ] Set `TRUST_PROXY=true` when deploying behind Vercel
+- [ ] Set `ADMIN_EMAILS` for whoever operates the instance
+- [ ] Point `NEXT_PUBLIC_SITE_URL` at the real domain (sitemap, robots, code samples)
+
+`DEPLOY.md` has the full checklist.

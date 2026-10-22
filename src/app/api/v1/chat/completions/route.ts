@@ -182,6 +182,18 @@ export async function POST(req: NextRequest) {
     }
   }
 
+  // A model that cannot answer a chat completion is not routable here, even
+  // if it was published by hand. The catalogue only holds language models,
+  // so this is a backstop rather than the primary filter.
+  if (!model.capabilities.includes('chat')) {
+    return errorResponse(
+      `"${model.slug}" is not a chat model.`,
+      400,
+      'invalid_request_error',
+      'not_a_chat_model'
+    );
+  }
+
   // The free plan reaches the free models. A paid model on the free plan
   // would spend the operator's money, so it is refused with the same code a
   // client already handles for an exhausted allowance.

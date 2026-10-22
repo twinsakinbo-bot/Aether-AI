@@ -46,7 +46,10 @@ export interface LiveModel {
     input?: string;
     output?: string;
   };
-  architecture?: { modality?: string; input_modalities?: string[] };
+  architecture?: { modality?: string; input_modalities?: string[]; output_modalities?: string[] };
+  /** Groq reports the modalities at the top level rather than under architecture. */
+  input_modalities?: string[];
+  output_modalities?: string[];
   modalities?: { input?: string[]; output?: string[] };
   tags?: string[];
   supported_parameters?: string[];
@@ -220,6 +223,36 @@ function titleCase(part: string): string {
 }
 
 /**
+ * Whether a model can answer a chat completion.
+ *
+ * The Vercel AI Gateway serves nine kinds of model, and only one of them is
+ * a language model. The rest are video generation, image generation,
+ * embedding, reranking, speech, transcription, evaluation, and realtime voice.
+ * A catalogue that lists them all is not a list of models a chat request can
+ * be sent to, and the automatic picker will happily choose one: a text to
+ * video model was picked for a chat request before this filter existed.
+ *
+ * Vercel states the kind of model outright in `type`. OpenRouter describes
+ * the output modality instead.
+ */
+function isChatModel(model: LiveModel): boolean {
+  if (model.type) return model.type === 'language';
+
+  // The output modality is the signal. Vercel puts it in `modalities`, and
+  // OpenRouter and Groq report it as a list of strings.
+  const output =
+    model.output_modalities ||
+    model.architecture?.output_modalities ||
+    (model.modalities?.output?.length ? model.modalities.output : undefined);
+
+  if (output?.length) return output.includes('text');
+
+  // Nothing to go on. Keep it, and let the tier and capability detection
+  // decide what it is.
+  return true;
+}
+
+/**
  * Reads a provider's price per token into a per-million figure.
  *
  * Provider APIs quote strings like "0.00000012" (dollars per token). Anything
@@ -268,6 +301,7 @@ function inferCapabilities(model: LiveModel): string[] {
   const tags = (model.tags || []).map((t) => t.toLowerCase());
   const modalities = [
     ...(model.modalities?.input || []),
+    ...(model.input_modalities || []),
     ...(model.architecture?.input_modalities || []),
   ].map((m) => m.toLowerCase());
   const parameters = (model.supported_parameters || []).map((p) => p.toLowerCase());
@@ -412,6 +446,9 @@ export async function discoverModels(): Promise<DiscoveredModel[]> {
       // the catalogue. Filtering them here also keeps the published id
       // "aether-auto" free for the gateway's own auto-selection sentinel.
       if (model.id.toLowerCase().startsWith('openrouter/')) continue;
+
+      // Only language models can answer a chat completion.
+      if (!isChatModel(model)) continue;
 
       const signature = canonicalSignature(model.id);
       if (!signature) continue;

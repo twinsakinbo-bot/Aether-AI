@@ -65,6 +65,19 @@ const openrouterRow = {
   isSystem: true,
 };
 
+const groqRow = {
+  id: 'p3',
+  name: 'groq',
+  displayName: 'Groq',
+  type: 'openai-compatible',
+  apiUrl: 'https://api.groq.com/openai/v1/chat/completions',
+  model: 'x',
+  apiKey: 'key-groq',
+  priority: 2,
+  isEnabled: true,
+  isSystem: true,
+};
+
 const VERCEL_RESPONSE = {
   object: 'list',
   data: [
@@ -93,6 +106,26 @@ const VERCEL_RESPONSE = {
       context_window: 8192,
       max_tokens: 4096,
       pricing: { input: '0', output: '0' },
+      tags: [],
+    },
+    {
+      id: 'bytedance/seedance-v1.0-pro',
+      name: 'Seedance',
+      type: 'video',
+      context_window: 8192,
+      max_tokens: 4096,
+      pricing: { input: '0', output: '0' },
+      modalities: { input: ['text'], output: ['video'] },
+      tags: ['video-generation'],
+    },
+    {
+      id: 'alibaba/qwen3-embedding-0.6b',
+      name: 'Embedding',
+      type: 'embedding',
+      context_window: 8192,
+      max_tokens: 4096,
+      pricing: { input: '0', output: '0' },
+      modalities: { input: ['text'], output: ['embedding'] },
       tags: [],
     },
   ],
@@ -128,6 +161,47 @@ const OPENROUTER_RESPONSE = {
       pricing: { prompt: '0', completion: '0' },
       architecture: { modality: 'text->text', input_modalities: ['text'] },
     },
+    {
+      id: 'some/image-model',
+      name: 'Image Model',
+      context_length: 4096,
+      pricing: { prompt: '0', completion: '0' },
+      architecture: {
+        modality: 'text->image',
+        input_modalities: ['text'],
+        output_modalities: ['image'],
+      },
+    },
+  ],
+};
+
+const GROQ_RESPONSE = {
+  object: 'list',
+  data: [
+    {
+      id: 'groq/vision-model',
+      name: 'Groq Vision Model',
+      context_window: 32768,
+      input_modalities: ['text', 'image'],
+      output_modalities: ['text'],
+      pricing: { input: '0.0000002', output: '0.0000006' },
+    },
+    {
+      id: 'whisper-large-v3',
+      name: 'Whisper Large V3',
+      context_window: 448,
+      input_modalities: ['audio'],
+      output_modalities: ['transcription'],
+      pricing: { input: '0.0000001', output: '0.0000001' },
+    },
+    {
+      id: 'orpheus-v1-english',
+      name: 'Orpheus',
+      context_window: 4000,
+      input_modalities: ['text'],
+      output_modalities: ['speech'],
+      pricing: { input: '0.0000001', output: '0.0000001' },
+    },
   ],
 };
 
@@ -147,13 +221,20 @@ function mockFetch() {
         json: async () => OPENROUTER_RESPONSE,
       } as unknown as Response;
     }
+    if (String(url).includes('api.groq.com')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => GROQ_RESPONSE,
+      } as unknown as Response;
+    }
     return { ok: false, status: 404, json: async () => ({}) } as unknown as Response;
   });
 }
 
 beforeEach(() => {
   vi.stubGlobal('fetch', mockFetch());
-  vi.mocked(getEnabledProviders).mockResolvedValue([vercelRow, openrouterRow] as never);
+  vi.mocked(getEnabledProviders).mockResolvedValue([vercelRow, openrouterRow, groqRow] as never);
   prismaMock.gatewayModel.findMany.mockResolvedValue([] as never);
   prismaMock.gatewayModel.count.mockResolvedValue(0 as never);
   prismaMock.gatewayModel.create.mockResolvedValue({} as never);
@@ -268,6 +349,36 @@ describe('discoverModels', () => {
     // "auto" and "aether-auto" mean automatic model selection to the gateway.
     expect(models.find((m) => m.slug === 'aether-auto')).toBeUndefined();
   });
+
+  it('publishes only models that can answer a chat completion', async () => {
+    const models = await discoverModels();
+
+    // The gateway serves video, image, embedding, reranking, speech,
+    // transcription, evaluation, and realtime models as well. None of them
+    // can answer a chat request, and the automatic picker will pick one if
+    // it is in the catalogue.
+    expect(models.find((m) => m.upstreamModel === 'bytedance/seedance-v1.0-pro')).toBeUndefined();
+    expect(models.find((m) => m.upstreamModel === 'alibaba/qwen3-embedding-0.6b')).toBeUndefined();
+  });
+
+  it('drops a model whose output is not text, whichever field reported it', async () => {
+    const models = await discoverModels();
+
+    // OpenRouter describes the output modality rather than a model type.
+    expect(models.find((m) => m.upstreamModel === 'some/image-model')).toBeUndefined();
+
+    // Groq reports the modalities at the top level. A speech or transcription
+    // model cannot answer a chat request.
+    expect(models.find((m) => m.upstreamModel === 'whisper-large-v3')).toBeUndefined();
+    expect(models.find((m) => m.upstreamModel === 'orpheus-v1-english')).toBeUndefined();
+  });
+
+  it('detects vision from a top-level input modality', async () => {
+    const models = await discoverModels();
+    const vision = models.find((m) => m.upstreamModel === 'groq/vision-model');
+
+    expect(vision?.capabilities).toContain('vision');
+  });
 });
 
 describe('syncCatalog', () => {
@@ -290,7 +401,7 @@ describe('syncCatalog', () => {
 
     // The one it already had is updated. The others are new.
     expect(result.updated).toBe(1);
-    expect(result.added).toBe(3);
+    expect(result.added).toBe(4);
   });
 
   it('disables a published model whose upstream listing is gone', async () => {

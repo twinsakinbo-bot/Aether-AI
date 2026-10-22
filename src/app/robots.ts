@@ -8,7 +8,10 @@ export default function robots(): MetadataRoute.Robots {
       {
         userAgent: '*',
         allow: '/',
-        disallow: ['/api/', '/settings', '/billing'],
+        // The API is for machines, and the signed-in areas are not for
+        // crawlers. The dashboard and the admin area are both behind a
+        // session, so neither belongs in an index.
+        disallow: ['/api/', '/settings', '/billing', '/dashboard', '/admin', '/chat'],
       },
     ],
     sitemap: `${BASE}/sitemap.xml`,
