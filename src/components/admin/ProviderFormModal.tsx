@@ -197,7 +197,11 @@ export function ProviderFormModal({
           />
         </Field>
 
-        <Field label="Default model" htmlFor="provider-model" hint="Used when a request does not name a model.">
+        <Field
+          label="Default model"
+          htmlFor="provider-model"
+          hint="The fallback for this backend. A published model carries its own upstream model, so this is only used if one does not."
+        >
           <input
             id="provider-model"
             name="model"
