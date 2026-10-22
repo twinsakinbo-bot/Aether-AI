@@ -289,9 +289,7 @@ export async function verifySupabaseToken(token: string): Promise<VerifiedClaims
 
   const keys = await getJwks();
   if (keys.length === 0) {
-    console.warn(
-      `[Auth] The JWKS returned no keys for ${base ?? 'the auth server'}.`
-    );
+    console.warn('[Auth] The JWKS returned no keys for the auth server.');
     return reject('no-jwks-keys');
   }
 
