@@ -288,7 +288,12 @@ export async function verifySupabaseToken(token: string): Promise<VerifiedClaims
   }
 
   const keys = await getJwks();
-  if (keys.length === 0) return reject('no-jwks-keys');
+  if (keys.length === 0) {
+    console.warn(
+      `[Auth] The JWKS returned no keys for ${base ?? 'the auth server'}.`
+    );
+    return reject('no-jwks-keys');
+  }
 
   // Every published key is tried, not only the one the token names.
   //
@@ -298,7 +303,15 @@ export async function verifySupabaseToken(token: string): Promise<VerifiedClaims
   // cryptographically, so trying all of them is no less safe, and it is the
   // difference between a session working and a session being rejected.
   const verified = keys.some((k) => verifyJwtSignature(token, k));
-  if (!verified) return reject('signature-mismatch');
+  if (!verified) {
+    // The token may be signed with a shared secret rather than one of the
+    // published keys. Trying that here as well means a project is verified
+    // whichever scheme it happens to use, instead of only the one that was
+    // implemented first.
+    const claims = verifyWithSharedSecret(token, headerB64, payloadB64, signatureB64);
+    if (claims) return claims;
+    return reject('signature-mismatch');
+  }
 
   let payload: VerifiedClaims;
   try {
