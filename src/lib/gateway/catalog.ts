@@ -471,6 +471,54 @@ export function deriveVendorAndGroup(upstreamModel: string): {
 }
 
 /**
+ * The backends the gateway routes to.
+ *
+ * Used to scrub them out of the upstream model descriptions. A description
+ * that says "runs on OpenRouter" or links to openrouter.ai tells a user which
+ * backend serves a model, and telling them is telling a competitor where to
+ * buy. The model's own maker is public knowledge and stays.
+ */
+const BACKEND_NAMES = [
+  'Vercel AI Gateway',
+  'OpenRouter',
+  'Groq',
+  'Cerebras',
+  'Cloudflare Workers AI',
+];
+
+/**
+ * Cleans an upstream model description.
+ *
+ * Two things come out of it. Markdown links become their text, because a link
+ * to the provider's own site is a pointer to a supplier. And the names of our
+ * backends are removed, because a description that names one gives away the
+ * routing.
+ */
+export function cleanDescription(description: string | undefined): string | null {
+  if (!description) return null;
+
+  let text = description
+    // [label](https://example.com/thing) becomes "label".
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    // Bare URLs on their own.
+    .replace(/https?:\/\/\S+/g, '')
+    // Collapse the whitespace the removals left behind.
+    .replace(/[ \t]{2,}/g, ' ')
+    .replace(/\s+([.,;:!?])/g, '$1')
+    .trim();
+
+  for (const backend of BACKEND_NAMES) {
+    // A whole word, so "Groq" goes but "GroqCloud" and "groq-like" stay.
+    const pattern = new RegExp(`\\b${backend.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'gi');
+    text = text.replace(pattern, 'the provider');
+  }
+
+  text = text.replace(/[ \t]{2,}/g, ' ').replace(/\s+([.,;:!?])/g, '$1').trim();
+
+  return text.length > 0 ? text : null;
+}
+
+/**
  * Assigns a speed/quality tier.
  *
  * The tier is about speed and quality and nothing else. It is what the
@@ -612,7 +660,7 @@ export async function discoverModels(): Promise<DiscoveredModel[]> {
         vendor,
         group,
         displayName: humanizeModelName(model.id),
-        description: model.description?.slice(0, 400) || null,
+        description: cleanDescription(model.description)?.slice(0, 400) || null,
         providerId: row.id,
         providerName: row.name,
         upstreamModel: model.id,

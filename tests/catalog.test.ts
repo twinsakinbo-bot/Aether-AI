@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   buildOurSlug,
   canonicalSignature,
+  cleanDescription,
   humanizeModelName,
   inferTier,
   LiveModel,
@@ -96,6 +97,46 @@ describe('humanizeModelName', () => {
 
   it('strips the free tag', () => {
     expect(humanizeModelName('qwen/qwen3-coder:free')).not.toContain('free');
+  });
+});
+
+describe('cleanDescription', () => {
+  it('turns a markdown link into its text', () => {
+    const cleaned = cleanDescription(
+      'Powered by [GPT-5 Mini](https://openrouter.ai/openai/gpt-5-mini), which is fast.'
+    );
+    expect(cleaned).toContain('GPT-5 Mini');
+    expect(cleaned).not.toContain('openrouter.ai');
+    expect(cleaned).not.toContain('](');
+  });
+
+  it('removes a bare url', () => {
+    const cleaned = cleanDescription('See https://openrouter.ai/models for the list.');
+    expect(cleaned).not.toContain('openrouter.ai');
+  });
+
+  it('names the backend no more than once', () => {
+    for (const backend of ['OpenRouter', 'Groq', 'Cerebras', 'Vercel AI Gateway']) {
+      const cleaned = cleanDescription(`This model runs on ${backend} today.`);
+      expect(cleaned).not.toContain(backend);
+    }
+  });
+
+  it('keeps the maker of the model', () => {
+    // Meta and OpenAI are not backends. They are who made the model, and
+    // that is public.
+    const cleaned = cleanDescription('A model from Meta, based on Llama.');
+    expect(cleaned).toContain('Meta');
+  });
+
+  it('does not mangle a word that merely contains a backend name', () => {
+    const cleaned = cleanDescription('The GroqCloud deployment and the Groqness of it.');
+    expect(cleaned).toContain('GroqCloud');
+  });
+
+  it('handles nothing at all', () => {
+    expect(cleanDescription(undefined)).toBeNull();
+    expect(cleanDescription('')).toBeNull();
   });
 });
 
