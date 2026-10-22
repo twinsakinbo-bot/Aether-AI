@@ -819,7 +819,6 @@ export async function listCatalog(options?: { includeDisabled?: boolean }) {
     },
   });
 }
-
 /** One catalogue entry by its published slug. */
 export async function getModelBySlug(slug: string) {
   return prisma.gatewayModel.findUnique({

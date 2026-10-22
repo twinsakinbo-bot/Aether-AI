@@ -39,6 +39,8 @@ export async function GET(req: NextRequest) {
         aether: {
           name: model.displayName,
           description: model.description,
+          vendor: model.vendor,
+          group: model.group,
           tier: model.tier,
           capabilities: (model.capabilities || '').split(',').filter(Boolean),
           context_window: model.contextWindow,
