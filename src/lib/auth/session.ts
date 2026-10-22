@@ -247,11 +247,14 @@ export async function verifySupabaseToken(token: string): Promise<VerifiedClaims
   if (!['RS256', 'RS384', 'RS512', 'ES256', 'ES384', 'ES512'].includes(alg)) return null;
 
   const keys = await getJwks();
-  const candidates = keys.length
-    ? keys.filter((k) => !header.kid || k.kid === header.kid)
-    : [];
-
-  const verified = candidates.some((k) => verifyJwtSignature(token, k));
+  // Every published key is tried, not only the one the token names.
+  //
+  // The `kid` in the header is a hint, and a project that has rotated its
+  // signing key can briefly publish a JWKS that does not list the key a
+  // still-valid session was signed with. Each key is checked
+  // cryptographically, so trying all of them is no less safe, and it is the
+  // difference between a session working and a session being rejected.
+  const verified = keys.some((k) => verifyJwtSignature(token, k));
   if (!verified) return null;
 
   let payload: VerifiedClaims;

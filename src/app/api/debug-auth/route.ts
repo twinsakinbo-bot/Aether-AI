@@ -60,6 +60,28 @@ export async function GET(req: NextRequest) {
     report.selfSignedHs256Verifies = Boolean(minted);
   }
 
+  // Is the shared secret the one the project actually signs with? The anon
+  // key is an HS256 token issued by the auth server, so if it verifies
+  // against the secret, a session token signed the same way will too.
+  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim();
+  report.anonKeyPresent = Boolean(anonKey);
+  if (anonKey && secret && secret.length >= 16) {
+    const parts = anonKey.split('.');
+    if (parts.length === 3) {
+      const signature = createHmac('sha256', secret)
+        .update(`${parts[0]}.${parts[1]}`)
+        .digest('base64url');
+      report.anonKeyMatchesJwtSecret = signature === parts[2];
+      try {
+        const header = JSON.parse(Buffer.from(parts[0], 'base64url').toString('utf8'));
+        report.anonKeyAlg = header.alg;
+      } catch {
+        // Not a JWT. The project uses the new key format.
+        report.anonKeyIsJwt = false;
+      }
+    }
+  }
+
   // Is the JWKS path live?
   const base = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
   if (base) {
