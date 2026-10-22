@@ -1,0 +1,49 @@
+'use client';
+
+import type { ReactNode } from 'react';
+import { AlertTriangle } from 'lucide-react';
+import { CopyButton } from './CopyButton';
+
+/** A code block with a copy button in its header. */
+export function CodeBlock({ code, label }: { code: string; label?: string }) {
+  return (
+    <div
+      className="rounded-xl border overflow-hidden"
+      style={{ borderColor: 'var(--border-color)', background: 'var(--bg-elevated)' }}
+    >
+      <div
+        className="flex items-center justify-between gap-3 px-3 py-2 border-b"
+        style={{ borderColor: 'var(--border-subtle)' }}
+      >
+        <span className="text-[11px] font-mono uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
+          {label ?? 'Terminal'}
+        </span>
+        <CopyButton value={code} />
+      </div>
+
+      <pre
+        className="px-3 py-3 overflow-x-auto text-[12px] leading-relaxed font-mono"
+        style={{ color: 'var(--text-primary)' }}
+      >
+        <code>{code}</code>
+      </pre>
+    </div>
+  );
+}
+
+/** A short warning banner. Used for the one-time key reveal. */
+export function WarningNote({ children }: { children: ReactNode }) {
+  return (
+    <div
+      className="flex items-start gap-2 rounded-xl border border-amber-500/30 dark:border-amber-400/30 bg-amber-500/10 dark:bg-amber-400/10 px-3 py-2.5 text-xs leading-relaxed"
+      style={{ color: 'var(--text-primary)' }}
+      role="alert"
+    >
+      <AlertTriangle
+        className="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400"
+        aria-hidden="true"
+      />
+      <span>{children}</span>
+    </div>
+  );
+}

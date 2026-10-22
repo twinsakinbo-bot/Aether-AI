@@ -1,5 +1,12 @@
-import { ChatContainer } from '@/components/chat/ChatContainer';
+import { redirect } from 'next/navigation';
 
-export default function ChatPage() {
-  return <ChatContainer />;
+/**
+ * The chat interface is gone. The product is a gateway, and the playground is
+ * where a prompt gets sent by hand.
+ *
+ * This redirect exists so an old bookmark lands somewhere useful instead of a
+ * 404.
+ */
+export default function ChatRedirect() {
+  redirect('/playground');
 }

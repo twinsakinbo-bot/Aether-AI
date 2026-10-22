@@ -87,6 +87,8 @@ export type AIStreamChunk = {
   error?: string;
   toolCalls?: ToolCallDelta[];
   latencyMs?: number;
+  /** True when this chunk was served by a different model than was asked for. */
+  substituted?: boolean;
 };
 
 export interface AIProvider {

@@ -49,3 +49,6 @@ Thumbs.db
 # Local screenshot artifacts
 shots/
 Screenshot*.png
+
+# Local scratch files
+.tmp/

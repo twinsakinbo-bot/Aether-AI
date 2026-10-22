@@ -1,0 +1,207 @@
+import type {
+  ApiKeyRecord,
+  CreatedApiKey,
+  DailyUsagePoint,
+  QuotaSnapshot,
+  RequestLogEntry,
+  RequestStatus,
+  UsagePayload,
+} from './types';
+
+/**
+ * The dashboard's API client.
+ *
+ * Every call goes to a real route with the user's Supabase access token, so
+ * the dashboard can never show numbers the server did not send. The routes
+ * derive the identity from the token, so a caller cannot ask for another
+ * account's usage.
+ */
+
+export class DashboardApiError extends Error {
+  readonly status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = 'DashboardApiError';
+    this.status = status;
+  }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
+
+function readString(value: unknown, fallback = ''): string {
+  return typeof value === 'string' ? value : fallback;
+}
+
+function readNullableString(value: unknown): string | null {
+  return typeof value === 'string' ? value : null;
+}
+
+function readNumber(value: unknown, fallback = 0): number {
+  return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+}
+
+/**
+ * Pulls a message out of an error body.
+ *
+ * The server reports problems as `{ error: "..." }`. A few routes nest the
+ * message under `error.message`. Anything else falls back to the status code
+ * rather than being rendered to the user as raw JSON.
+ */
+function readErrorMessage(payload: unknown, fallback: string): string {
+  if (!isRecord(payload)) return fallback;
+  const error = payload.error;
+  if (typeof error === 'string' && error.trim()) return error;
+  if (isRecord(error)) {
+    const message = error.message;
+    if (typeof message === 'string' && message.trim()) return message;
+  }
+  return fallback;
+}
+
+function parseQuota(value: unknown): QuotaSnapshot {
+  const raw = isRecord(value) ? value : {};
+  return {
+    planSlug: readString(raw.planSlug, 'free'),
+    monthlyTokens: readNumber(raw.monthlyTokens),
+    monthlyRequests: readNumber(raw.monthlyRequests),
+    usedTokens: readNumber(raw.usedTokens),
+    usedRequests: readNumber(raw.usedRequests),
+    remainingTokens: readNumber(raw.remainingTokens),
+    remainingRequests: readNumber(raw.remainingRequests),
+    periodStart: readString(raw.periodStart),
+    periodEnd: readString(raw.periodEnd),
+  };
+}
+
+function parseDailyPoint(value: unknown): DailyUsagePoint {
+  const raw = isRecord(value) ? value : {};
+  return {
+    date: readString(raw.date),
+    tokens: readNumber(raw.tokens),
+    requests: readNumber(raw.requests),
+    errors: readNumber(raw.errors),
+  };
+}
+
+function parseRequestEntry(value: unknown): RequestLogEntry {
+  const raw = isRecord(value) ? value : {};
+  const status: RequestStatus = raw.status === 'FAILURE' ? 'FAILURE' : 'SUCCESS';
+  return {
+    id: readString(raw.id),
+    modelSlug: readString(raw.modelSlug),
+    provider: readString(raw.provider),
+    upstreamModel: readString(raw.upstreamModel),
+    status,
+    statusCode: typeof raw.statusCode === 'number' ? raw.statusCode : null,
+    latencyMs: readNumber(raw.latencyMs),
+    inputTokens: readNumber(raw.inputTokens),
+    outputTokens: readNumber(raw.outputTokens),
+    totalTokens: readNumber(raw.totalTokens),
+    fallbackTriggered: raw.fallbackTriggered === true,
+    errorMessage: readNullableString(raw.errorMessage),
+    createdAt: readString(raw.createdAt),
+  };
+}
+
+function parseApiKey(value: unknown): ApiKeyRecord {
+  const raw = isRecord(value) ? value : {};
+  const count = isRecord(raw._count) ? raw._count : {};
+  return {
+    id: readString(raw.id),
+    name: readString(raw.name),
+    keyPrefix: readString(raw.keyPrefix),
+    planOverride: readNullableString(raw.planOverride),
+    lastUsedAt: readNullableString(raw.lastUsedAt),
+    revokedAt: readNullableString(raw.revokedAt),
+    createdAt: readString(raw.createdAt),
+    _count: { requests: readNumber(count.requests) },
+  };
+}
+
+/**
+ * Performs one authenticated request and unwraps the `data` envelope.
+ *
+ * The server reports problems as `{ error: "..." }`, and a few routes return
+ * that string directly. Anything else is treated as a generic failure rather
+ * than being rendered to the user as raw JSON.
+ */
+export async function apiRequest<T>(path: string, token: string, init?: RequestInit): Promise<T> {
+  const headers = new Headers(init?.headers);
+  headers.set('Authorization', `Bearer ${token}`);
+  if (init?.body) headers.set('Content-Type', 'application/json');
+
+  const response = await fetch(path, {
+    ...init,
+    headers,
+    cache: 'no-store',
+  });
+
+  let payload: unknown = null;
+  try {
+    payload = (await response.json()) as unknown;
+  } catch {
+    payload = null;
+  }
+
+  if (!response.ok) {
+    throw new DashboardApiError(
+      readErrorMessage(payload, `The request failed with status ${response.status}.`),
+      response.status
+    );
+  }
+
+  if (isRecord(payload) && 'data' in payload) {
+    return payload.data as T;
+  }
+
+  return payload as T;
+}
+
+/** The caller's gateway API keys. The plaintext secret is never in here. */
+export async function fetchApiKeys(token: string): Promise<ApiKeyRecord[]> {
+  const data = await apiRequest<unknown>('/api/keys', token);
+  return Array.isArray(data) ? data.map(parseApiKey) : [];
+}
+
+/**
+ * Creates a key and returns the plaintext secret.
+ *
+ * This is the only moment the secret exists outside the server that made it.
+ */
+export async function createApiKey(token: string, name: string): Promise<CreatedApiKey> {
+  const data = await apiRequest<unknown>('/api/keys', token, {
+    method: 'POST',
+    body: JSON.stringify({ name }),
+  });
+  const raw = isRecord(data) ? data : {};
+  return {
+    id: readString(raw.id),
+    name: readString(raw.name),
+    keyPrefix: readString(raw.keyPrefix),
+    createdAt: readString(raw.createdAt),
+    key: readString(raw.key),
+  };
+}
+
+/** Revokes a key. The row is kept so the dashboard can show what was revoked. */
+export async function revokeApiKey(token: string, id: string): Promise<void> {
+  await apiRequest<{ id: string; revoked: boolean }>(
+    `/api/keys?id=${encodeURIComponent(id)}`,
+    token,
+    { method: 'DELETE' }
+  );
+}
+
+/** The allowance, the daily history, and the recent request log. */
+export async function fetchUsage(token: string, limit = 200): Promise<UsagePayload> {
+  const data = await apiRequest<unknown>(`/api/usage?days=30&limit=${limit}`, token);
+  const raw = isRecord(data) ? data : {};
+  return {
+    quota: parseQuota(raw.quota),
+    daily: Array.isArray(raw.daily) ? raw.daily.map(parseDailyPoint) : [],
+    requests: Array.isArray(raw.requests) ? raw.requests.map(parseRequestEntry) : [],
+  };
+}

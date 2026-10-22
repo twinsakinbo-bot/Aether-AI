@@ -1,0 +1,621 @@
+import { Prisma } from '@prisma/client';
+import { prisma } from '@/lib/db/prisma';
+import { ProviderRecord, getEnabledProviders } from './providers';
+
+/**
+ * The model catalogue.
+ *
+ * Two things happen here that the old hardcoded provider list could not do.
+ *
+ * 1. Live discovery. We ask each provider what models it currently serves
+ *    (`GET /v1/models` on Vercel AI Gateway and OpenRouter) rather than
+ *    shipping a list that goes stale the week it is written.
+ *
+ * 2. Deduplication. Vercel and OpenRouter both serve the same underlying
+ *    models under different names. A user should see one entry for
+ *    "Llama 3.3 70B", not three. We collapse on a canonical signature and keep
+ *    the entry from the highest-priority provider, so the catalogue stays
+ *    honest about which backend actually serves a model.
+ *
+ * Every surviving model is published under an id we own (`aether-…`) rather
+ * than the upstream id. That means we can re-point `aether-swift` at a
+ * different upstream later without breaking anyone's code.
+ */
+
+/**
+ * A model as reported by a provider's `/v1/models` endpoint.
+ *
+ * The two providers we read do not agree on field names, so the interface
+ * carries both shapes and the readers below pick whichever is present:
+ *
+ *   Vercel AI Gateway: context_window, max_tokens, pricing.{input,output},
+ *                      modalities.{input,output}, tags[], supported_parameters[]
+ *   OpenRouter:        context_length, pricing.{prompt,completion},
+ *                      architecture.{modality,input_modalities}
+ */
+export interface LiveModel {
+  id: string;
+  name?: string;
+  description?: string;
+  context_length?: number;
+  context_window?: number;
+  max_tokens?: number;
+  pricing?: {
+    prompt?: string;
+    completion?: string;
+    input?: string;
+    output?: string;
+  };
+  architecture?: { modality?: string; input_modalities?: string[] };
+  modalities?: { input?: string[]; output?: string[] };
+  tags?: string[];
+  supported_parameters?: string[];
+  top_provider?: { context_length?: number };
+  type?: string;
+}
+
+export interface DiscoveredModel {
+  /** The id we publish. */
+  slug: string;
+  displayName: string;
+  description: string | null;
+  providerId: string;
+  providerName: string;
+  upstreamModel: string;
+  upstreamSignature: string;
+  contextWindow: number;
+  maxOutputTokens: number;
+  inputPricePerMillion: number;
+  outputPricePerMillion: number;
+  isFree: boolean;
+  /** Eligible for the gateway's automatic model selection. */
+  isAutoSelectable: boolean;
+  tier: string;
+  capabilities: string[];
+  sortOrder: number;
+}
+
+/**
+ * Normalises a model id into a signature that is stable across providers.
+ *
+ * "meta-llama/llama-3.3-70b-instruct" and "llama-3.3-70b-versatile" both reduce
+ * to "llama-3-3-70b", so the catalogue lists one model rather than two.
+ */
+export function canonicalSignature(rawId: string): string {
+  let id = (rawId || '').toLowerCase().trim();
+  if (!id) return '';
+
+  // Drop the vendor routing prefix ("meta-llama/", "openai/", "anthropic/").
+  id = id.replace(/^[^/]+\//, '');
+
+  // Drop price and release tags: ":free", ":nitro", ":online", ":beta".
+  id = id.replace(/:(free|paid|nitro|online|beta|extended|thinking)$/i, '');
+
+  // Drop trailing build dates: "-2025-01-01", "-20250101", "_v2_2024".
+  id = id.replace(/[-_.]?\d{4}[-_]\d{2}[-_]\d{2}$/, '');
+  id = id.replace(/[-_.]?\d{8}$/, '');
+
+  // "claude-3.5-sonnet" and "claude-3-5-sonnet" are the same model.
+  id = id.replace(/\.(\d+)/g, '-$1');
+
+  // Suffixes that describe a serving variant rather than a different model.
+  const variantSuffixes = [
+    '-instruct',
+    '-versatile',
+    '-chat',
+    '-it',
+    '-preview',
+    '-latest',
+    '-exp',
+    '-high',
+    '-low',
+    '-thinking',
+  ];
+  for (const suffix of variantSuffixes) {
+    if (id.endsWith(suffix)) {
+      id = id.slice(0, -suffix.length);
+      break;
+    }
+  }
+
+  return id.replace(/[-_]+/g, '-').replace(/^-|-$/g, '');
+}
+
+/**
+ * Builds the id we publish for a model.
+ *
+ * "meta-llama/llama-3.3-70b-instruct" becomes "aether-llama-3-3-70b". The
+ * prefix keeps our namespace separate from every upstream namespace, so a
+ * caller can never confuse one of our ids with a provider's.
+ *
+ * Long names are truncated, but a short hash of the full signature is
+ * appended first. Without that, two long model names that share a prefix
+ * would be truncated to the same published id.
+ */
+export function buildOurSlug(rawId: string): string {
+  const signature = canonicalSignature(rawId);
+  if (!signature) return 'aether-model';
+
+  const prefix = 'aether-';
+  const maxLength = 64;
+
+  if (prefix.length + signature.length <= maxLength) {
+    return `${prefix}${signature}`;
+  }
+
+  const keep = maxLength - prefix.length - 9; // room for the hash separator
+  const truncated = signature.slice(0, keep).replace(/-+$/, '');
+
+  let hash = 0;
+  for (let i = 0; i < signature.length; i++) {
+    hash = (hash * 31 + signature.charCodeAt(i)) >>> 0;
+  }
+
+  return `${prefix}${truncated}-${hash.toString(36).slice(0, 8)}`;
+}
+
+/** Acronyms and product names that should not be title-cased blindly. */
+const KEEP_UPPERCASE = new Set([
+  'ai', 'llm', 'gpt', 'ocr', 'tts', 'stt', 'vl', 'moe', 'api', 'sdk', 'cpu', 'gpu',
+  'k2', 'k3', 'r1', 'r2', 'o1', 'o3', 'o4', 'm1', 'm2', 'm3', 'v2', 'v3', 'v4',
+  'us', 'eu', 'pdf', 'url', 'sql', 'html', 'css', 'xml', 'json', 'utf',
+]);
+
+/**
+ * A readable title derived from the canonical id.
+ *
+ * The provider's own name is not used, because the two providers format
+ * theirs differently and the catalogue would end up with two styles. Deriving
+ * the title from the canonical signature keeps it consistent, and the
+ * signature is already the deduplication key, so one model has one name no
+ * matter which provider won the race.
+ *
+ * Version runs are rejoined with dots, so "llama-3-3-70b" reads as
+ * "Llama 3.3 70b" rather than "Llama 3 3 70b".
+ */
+export function humanizeModelName(rawId: string): string {
+  const signature = canonicalSignature(rawId);
+  if (!signature) return 'Model';
+
+  const segments = signature.split(/[-_]/).filter(Boolean);
+  const words: string[] = [];
+
+  let index = 0;
+  while (index < segments.length) {
+    // Collect a run of purely numeric segments.
+    let end = index;
+    while (end < segments.length && /^\d+$/.test(segments[end])) end += 1;
+    const runLength = end - index;
+
+    if (runLength >= 2) {
+      words.push(segments.slice(index, end).join('.'));
+      index = end;
+      continue;
+    }
+
+    if (runLength === 1 && words.length > 0 && /\d$/.test(words[words.length - 1])) {
+      // "qwen3" followed by "5" is one version, not two words.
+      words[words.length - 1] = `${words[words.length - 1]}.${segments[index]}`;
+      index = end;
+      continue;
+    }
+
+    words.push(titleCase(segments[index]));
+    // A non-numeric segment leaves `end` where `index` was, so the index has
+    // to move by one explicitly or the loop never ends.
+    index += 1;
+  }
+
+  return words.join(' ');
+}
+
+/** Title-cases one segment, leaving versions and acronyms alone. */
+function titleCase(part: string): string {
+  if (/^\d/.test(part)) return part;
+  if (KEEP_UPPERCASE.has(part.toLowerCase())) return part.toUpperCase();
+  if (part.length <= 2) return part;
+  // Preserve internal capitals the provider used, e.g. "Mistral" or "Qwen3".
+  if (/[A-Z]/.test(part.slice(1))) return part;
+  return part.charAt(0).toUpperCase() + part.slice(1);
+}
+
+/**
+ * Reads a provider's price per token into a per-million figure.
+ *
+ * Provider APIs quote strings like "0.00000012" (dollars per token). Anything
+ * unparseable is treated as free rather than as a cost we silently charge.
+ */
+function pricePerMillion(value: string | undefined): number {
+  if (!value) return 0;
+  const parsed = Number.parseFloat(value);
+  if (!Number.isFinite(parsed) || parsed <= 0) return 0;
+  return Number((parsed * 1_000_000).toFixed(4));
+}
+
+/** The input price per million tokens, whichever field the provider used. */
+function inputPrice(model: LiveModel): number {
+  return pricePerMillion(model.pricing?.prompt ?? model.pricing?.input);
+}
+
+/** The output price per million tokens, whichever field the provider used. */
+function outputPrice(model: LiveModel): number {
+  return pricePerMillion(model.pricing?.completion ?? model.pricing?.output);
+}
+
+/** The context window, whichever field the provider used. */
+function contextWindow(model: LiveModel): number {
+  return (
+    model.context_length ||
+    model.context_window ||
+    model.top_provider?.context_length ||
+    128000
+  );
+}
+
+/**
+ * Infers capability tags.
+ *
+ * The providers publish structured metadata for this, and it is far more
+ * reliable than guessing from the model name. Vercel lists a `tags` array
+ * ("reasoning", "tool-use", "vision") and a `modalities` object. OpenRouter
+ * describes the same thing in `architecture`. When neither is present the
+ * function falls back to matching the id, which is worse but better than
+ * claiming a model can do something it cannot.
+ */
+function inferCapabilities(model: LiveModel): string[] {
+  const caps = new Set<string>(['chat']);
+
+  const tags = (model.tags || []).map((t) => t.toLowerCase());
+  const modalities = [
+    ...(model.modalities?.input || []),
+    ...(model.architecture?.input_modalities || []),
+  ].map((m) => m.toLowerCase());
+  const parameters = (model.supported_parameters || []).map((p) => p.toLowerCase());
+
+  if (tags.includes('vision') || modalities.includes('image') || modalities.includes('video')) {
+    caps.add('vision');
+  }
+  if (tags.includes('reasoning') || parameters.includes('reasoning') || parameters.includes('include_reasoning')) {
+    caps.add('reasoning');
+  }
+  if (tags.includes('tool-use') || parameters.includes('tools') || parameters.includes('tool_choice')) {
+    caps.add('tools');
+  }
+
+  // Fall back to the id when the provider published no metadata at all.
+  if (tags.length === 0 && modalities.length === 0 && parameters.length === 0) {
+    const haystack = `${model.id} ${model.name || ''} ${model.architecture?.modality || ''}`.toLowerCase();
+    if (/vision|image|[-_]vl|llava|pixtral|gemma-3|gpt-4o/.test(haystack)) caps.add('vision');
+    if (/thinking|reason|(^|[-_])o[13]([-_]|$)|deepseek-r/.test(haystack)) caps.add('reasoning');
+    if (/gpt-4|claude|tool|function/.test(haystack)) caps.add('tools');
+  }
+
+  return [...caps];
+}
+
+/**
+ * Assigns a speed/quality tier.
+ *
+ * The tier drives automatic model selection. A cheap model is not
+ * automatically a good model, so the size of the family is the main signal
+ * and the price is a tiebreaker.
+ */
+export function inferTier(model: LiveModel, input: number, output: number): string {
+  const id = (model.id || '').toLowerCase();
+  const caps = inferCapabilities(model);
+  const free = input === 0 && output === 0;
+
+  if (caps.includes('vision') && !free) return 'vision';
+
+  // A reasoning model that costs real money is a reasoning-tier model. A
+  // cheap model that merely supports a reasoning parameter is not.
+  if (caps.includes('reasoning') && input >= 0.3) return 'reasoning';
+
+  const small = /mini|flash|small|haiku|8b|7b|3b|lite|nano|tiny/.test(id);
+  const large = /max|ultra|opus|70b|405b|120b|235b|sonnet/.test(id);
+
+  if (large && !free && input >= 1) return 'quality';
+  if (small || free) return 'fast';
+  return 'balanced';
+}
+
+const TIER_ORDER: Record<string, number> = {
+  fast: 0,
+  balanced: 1,
+  quality: 2,
+  vision: 3,
+  reasoning: 4,
+};
+
+/**
+ * Fetches the live model list for one provider.
+ *
+ * The endpoints are OpenAI-shaped: `GET {base}/models` returning
+ * `{ data: [...] }`. Vercel AI Gateway and OpenRouter both answer to that.
+ */
+export async function fetchLiveModels(row: ProviderRecord): Promise<LiveModel[]> {
+  if (!row.apiKey) return [];
+
+  const endpoint = modelsEndpointFor(row);
+  if (!endpoint) return [];
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 8000);
+
+  try {
+    const res = await fetch(endpoint, {
+      headers: {
+        Authorization: `Bearer ${row.apiKey}`,
+        'Content-Type': 'application/json',
+      },
+      signal: controller.signal,
+      cache: 'no-store',
+    });
+
+    if (!res.ok) return [];
+
+    const json = (await res.json()) as { data?: LiveModel[]; models?: LiveModel[] };
+    const list = json.data || json.models || [];
+    return Array.isArray(list) ? list : [];
+  } catch {
+    // A provider that cannot be reached contributes no models. The catalogue
+    // still works for every other provider.
+    return [];
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+/** Derives the models endpoint from the provider's chat endpoint. */
+function modelsEndpointFor(row: ProviderRecord): string | null {
+  const url = row.apiUrl || '';
+
+  if (row.name === 'vercel' || url.includes('ai-gateway.vercel.sh')) {
+    return 'https://ai-gateway.vercel.sh/v1/models';
+  }
+  if (url.includes('/chat/completions')) {
+    return url.replace('/chat/completions', '/models');
+  }
+  if (url.includes('/ai/run')) {
+    return null; // Cloudflare's Workers AI has no OpenAI-shaped model list.
+  }
+  return null;
+}
+
+/**
+ * Discovers every model across every enabled provider and collapses the
+ * duplicates.
+ *
+ * When two providers offer the same model, the one with the lower priority
+ * number wins, because that is the backend we would actually route to first.
+ */
+export async function discoverModels(): Promise<DiscoveredModel[]> {
+  const providers = await getEnabledProviders();
+  const usable = providers.filter((p) => p.apiKey && p.apiKey.trim());
+  if (usable.length === 0) return [];
+
+  const results = await Promise.all(
+    usable.map(async (row) => ({ row, models: await fetchLiveModels(row) }))
+  );
+
+  // First sighting of a signature wins, so providers are visited in priority
+  // order.
+  const bySignature = new Map<string, DiscoveredModel>();
+
+  for (const { row, models } of results) {
+    for (const model of models) {
+      if (!model?.id) continue;
+
+      // OpenRouter publishes its own router entries under an "openrouter/"
+      // prefix. They route between models rather than being models, and this
+      // gateway does its own routing, so publishing them would only confuse
+      // the catalogue. Filtering them here also keeps the published id
+      // "aether-auto" free for the gateway's own auto-selection sentinel.
+      if (model.id.toLowerCase().startsWith('openrouter/')) continue;
+
+      const signature = canonicalSignature(model.id);
+      if (!signature) continue;
+      if (bySignature.has(signature)) continue;
+
+      const input = inputPrice(model);
+      const output = outputPrice(model);
+      const capabilities = inferCapabilities(model);
+      const tier = inferTier(model, input, output);
+      const slug = buildOurSlug(model.id);
+
+      // The gateway reserves "auto" and "aether-auto" for automatic model
+      // selection, so a model that would claim either id is not published.
+      if (slug === 'aether-auto') continue;
+
+      bySignature.set(signature, {
+        slug,
+        displayName: humanizeModelName(model.id),
+        description: model.description?.slice(0, 400) || null,
+        providerId: row.id,
+        providerName: row.name,
+        upstreamModel: model.id,
+        upstreamSignature: signature,
+        contextWindow: contextWindow(model),
+        maxOutputTokens: model.max_tokens || 8192,
+        inputPricePerMillion: input,
+        outputPricePerMillion: output,
+        isFree: input === 0 && output === 0,
+        isAutoSelectable: true,
+        tier,
+        capabilities,
+        sortOrder: TIER_ORDER[tier] ?? 1,
+      });
+    }
+  }
+
+  return [...bySignature.values()].sort(
+    (a, b) => a.sortOrder - b.sortOrder || a.displayName.localeCompare(b.displayName)
+  );
+}
+
+/**
+ * Writes the discovered catalogue into the database.
+ *
+ * Models we already published are updated in place so the slug stays stable.
+ * Models that vanished upstream are disabled rather than deleted, because a
+ * key may reference them.
+ *
+ * The write is one bulk upsert rather than a row at a time. The catalogue runs
+ * to several hundred models, and inserting them one by one over a network
+ * connection to a pooled database took minutes, which is long enough for the
+ * request that triggered it to time out.
+ */
+export async function syncCatalog(): Promise<{ added: number; updated: number; disabled: number }> {
+  const discovered = await discoverModels();
+  if (discovered.length === 0) return { added: 0, updated: 0, disabled: 0 };
+
+  const existing = await prisma.gatewayModel.findMany({ select: { id: true, slug: true } });
+  const existingSlugs = new Set(existing.map((m) => m.slug));
+
+  const added = discovered.filter((m) => !existingSlugs.has(m.slug)).length;
+  const updated = discovered.length - added;
+
+  const now = new Date();
+
+  // One statement for the whole catalogue. `ON CONFLICT` on the slug keeps the
+  // published id stable, which is the whole point of owning the id.
+  const rows = discovered.map((model) => Prisma.sql`(
+    ${crypto.randomUUID()},
+    ${model.slug},
+    ${model.displayName},
+    ${model.description},
+    ${model.providerId},
+    ${model.upstreamModel},
+    ${model.upstreamSignature},
+    ${model.contextWindow},
+    ${model.maxOutputTokens},
+    ${model.inputPricePerMillion},
+    ${model.outputPricePerMillion},
+    ${model.isFree},
+    true,
+    ${model.isAutoSelectable},
+    ${model.tier},
+    ${model.capabilities.join(',')},
+    ${model.sortOrder},
+    ${now},
+    ${now}
+  )`);
+
+  await prisma.$executeRaw`
+    INSERT INTO "GatewayModel" (
+      "id", "slug", "displayName", "description", "providerId", "upstreamModel",
+      "upstreamSignature", "contextWindow", "maxOutputTokens",
+      "inputPricePerMillion", "outputPricePerMillion", "isFree", "isEnabled",
+      "isAutoSelectable", "tier", "capabilities", "sortOrder", "createdAt", "updatedAt"
+    ) VALUES ${Prisma.join(rows)}
+    ON CONFLICT ("slug") DO UPDATE SET
+      "displayName" = EXCLUDED."displayName",
+      "description" = EXCLUDED."description",
+      "providerId" = EXCLUDED."providerId",
+      "upstreamModel" = EXCLUDED."upstreamModel",
+      "upstreamSignature" = EXCLUDED."upstreamSignature",
+      "contextWindow" = EXCLUDED."contextWindow",
+      "maxOutputTokens" = EXCLUDED."maxOutputTokens",
+      "inputPricePerMillion" = EXCLUDED."inputPricePerMillion",
+      "outputPricePerMillion" = EXCLUDED."outputPricePerMillion",
+      "isFree" = EXCLUDED."isFree",
+      "isEnabled" = true,
+      "isAutoSelectable" = EXCLUDED."isAutoSelectable",
+      "tier" = EXCLUDED."tier",
+      "capabilities" = EXCLUDED."capabilities",
+      "sortOrder" = EXCLUDED."sortOrder",
+      "updatedAt" = EXCLUDED."updatedAt"
+  `;
+
+  // Disable catalogue entries whose upstream model is gone. They stay in the
+  // table so existing keys that reference them keep resolving to a clear
+  // "model unavailable" error rather than a generic 404.
+  const liveSlugs = new Set(discovered.map((d) => d.slug));
+  const stale = existing.filter((m) => !liveSlugs.has(m.slug));
+
+  let disabled = 0;
+  if (stale.length > 0) {
+    const result = await prisma.gatewayModel.updateMany({
+      where: { id: { in: stale.map((m) => m.id) } },
+      data: { isEnabled: false, isAutoSelectable: false },
+    });
+    disabled = result.count;
+  }
+
+  return { added, updated, disabled };
+}
+
+/**
+ * Builds the catalogue in the background when it has never been built.
+ *
+ * A fresh deployment would otherwise show an empty model list until somebody
+ * remembered to press the sync button in the admin dashboard. The sync is
+ * fired without awaiting it so a page render is not held up by two upstream
+ * catalogue fetches, and concurrent callers collapse onto one run.
+ */
+let bootstrapInFlight: Promise<void> | null = null;
+let lastBootstrapAttempt = 0;
+
+/** How long to wait before trying the bootstrap again after a failed run. */
+const BOOTSTRAP_COOLDOWN_MS = 60_000;
+
+async function bootstrapCatalogIfEmpty(): Promise<void> {
+  // A cooldown stops a deployment with no provider keys from turning every
+  // request into two upstream catalogue fetches.
+  if (Date.now() - lastBootstrapAttempt < BOOTSTRAP_COOLDOWN_MS) return;
+  if (bootstrapInFlight) return bootstrapInFlight;
+
+  lastBootstrapAttempt = Date.now();
+
+  try {
+    const count = await prisma.gatewayModel.count();
+    if (count > 0) return;
+  } catch {
+    // A database read failure here is not fatal. The catalogue read that
+    // follows reports the real problem.
+    return;
+  }
+
+  bootstrapInFlight = (async () => {
+    try {
+      const result = await syncCatalog();
+      console.log(
+        `[Gateway] Catalogue bootstrapped: ${result.added} added, ${result.updated} updated, ${result.disabled} disabled.`
+      );
+    } catch (err: unknown) {
+      console.warn('[Gateway] Catalogue bootstrap failed:', (err as Error).message);
+    } finally {
+      bootstrapInFlight = null;
+    }
+  })();
+
+  await bootstrapInFlight.catch(() => undefined);
+}
+
+/** The published catalogue, joined with its provider. */
+export async function listCatalog(options?: { includeDisabled?: boolean }) {
+  // Kick off a build when the catalogue is empty, without blocking the read.
+  void bootstrapCatalogIfEmpty();
+
+  return prisma.gatewayModel.findMany({
+    where: options?.includeDisabled ? {} : { isEnabled: true },
+    orderBy: [{ sortOrder: 'asc' }, { displayName: 'asc' }],
+    include: {
+      provider: {
+        select: { name: true, displayName: true, type: true, isEnabled: true },
+      },
+    },
+  });
+}
+
+/** One catalogue entry by its published slug. */
+export async function getModelBySlug(slug: string) {
+  return prisma.gatewayModel.findUnique({
+    where: { slug },
+    include: {
+      provider: {
+        select: { name: true, displayName: true, type: true, apiUrl: true, apiKey: true, isEnabled: true },
+      },
+    },
+  });
+}

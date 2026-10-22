@@ -1,0 +1,131 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { prisma } from '@/lib/db/prisma';
+import { requireAdmin } from '@/lib/gateway/auth';
+import { invalidateProviderCache, listProviders } from '@/lib/gateway/providers';
+
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+
+/**
+ * Admin provider management.
+ *
+ * The response never contains a stored API key. A provider that has a key
+ * reports `has_api_key: true` instead, so the dashboard can show that a key
+ * is configured without the key ever leaving the server again.
+ */
+
+const NAME_PATTERN = /^[a-z0-9][a-z0-9_-]{1,48}[a-z0-9]$/;
+
+/** Strips the secret from a provider row before it goes over the wire. */
+function redact<T extends { apiKey: string | null }>(provider: T) {
+  const { apiKey, ...rest } = provider;
+  return { ...rest, hasApiKey: Boolean(apiKey && apiKey.trim()) };
+}
+
+export async function GET(req: NextRequest) {
+  const admin = await requireAdmin(req);
+  if (!admin) {
+    return NextResponse.json({ error: 'Admin access required.' }, { status: 403 });
+  }
+
+  const providers = await listProviders();
+  const counts = await prisma.gatewayModel.groupBy({
+    by: ['providerId'],
+    _count: { _all: true },
+  });
+  const modelCountByProvider = new Map(counts.map((c) => [c.providerId, c._count._all]));
+
+  return NextResponse.json({
+    data: providers.map((p) => ({
+      ...redact(p),
+      modelCount: modelCountByProvider.get(p.id) ?? 0,
+    })),
+  });
+}
+
+export async function POST(req: NextRequest) {
+  const admin = await requireAdmin(req);
+  if (!admin) {
+    return NextResponse.json({ error: 'Admin access required.' }, { status: 403 });
+  }
+
+  let body: {
+    name?: string;
+    displayName?: string;
+    type?: string;
+    apiUrl?: string;
+    model?: string;
+    apiKey?: string;
+    priority?: number;
+    isEnabled?: boolean;
+  };
+
+  try {
+    body = await req.json();
+  } catch {
+    return NextResponse.json({ error: 'The request body is not valid JSON.' }, { status: 400 });
+  }
+
+  const name = (body.name || '').trim().toLowerCase();
+  const displayName = (body.displayName || '').trim();
+  const apiUrl = (body.apiUrl || '').trim();
+  const model = (body.model || '').trim();
+  const type = (body.type || 'openai-compatible').trim();
+  const apiKey = (body.apiKey || '').trim();
+
+  if (!NAME_PATTERN.test(name)) {
+    return NextResponse.json(
+      { error: 'Name must be 3 to 50 characters of lowercase letters, digits, dashes or underscores.' },
+      { status: 400 }
+    );
+  }
+  if (!displayName) {
+    return NextResponse.json({ error: 'A display name is required.' }, { status: 400 });
+  }
+  if (!model) {
+    return NextResponse.json({ error: 'A default model is required.' }, { status: 400 });
+  }
+  if (apiUrl && !/^https?:\/\//i.test(apiUrl)) {
+    return NextResponse.json(
+      { error: 'The API URL must start with http:// or https://' },
+      { status: 400 }
+    );
+  }
+  if (!['openai-compatible', 'vercel-gateway'].includes(type)) {
+    return NextResponse.json(
+      { error: 'Type must be "openai-compatible" or "vercel-gateway".' },
+      { status: 400 }
+    );
+  }
+
+  const existing = await prisma.provider.findUnique({ where: { name } });
+  if (existing) {
+    return NextResponse.json(
+      { error: `A provider named "${name}" already exists.` },
+      { status: 409 }
+    );
+  }
+
+  const priority =
+    typeof body.priority === 'number' && Number.isFinite(body.priority)
+      ? Math.trunc(body.priority)
+      : 100;
+
+  const provider = await prisma.provider.create({
+    data: {
+      name,
+      displayName,
+      type,
+      apiUrl: apiUrl || null,
+      model,
+      apiKey: apiKey || null,
+      priority,
+      isEnabled: body.isEnabled !== false,
+      isSystem: false,
+    },
+  });
+
+  invalidateProviderCache();
+
+  return NextResponse.json({ data: redact(provider) }, { status: 201 });
+}

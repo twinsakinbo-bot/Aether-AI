@@ -11,12 +11,15 @@ model User {
   id            String         @id @default(uuid())
   name          String         @default("Guest User")
   email         String?        @unique
+  role          String         @default("USER") // USER | ADMIN
   plan          String         @default("free")
   createdAt     DateTime       @default(now())
   updatedAt     DateTime       @updatedAt
   conversations Conversation[]
   usageLogs     UsageLog[]
   subscription  Subscription?
+  apiKeys       ApiKey[]
+  requests      GatewayRequest[]
 }
 
 model Subscription {
@@ -79,6 +82,9 @@ model Message {
 model ProviderEvent {
   id                String   @id @default(uuid())
   provider          String   // groq | cerebras | openrouter
+  /** Optional link to the Provider row this event came from. */
+  providerId        String?
+  providerRecord    Provider? @relation(fields: [providerId], references: [id], onDelete: SetNull)
   model             String
   status            String   // SUCCESS | FAILURE
   statusCode        Int?
@@ -88,6 +94,7 @@ model ProviderEvent {
   createdAt         DateTime @default(now())
 
   @@index([createdAt])
+  @@index([providerId])
 }
 
 model UsageLog {
@@ -112,4 +119,150 @@ model UsageLog {
 
   @@unique([ownerId, date])
   @@index([ownerId, date])
+}
+
+model Provider {
+  id          String   @id @default(uuid())
+  /** Unique slug used internally (e.g. "groq", "vercel", "openrouter"). */
+  name        String   @unique
+  /** Human-readable name shown in the admin UI. */
+  displayName String
+  /** Provider implementation type: "openai-compatible" | "vercel-gateway". */
+  type        String   @default("openai-compatible")
+  /** Base API URL (e.g. https://api.groq.com/openai/v1/chat/completions). */
+  apiUrl      String?
+  /** Default model to use when none is requested. */
+  model       String
+  /** API key (stored as plaintext in dev; encrypt at rest in production). */
+  apiKey      String?
+  /** Lower numbers are tried first. Providers with equal priority keep DB insertion order. */
+  priority    Int      @default(0)
+  isEnabled   Boolean  @default(true)
+  /** System providers (seeded from env) cannot be deleted from the admin UI. */
+  isSystem    Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  models      GatewayModel[]
+  events      ProviderEvent[]
+
+  @@index([isEnabled])
+  @@index([priority])
+}
+
+model GatewayModel {
+  id          String   @id @default(uuid())
+  /**
+   * Our own public model id, e.g. "aether-swift". This is what users put in
+   * their `model` field, and it is deliberately decoupled from the upstream
+   * provider's own model id so we can re-point it at a different upstream
+   * without breaking anyone's code.
+   */
+  slug        String   @unique
+  displayName String
+  description String?
+  providerId  String
+  provider    Provider @relation(fields: [providerId], references: [id], onDelete: Cascade)
+  /** The real model id at the provider, e.g. "llama-3.3-70b-versatile". */
+  upstreamModel String
+  /**
+   * Canonical id used to detect the same model appearing in more than one
+   * provider's live catalogue. e.g. "llama-3.3-70b" for
+   * "meta-llama/llama-3.3-70b-instruct" and "llama-3.3-70b-versatile".
+   */
+  upstreamSignature String?
+  contextWindow   Int     @default(128000)
+  maxOutputTokens Int     @default(4096)
+  /** USD per million tokens. */
+  inputPricePerMillion  Float @default(0)
+  outputPricePerMillion Float @default(0)
+  /** Free models are usable on the free plan. */
+  isFree       Boolean  @default(true)
+  isEnabled    Boolean  @default(true)
+  /** Eligible for the gateway's automatic model selection. */
+  isAutoSelectable Boolean @default(true)
+  /**
+   * Quality/speed class used by automatic model selection: "fast" | "balanced"
+   * | "quality" | "reasoning" | "vision".
+   */
+  tier            String  @default("balanced")
+  /** Comma-separated capability tags: chat, vision, tools, reasoning. */
+  capabilities String?
+  sortOrder    Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([providerId])
+  @@index([isEnabled])
+}
+
+model ApiKey {
+  id     String @id @default(uuid())
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /** User-facing label, e.g. "Production backend". */
+  name   String
+  /**
+   * SHA-256 hex digest of the key. The plaintext is shown exactly once at
+   * creation and is never stored, so a database leak cannot be replayed.
+   */
+  keyHash String @unique
+  /** Display prefix, e.g. "aether_live_a1b2c3d4". */
+  keyPrefix String
+  /** Plan the key is allowed to use. Defaults to the owner's plan. */
+  planOverride String?
+  lastUsedAt DateTime?
+  revokedAt  DateTime?
+  createdAt  DateTime @default(now())
+
+  requests GatewayRequest[]
+
+  @@index([userId])
+}
+
+model GatewayRequest {
+  id         String   @id @default(uuid())
+  userId     String?
+  user       User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  apiKeyId   String?
+  apiKey     ApiKey?  @relation(fields: [apiKeyId], references: [id], onDelete: SetNull)
+  /** The model slug the caller asked for. */
+  modelSlug  String
+  /** Provider that actually served the request. */
+  provider   String
+  upstreamModel String
+  status     String   // SUCCESS | FAILURE
+  statusCode Int?
+  latencyMs  Int      @default(0)
+  inputTokens  Int    @default(0)
+  outputTokens Int    @default(0)
+  totalTokens  Int    @default(0)
+  /** True when a failover provider served the request after the first failed. */
+  fallbackTriggered Boolean @default(false)
+  errorMessage String?
+  endpoint    String?
+  createdAt   DateTime @default(now())
+
+  @@index([userId, createdAt])
+  @@index([createdAt])
+  @@index([modelSlug])
+}
+
+model Plan {
+  id              String  @id @default(uuid())
+  slug            String  @unique
+  name            String
+  description     String?
+  /** Monthly token allowance. The free plan ships with 1,000,000. */
+  monthlyTokens   Int     @default(1000000)
+  /** Monthly request allowance. */
+  monthlyRequests Int     @default(1000)
+  /** Price in cents per month. */
+  priceCents      Int     @default(0)
+  /** Comma-separated plan slugs this plan can reach. */
+  features        String?
+  sortOrder       Int     @default(0)
+  isActive        Boolean @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
 }

@@ -19,25 +19,35 @@ const sora = Sora({
 export const metadata: Metadata = {
   metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL || 'https://obasi-ai.vercel.app'),
   title: {
-    default: 'Aether — AI workspace',
+    default: 'Aether — AI gateway',
     template: '%s · Aether',
   },
   description:
-    'Aether is a focused AI workspace: resilient multi-provider inference, specialized modes, document context, and a real code sandbox.',
+    'Aether is an AI gateway: one OpenAI-compatible endpoint in front of every model, with live catalogue discovery, automatic model routing, and failover between providers.',
   applicationName: 'Aether',
-  keywords: ['AI', 'assistant', 'chat', 'workspace', 'Aether', 'LLM'],
+  keywords: [
+    'AI',
+    'AI gateway',
+    'LLM gateway',
+    'OpenAI compatible',
+    'inference',
+    'model routing',
+    'Aether',
+  ],
   authors: [{ name: 'Aether' }],
   openGraph: {
     type: 'website',
     siteName: 'Aether',
-    title: 'Aether — AI workspace',
-    description: 'A calmer way to work with AI.',
+    title: 'Aether — one API for every model',
+    description:
+      'One OpenAI-compatible endpoint in front of every model, with automatic routing and failover between providers.',
     url: '/',
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'Aether — AI workspace',
-    description: 'A calmer way to work with AI.',
+    title: 'Aether — one API for every model',
+    description:
+      'One OpenAI-compatible endpoint in front of every model, with automatic routing and failover between providers.',
   },
   icons: {
     icon: [{ url: '/icon.svg', type: 'image/svg+xml' }],

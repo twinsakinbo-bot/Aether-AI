@@ -1,0 +1,266 @@
+'use client';
+
+import React, { useState } from 'react';
+import { Modal } from './Modal';
+import type { AdminProvider } from './types';
+import { Field, StatusMessage, Toggle, inputClass } from './ui';
+
+/**
+ * The add/edit provider form.
+ *
+ * The stored API key is never sent to the browser, so the field starts empty
+ * on every open. Leaving it empty keeps the key that is already stored; the
+ * server treats an empty string as "do not touch the key".
+ */
+
+export interface ProviderFormValues {
+  name: string;
+  displayName: string;
+  type: string;
+  apiUrl: string;
+  model: string;
+  apiKey: string;
+  priority: number;
+  isEnabled: boolean;
+}
+
+const NAME_PATTERN = /^[a-z0-9][a-z0-9_-]{1,48}[a-z0-9]$/;
+
+export function initialProviderValues(provider: AdminProvider | null): ProviderFormValues {
+  return {
+    name: provider?.name ?? '',
+    displayName: provider?.displayName ?? '',
+    type: provider?.type ?? 'openai-compatible',
+    apiUrl: provider?.apiUrl ?? '',
+    model: provider?.model ?? '',
+    apiKey: '',
+    priority: provider?.priority ?? 100,
+    isEnabled: provider?.isEnabled ?? true,
+  };
+}
+
+export function ProviderFormModal({
+  open,
+  provider,
+  busy,
+  error,
+  onClose,
+  onSubmit,
+}: {
+  open: boolean;
+  provider: AdminProvider | null;
+  busy: boolean;
+  error: string | null;
+  onClose: () => void;
+  onSubmit: (values: ProviderFormValues) => void;
+}) {
+  const [values, setValues] = useState<ProviderFormValues>(() => initialProviderValues(provider));
+  const [localError, setLocalError] = useState<string | null>(null);
+
+  const update = <K extends keyof ProviderFormValues>(key: K, value: ProviderFormValues[K]) => {
+    setValues((prev) => ({ ...prev, [key]: value }));
+  };
+
+  const handleSubmit = (event: React.FormEvent) => {
+    event.preventDefault();
+    setLocalError(null);
+
+    const name = values.name.trim().toLowerCase();
+    if (!NAME_PATTERN.test(name)) {
+      setLocalError('The name must be 3 to 50 lowercase letters, digits, dashes or underscores.');
+      return;
+    }
+    if (!values.displayName.trim()) {
+      setLocalError('A display name is required.');
+      return;
+    }
+    if (!values.model.trim()) {
+      setLocalError('A default model is required.');
+      return;
+    }
+    const apiUrl = values.apiUrl.trim();
+    if (apiUrl && !/^https?:\/\//i.test(apiUrl)) {
+      setLocalError('The API URL must start with http:// or https://');
+      return;
+    }
+    if (!Number.isFinite(values.priority) || values.priority < 0) {
+      setLocalError('The priority must be a number of zero or more.');
+      return;
+    }
+
+    onSubmit({
+      ...values,
+      name,
+      displayName: values.displayName.trim(),
+      apiUrl,
+      model: values.model.trim(),
+      priority: Math.trunc(values.priority),
+    });
+  };
+
+  const editing = provider !== null;
+
+  return (
+    <Modal
+      open={open}
+      title={editing ? `Edit ${provider.displayName}` : 'Add provider'}
+      description={
+        editing
+          ? 'Lower priority numbers are tried first. Leave the API key empty to keep the stored key.'
+          : 'The provider is added to the registry and can be given a key straight after.'
+      }
+      onClose={onClose}
+      footer={
+        <>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-lg border px-3.5 py-2 text-sm font-medium transition-colors hover:bg-[var(--accent-subtle)]"
+            style={{ borderColor: 'var(--border-color)', color: 'var(--text-secondary)' }}
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={handleSubmit}
+            disabled={busy}
+            className="rounded-lg px-4 py-2 text-sm font-medium transition-all duration-200 hover:brightness-110 disabled:opacity-60"
+            style={{ background: 'var(--accent)', color: 'var(--accent-contrast)' }}
+          >
+            {busy ? 'Saving...' : editing ? 'Save changes' : 'Add provider'}
+          </button>
+        </>
+      }
+    >
+      <form onSubmit={handleSubmit} className="space-y-4" noValidate>
+        {localError || error ? (
+          <StatusMessage tone="error">{localError ?? error}</StatusMessage>
+        ) : null}
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <Field label="Name" htmlFor="provider-name" hint="Lowercase slug used in the registry.">
+            <input
+              id="provider-name"
+              name="name"
+              type="text"
+              autoComplete="off"
+              spellCheck={false}
+              className={`${inputClass} font-mono`}
+              value={values.name}
+              onChange={(e) => update('name', e.target.value)}
+              placeholder="groq"
+            />
+          </Field>
+
+          <Field label="Display name" htmlFor="provider-display-name">
+            <input
+              id="provider-display-name"
+              name="displayName"
+              type="text"
+              autoComplete="off"
+              className={inputClass}
+              value={values.displayName}
+              onChange={(e) => update('displayName', e.target.value)}
+              placeholder="Groq"
+            />
+          </Field>
+        </div>
+
+        <Field label="Type" htmlFor="provider-type">
+          <select
+            id="provider-type"
+            name="type"
+            className={inputClass}
+            value={values.type}
+            onChange={(e) => update('type', e.target.value)}
+          >
+            <option value="openai-compatible">openai-compatible</option>
+            <option value="vercel-gateway">vercel-gateway</option>
+          </select>
+        </Field>
+
+        <Field
+          label="API URL"
+          htmlFor="provider-api-url"
+          hint="Full chat completions endpoint. Leave empty to fall back to the built-in default."
+        >
+          <input
+            id="provider-api-url"
+            name="apiUrl"
+            type="url"
+            autoComplete="off"
+            spellCheck={false}
+            className={`${inputClass} font-mono text-xs`}
+            value={values.apiUrl}
+            onChange={(e) => update('apiUrl', e.target.value)}
+            placeholder="https://api.groq.com/openai/v1/chat/completions"
+          />
+        </Field>
+
+        <Field label="Default model" htmlFor="provider-model" hint="Used when a request does not name a model.">
+          <input
+            id="provider-model"
+            name="model"
+            type="text"
+            autoComplete="off"
+            spellCheck={false}
+            className={`${inputClass} font-mono text-xs`}
+            value={values.model}
+            onChange={(e) => update('model', e.target.value)}
+            placeholder="llama-3.3-70b-versatile"
+          />
+        </Field>
+
+        <Field
+          label="API key"
+          htmlFor="provider-api-key"
+          hint={
+            editing && provider.hasApiKey
+              ? 'A key is stored on the server. Leave this blank to keep the current key.'
+              : 'Stored on the server and never sent back to the browser.'
+          }
+        >
+          <input
+            id="provider-api-key"
+            name="apiKey"
+            type="password"
+            autoComplete="off"
+            spellCheck={false}
+            className={`${inputClass} font-mono text-xs`}
+            value={values.apiKey}
+            onChange={(e) => update('apiKey', e.target.value)}
+            placeholder={
+              editing && provider.hasApiKey
+                ? 'Leave blank to keep the current key'
+                : 'Paste the provider API key'
+            }
+          />
+        </Field>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
+          <Field label="Priority" htmlFor="provider-priority" hint="Lower numbers are tried first.">
+            <input
+              id="provider-priority"
+              name="priority"
+              type="number"
+              min={0}
+              step={1}
+              className={`${inputClass} font-mono`}
+              value={values.priority}
+              onChange={(e) => update('priority', Number.parseInt(e.target.value, 10))}
+            />
+          </Field>
+
+          <div className="flex items-center gap-3 pb-2">
+            <Toggle
+              checked={values.isEnabled}
+              onChange={() => update('isEnabled', !values.isEnabled)}
+              label="Provider enabled"
+            />
+            <span className="text-sm">Enabled</span>
+          </div>
+        </div>
+      </form>
+    </Modal>
+  );
+}

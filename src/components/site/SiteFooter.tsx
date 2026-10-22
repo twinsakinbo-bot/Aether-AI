@@ -5,9 +5,19 @@ const COLUMNS = [
   {
     heading: 'Product',
     links: [
-      { label: 'Open app', href: '/chat' },
+      { label: 'Models', href: '/models' },
+      { label: 'Playground', href: '/playground' },
       { label: 'Pricing', href: '/pricing' },
       { label: 'Changelog', href: '/changelog' },
+    ],
+  },
+  {
+    heading: 'Developers',
+    links: [
+      { label: 'Documentation', href: '/docs' },
+      { label: 'API keys', href: '/dashboard/api-keys' },
+      { label: 'Usage', href: '/dashboard/usage' },
+      { label: 'Dashboard', href: '/dashboard' },
     ],
   },
   {
@@ -45,7 +55,7 @@ export function SiteFooter() {
             <span className="font-semibold">Aether</span>
           </Link>
           <p className="leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-            A calmer way to work with AI.
+            One API for every model.
           </p>
         </div>
 

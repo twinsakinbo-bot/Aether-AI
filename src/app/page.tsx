@@ -1,546 +1,795 @@
 import Link from 'next/link';
 import {
   ArrowRight,
+  ArrowUpRight,
+  Boxes,
   Check,
+  Gauge,
+  KeyRound,
+  Layers,
+  Route,
   Terminal,
-  Cpu,
-  ShieldCheck,
-  FileText,
-  Code2,
-  Mic,
-  Globe,
-  Zap,
-  GitBranch,
 } from 'lucide-react';
+import { GatewayShell } from '@/components/site/GatewayShell';
+import { CodeTabs, type CodeTab } from '@/components/site/CodeTabs';
 import { Logo } from '@/components/ui/Logo';
-import { SiteFooter } from '@/components/site/SiteFooter';
+import { listCatalog } from '@/lib/gateway/catalog';
+import { listProviders } from '@/lib/gateway/providers';
+
+export const dynamic = 'force-dynamic';
 
 /**
- * Landing page.
+ * The landing page for Aether.
  *
- * Rebuilt to stop reading as a ChatGPT clone. The previous version was built
- * from generic AI-marketing scaffolding — "Everything you need", "Resilient by
- * default", "Start a conversation" — which is exactly the vocabulary that makes
- * a product look interchangeable. Nothing on this page is a placeholder: every
- * claim maps to a feature that actually exists in the codebase, and the hero
- * shows the real interface rather than an abstract gradient.
+ * Aether is a gateway, not a chat app. The page is written for the person
+ * who is about to point their own code at it, so it leads with the endpoint
+ * and a request you can copy, then explains the three things that make the
+ * gateway worth using: a catalogue pulled live from the providers, ids we own
+ * so a model can move backend without breaking anyone's code, and failover
+ * that happens inside a single request.
+ *
+ * Every number on this page comes from the code. The plan ceilings are the
+ * ones in `lib/gateway/usage.ts`, the model ids are the ones the catalogue
+ * actually publishes, and the provider list is the seeded registry.
  */
 
-const PROVIDERS = [
+const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'https://obasi-ai.vercel.app';
+
+/** The seeded provider registry, in routing order. */
+const BACKENDS = [
   { name: 'Vercel AI Gateway', role: 'primary' },
+  { name: 'OpenRouter', role: 'failover' },
   { name: 'Groq', role: 'failover' },
   { name: 'Cerebras', role: 'failover' },
-  { name: 'OpenRouter', role: 'failover' },
   { name: 'Cloudflare Workers AI', role: 'failover' },
-];
+] as const;
 
-/** Mirrors the real streaming payload so the mock is not a lie. */
-const MOCK_EXCHANGE = [
-  { role: 'user', text: 'Write a rate limiter that survives serverless cold starts.' },
+/** The three steps a request takes. */
+const FLOW = [
   {
-    role: 'assistant',
-    text: 'A module-level Map dies with the instance, so this keys on the owner id and evicts on a hard cap rather than a timer.',
-    code: `const MAX = 10_000;\nconst hits = new Map<string, Hit>();\n\nexport function limit(key: string, max: number, winMs: number) {\n  const now = Date.now();\n  const hit = hits.get(key);\n\n  if (!hit || now > hit.resetAt) {\n    hits.set(key, { count: 1, resetAt: now + winMs });\n    evictIfNeeded();\n    return { ok: true };\n  }\n  if (hit.count >= max) return { ok: false, retry: hit.resetAt - now };\n\n  hit.count += 1;\n  return { ok: true, left: max - hit.count };\n}`,
-    meta: 'Cerebras · 412ms · executed 1 tool',
-  },
-];
-
-const CAPABILITIES = [
-  {
-    icon: Code2,
-    title: 'Code that runs',
-    body: 'Python, shell, and JS execute in a sandbox with real output, not simulated. Long jobs keep running while you keep typing.',
-    tag: 'canvas',
+    title: 'Your app',
+    body: 'Any OpenAI client. Change the base URL and the key, and the request body stays exactly as it was.',
   },
   {
-    icon: Globe,
-    title: 'Fetches and cites',
-    body: 'Point it at a URL and it reads the page, follows redirects, and refuses anything on a private network.',
-    tag: 'tools',
+    title: 'Aether',
+    body: 'The key is checked, the monthly token allowance is checked, and the published model id is resolved to a backend. The usage is recorded either way.',
   },
   {
-    icon: Cpu,
-    title: 'Five providers, one answer',
-    body: 'A 429 or a 5xx fails over to the next provider mid-response. You get an answer, not an error page.',
-    tag: 'resilience',
-  },
-  {
-    icon: Mic,
-    title: 'Talk it through',
-    body: 'Voice mode transcribes as you speak and reads replies back, so you can think out loud instead of typing a wall of text.',
-    tag: 'voice',
-  },
-  {
-    icon: FileText,
-    title: 'Reads your files',
-    body: 'Drop in a PDF or a doc and it becomes part of the conversation, not a summary you have to trust.',
-    tag: 'context',
-  },
-  {
-    icon: GitBranch,
-    title: 'Threads, not tabs',
-    body: 'Pin, branch, search full transcripts, and share a read-only link when something is worth keeping.',
-    tag: 'history',
+    title: 'The provider',
+    body: 'One of the backends below serves the request. Which one it was is in the response header, so you never have to guess.',
   },
 ];
 
-const FACTS = [
-  { k: 'Providers wired', v: '5' },
-  { k: 'Tool rounds', v: '3' },
-  { k: 'Models', v: '12' },
-  { k: 'Your data', v: 'yours' },
+/** The order the router tries candidates in. */
+const FAILOVER = [
+  { n: '01', text: 'The model you asked for, on its own provider.' },
+  { n: '02', text: 'The same model on a different provider.' },
+  { n: '03', text: 'Another model of the same tier.' },
 ];
 
-export default function LandingPage() {
+/**
+ * How provider listings collapse onto the ids we publish. Both rows are real
+ * seeded models, and both reduce to the same canonical signature.
+ */
+const ID_MAP = [
+  { provider: 'openrouter', upstream: 'meta-llama/llama-3.3-70b-instruct:free' },
+  { provider: 'groq', upstream: 'llama-3.3-70b-versatile' },
+];
+
+const REQUEST_TABS: CodeTab[] = [
+  {
+    id: 'curl',
+    label: 'curl',
+    code: `curl ${SITE_URL}/api/v1/chat/completions \\
+  -H "Authorization: Bearer aether_live_..." \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "model": "aether-llama-3-3-70b",
+    "messages": [
+      { "role": "user", "content": "What is a rate limiter?" }
+    ]
+  }'`,
+  },
+  {
+    id: 'node',
+    label: 'Node',
+    code: `import OpenAI from "openai";
+
+const client = new OpenAI({
+  baseURL: "${SITE_URL}/api/v1",
+  apiKey: process.env.AETHER_API_KEY,
+});
+
+const completion = await client.chat.completions.create({
+  model: "aether-llama-3-3-70b",
+  messages: [{ role: "user", content: "What is a rate limiter?" }],
+});`,
+  },
+  {
+    id: 'python',
+    label: 'Python',
+    code: `import os
+from openai import OpenAI
+
+client = OpenAI(
+    base_url="${SITE_URL}/api/v1",
+    api_key=os.environ["AETHER_API_KEY"],
+)
+
+completion = client.chat.completions.create(
+    model="aether-llama-3-3-70b",
+    messages=[{"role": "user", "content": "What is a rate limiter?"}],
+)`,
+  },
+];
+
+const RESPONSE = `{
+  "id": "aether-2f3c",
+  "object": "chat.completion",
+  "model": "aether-llama-3-3-70b",
+  "choices": [{
+    "index": 0,
+    "message": {
+      "role": "assistant",
+      "content": "A counter per key that resets after a window."
+    },
+    "finish_reason": "stop"
+  }],
+  "usage": {
+    "prompt_tokens": 18,
+    "completion_tokens": 12,
+    "total_tokens": 30
+  }
+}`;
+
+/** The rules the automatic picker follows. */
+const AUTO_RULES = [
+  {
+    icon: Boxes,
+    text: 'The request carries an image, so a model with vision answers it.',
+  },
+  {
+    icon: Gauge,
+    text: 'The request asks for a reasoning budget, so a model in the reasoning tier answers it.',
+  },
+  {
+    icon: Layers,
+    text: 'Neither, so a balanced model answers it, and the cheapest one in that tier wins.',
+  },
+];
+
+export default async function LandingPage() {
+  // The catalogue and the provider registry live in the database, so both
+  // counts are read at request time. When the database cannot be reached the
+  // page still renders, it just does not claim a number it cannot verify.
+  let catalogueCount: number | null = null;
+  let liveBackends: Array<{ name: string; role: 'primary' | 'failover' }> = [];
+
+  try {
+    const [catalogue, providers] = await Promise.all([listCatalog(), listProviders()]);
+    catalogueCount = catalogue.length;
+
+    const enabled = providers.filter((p) => p.isEnabled);
+    liveBackends = enabled.map((provider, index) => ({
+      name: provider.displayName,
+      role: index === 0 ? 'primary' : 'failover',
+    }));
+  } catch {
+    catalogueCount = null;
+  }
+
+  // The static registry is the fallback when the database is unreachable.
+  const backends = liveBackends.length > 0 ? liveBackends : [...BACKENDS];
+
+  const stats = [
+    { k: 'Providers', v: String(backends.length) },
+    // A count of zero means the catalogue has not been synced yet, so the
+    // page says the list is live rather than claiming an empty catalogue.
+    { k: 'Models', v: catalogueCount ? String(catalogueCount) : 'live' },
+    { k: 'Free tokens / month', v: '1,000,000' },
+    { k: 'Free requests / month', v: '1,000' },
+  ];
+
   return (
-    <div
-      className="relative min-h-screen flex flex-col"
-      style={{ background: 'var(--bg-main)', color: 'var(--text-primary)' }}
-    >
-      <a
-        href="#main"
-        className="sr-only focus:not-sr-only focus:absolute focus:top-3 focus:left-3 focus:z-50 focus:px-3 focus:py-2 focus:rounded-lg focus:bg-[var(--accent)] focus:text-white focus:text-sm"
+    <GatewayShell width="wide">
+      {/* ------------------------------------------------------------ HERO */}
+      <section className="relative overflow-hidden pt-14 sm:pt-20 pb-16 sm:pb-24">
+        <div className="aether-grid absolute inset-0 -z-10" aria-hidden="true" />
+
+        <div className="grid lg:grid-cols-12 gap-10 lg:gap-12 items-center">
+          {/* headline block */}
+          <div className="lg:col-span-5">
+            <div
+              className="inline-flex items-center gap-2 px-2.5 py-1 mb-6 text-[11px] font-mono rounded-md border"
+              style={{
+                borderColor: 'color-mix(in srgb, var(--accent) 30%, transparent)',
+                background: 'var(--accent-subtle)',
+                color: 'var(--accent)',
+              }}
+            >
+              <span
+                className="w-1.5 h-1.5 rounded-full animate-glow"
+                style={{ background: 'var(--accent)' }}
+              />
+              OpenAI-compatible API
+            </div>
+
+            <h1
+              className="font-display text-[2.15rem] sm:text-[3.1rem] lg:text-[3.4rem] font-semibold leading-[1.03] mb-6"
+              style={{ animation: 'fade-up 0.5s cubic-bezier(0.16,1,0.3,1) both' }}
+            >
+              One API for
+              <br />
+              <span className="aether-gradient-text">every model.</span>
+            </h1>
+
+            <p
+              className="text-[15px] sm:text-[17px] leading-relaxed max-w-[46ch] mb-8"
+              style={{
+                color: 'var(--text-secondary)',
+                animation: 'fade-up 0.5s cubic-bezier(0.16,1,0.3,1) 0.06s both',
+              }}
+            >
+              Aether is an AI gateway. Point your OpenAI client at one base URL
+              and one key, and every request is routed to a backend that can
+              serve it. When a backend rate-limits you or returns a server error,
+              the gateway moves to the next one inside the same request.
+            </p>
+
+            <div
+              className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3"
+              style={{ animation: 'fade-up 0.5s cubic-bezier(0.16,1,0.3,1) 0.12s both' }}
+            >
+              <Link
+                href="/login?mode=signup"
+                className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 hover:brightness-110"
+                style={{
+                  background: 'var(--accent)',
+                  color: 'var(--accent-contrast)',
+                  boxShadow: '0 8px 24px -8px rgba(0, 102, 255, 0.7)',
+                }}
+              >
+                Get started
+                <ArrowRight className="w-4 h-4" aria-hidden="true" />
+              </Link>
+              <Link
+                href="/docs"
+                className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl border text-sm font-medium transition-all duration-200"
+                style={{ borderColor: 'var(--border-color)', color: 'var(--text-primary)' }}
+              >
+                <Terminal className="w-4 h-4" style={{ color: 'var(--text-muted)' }} aria-hidden="true" />
+                Read the docs
+              </Link>
+            </div>
+
+            <dl
+              className="grid grid-cols-2 sm:grid-cols-4 gap-x-6 gap-y-4 mt-10"
+              style={{ animation: 'fade-up 0.5s cubic-bezier(0.16,1,0.3,1) 0.18s both' }}
+            >
+              {stats.map((s) => (
+                <div key={s.k} className="min-w-0">
+                  <dt
+                    className="text-[10px] font-mono uppercase tracking-wider mb-1 truncate"
+                    style={{ color: 'var(--text-muted)' }}
+                  >
+                    {s.k}
+                  </dt>
+                  <dd className="font-display text-lg font-semibold tabular-nums">{s.v}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+
+          {/* the product surface */}
+          <div
+            className="lg:col-span-7 min-w-0 relative"
+            style={{ animation: 'fade-up 0.6s cubic-bezier(0.16,1,0.3,1) 0.22s both' }}
+          >
+            <div
+              className="absolute -inset-10 -z-10 pointer-events-none"
+              aria-hidden="true"
+              style={{
+                background:
+                  'radial-gradient(60% 55% at 50% 45%, color-mix(in srgb, var(--accent) 20%, transparent), transparent 70%)',
+                filter: 'blur(48px)',
+              }}
+            />
+            <CodeTabs
+              tabs={REQUEST_TABS}
+              endpoint="POST /api/v1/chat/completions"
+              response={RESPONSE}
+              responseMeta="200 · x-aether-provider: groq · x-aether-substitute: 0"
+            />
+          </div>
+        </div>
+      </section>
+
+      {/* --------------------------------------------------- 01 REQUEST PATH */}
+      <section
+        id="request-path"
+        aria-labelledby="path-heading"
+        className="relative border-y"
+        style={{ borderColor: 'var(--border-color)', background: 'var(--bg-surface)' }}
       >
-        Skip to content
-      </a>
-
-      <header className="sticky top-0 z-30 h-16 px-5 sm:px-8 flex items-center justify-between border-b border-[var(--border-color)] aether-glass">
-        <Link href="/" className="flex items-center gap-2.5 rounded-lg">
-          <Logo size="sm" />
-          <span className="text-sm font-semibold tracking-tight">Aether</span>
-          <span
-            className="hidden sm:inline text-[10px] font-mono px-1.5 py-0.5 rounded border"
-            style={{
-              color: 'var(--text-muted)',
-              borderColor: 'var(--border-color)',
-            }}
-          >
-            v1.0
-          </span>
-        </Link>
-
-        <nav aria-label="Primary" className="flex items-center gap-1 sm:gap-6 text-sm">
-          <a
-            href="#capabilities"
-            className="hidden md:inline transition-colors hover:opacity-70"
-            style={{ color: 'var(--text-secondary)' }}
-          >
-            Capabilities
-          </a>
-          <a
-            href="#architecture"
-            className="hidden md:inline transition-colors hover:opacity-70"
-            style={{ color: 'var(--text-secondary)' }}
-          >
-            Architecture
-          </a>
-          <Link
-            href="/pricing"
-            className="hidden sm:inline transition-colors hover:opacity-70"
-            style={{ color: 'var(--text-secondary)' }}
-          >
-            Pricing
-          </Link>
-          <Link href="/login" className="transition-colors hover:opacity-70" style={{ color: 'var(--text-secondary)' }}>
-            Sign in
-          </Link>
-          <Link
-            href="/login?mode=signup"
-            className="px-3.5 py-1.5 rounded-lg font-medium transition-all duration-200 hover:brightness-110"
-            style={{
-              background: 'var(--accent)',
-              color: 'var(--accent-contrast)',
-              boxShadow: '0 4px 14px -4px rgba(0, 102, 255, 0.6)',
-            }}
-          >
-            Get started
-          </Link>
-        </nav>
-      </header>
-
-      <main id="main" className="flex-1">
-        {/* ---------------------------------------------------------- HERO */}
-        <section className="relative overflow-hidden">
-          <div className="aether-glow absolute inset-0" aria-hidden="true" />
-          <div className="aether-grid absolute inset-0" aria-hidden="true" />
-
-          <div className="relative z-10 max-w-6xl mx-auto px-5 sm:px-8 pt-16 sm:pt-24 pb-16 sm:pb-20">
-            <div className="max-w-3xl">
-              <div
-                className="inline-flex items-center gap-2 px-2.5 py-1 mb-6 text-[11px] font-mono rounded-md border"
-                style={{
-                  borderColor: 'color-mix(in srgb, var(--accent) 30%, transparent)',
-                  background: 'var(--accent-subtle)',
-                  color: 'var(--accent)',
-                }}
+        <div className="py-20 sm:py-28">
+          <div className="grid lg:grid-cols-2 gap-12 lg:gap-16">
+            <div>
+              <Eyebrow n="01" label="Request path" />
+              <h2
+                id="path-heading"
+                className="font-display text-2xl sm:text-3xl font-semibold tracking-tight mt-4 mb-5"
               >
-                <span className="w-1.5 h-1.5 rounded-full animate-glow" style={{ background: 'var(--accent)' }} />
-                v1.0 — multi-provider inference
-              </div>
-
-              <h1
-                className="font-display text-[2.1rem] sm:text-5xl lg:text-6xl font-semibold tracking-tight leading-[1.05] mb-6"
-                style={{ animation: 'fade-up 0.5s cubic-bezier(0.16,1,0.3,1) both' }}
-              >
-                The assistant that
-                <br />
-                <span className="aether-gradient-text">keeps answering.</span>
-              </h1>
-
+                What happens to a request
+              </h2>
               <p
-                className="text-[15px] sm:text-lg leading-relaxed max-w-xl mb-8"
-                style={{
-                  color: 'var(--text-secondary)',
-                  animation: 'fade-up 0.5s cubic-bezier(0.16,1,0.3,1) 0.06s both',
-                }}
+                className="text-[15px] leading-relaxed mb-9 max-w-[56ch]"
+                style={{ color: 'var(--text-secondary)' }}
               >
-                Most assistants hand you an error when a provider rate-limits you.
-                Aether fails over across five inference backends mid-response — and
-                actually runs the code it writes.
+                The body you send is the body OpenAI expects. Aether adds the
+                routing, the metering, and the retry.
               </p>
 
+              <ol className="space-y-7">
+                {FLOW.map((step, index) => (
+                  <li key={step.title} className="flex gap-4">
+                    <span
+                      className="shrink-0 w-7 h-7 rounded-lg flex items-center justify-center text-[11px] font-mono tabular-nums"
+                      style={{
+                        background: 'var(--accent-subtle)',
+                        color: 'var(--accent)',
+                      }}
+                    >
+                      {String(index + 1).padStart(2, '0')}
+                    </span>
+                    <div className="min-w-0">
+                      <h3 className="text-[15px] font-semibold mb-1.5">{step.title}</h3>
+                      <p
+                        className="text-[14px] leading-relaxed max-w-[52ch]"
+                        style={{ color: 'var(--text-secondary)' }}
+                      >
+                        {step.body}
+                      </p>
+                    </div>
+                  </li>
+                ))}
+              </ol>
+
+              <div className="mt-9 flex flex-wrap gap-2">
+                {backends.map((backend) => (
+                  <span
+                    key={backend.name}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-mono rounded-md border"
+                    style={{
+                      color: 'var(--text-secondary)',
+                      borderColor: 'var(--border-color)',
+                      background: 'var(--bg-main)',
+                    }}
+                  >
+                    {backend.role === 'primary' ? (
+                      <span
+                        className="w-1.5 h-1.5 rounded-full"
+                        style={{ background: 'var(--accent)' }}
+                      />
+                    ) : (
+                      <span
+                        className="w-1.5 h-1.5 rounded-full"
+                        style={{ background: 'var(--text-muted)' }}
+                      />
+                    )}
+                    {backend.name}
+                  </span>
+                ))}
+              </div>
+              <p className="mt-3 text-[12px] font-mono" style={{ color: 'var(--text-muted)' }}>
+                Providers are added from the admin dashboard, no redeploy.
+              </p>
+            </div>
+
+            {/* the failover ladder */}
+            <div className="lg:pt-2">
               <div
-                className="flex flex-col sm:flex-row items-start sm:items-center gap-3 mb-10"
-                style={{ animation: 'fade-up 0.5s cubic-bezier(0.16,1,0.3,1) 0.12s both' }}
+                className="rounded-2xl border p-5 sm:p-6"
+                style={{
+                  borderColor: 'var(--border-color)',
+                  background: 'var(--bg-main)',
+                  boxShadow:
+                    '0 24px 48px -32px rgba(0, 0, 0, 0.5), inset 0 1px 0 0 color-mix(in srgb, var(--text-primary) 6%, transparent)',
+                }}
               >
+                <div
+                  className="flex items-center gap-2 mb-5 text-[10px] font-mono uppercase tracking-wider"
+                  style={{ color: 'var(--text-muted)' }}
+                >
+                  <Route className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} aria-hidden="true" />
+                  failover order
+                </div>
+
+                <ol className="space-y-2">
+                  {FAILOVER.map((step) => (
+                    <li
+                      key={step.n}
+                      className="flex items-start gap-3 px-3 py-3 rounded-lg border"
+                      style={{
+                        borderColor: 'var(--border-color)',
+                        background: 'var(--bg-surface)',
+                      }}
+                    >
+                      <span
+                        className="text-[11px] font-mono tabular-nums shrink-0 pt-0.5"
+                        style={{ color: 'var(--text-muted)' }}
+                      >
+                        {step.n}
+                      </span>
+                      <span className="text-[13.5px] leading-relaxed">{step.text}</span>
+                    </li>
+                  ))}
+                </ol>
+
+                <p
+                  className="mt-5 text-[12.5px] leading-relaxed"
+                  style={{ color: 'var(--text-secondary)' }}
+                >
+                  A 429 or a 5xx moves to the next candidate. A 400 or a 401 comes
+                  back straight away, because a rejected request cannot succeed on a
+                  retry. When a different model ends up serving the request, the{' '}
+                  <code className="font-mono text-[12px]">x-aether-substitute</code>{' '}
+                  header is set to <code className="font-mono text-[12px]">1</code>.
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* ---------------------------------------------------- 02 CATALOGUE */}
+      <section id="catalogue" aria-labelledby="catalogue-heading" className="relative">
+        <div className="py-20 sm:py-28">
+          <div className="grid lg:grid-cols-2 gap-12 lg:gap-16 items-start">
+            <div>
+              <Eyebrow n="02" label="The catalogue" />
+              <h2
+                id="catalogue-heading"
+                className="font-display text-2xl sm:text-3xl font-semibold tracking-tight mt-4 mb-5"
+              >
+                A catalogue pulled from the providers
+              </h2>
+              <p
+                className="text-[15px] leading-relaxed mb-5 max-w-[56ch]"
+                style={{ color: 'var(--text-secondary)' }}
+              >
+                The model list is fetched from the providers at runtime, not written
+                by hand. A model that two backends serve appears once, because the
+                catalogue collapses every provider listing onto a canonical
+                signature and keeps the entry from the highest-priority provider.
+              </p>
+              <p
+                className="text-[15px] leading-relaxed mb-8 max-w-[56ch]"
+                style={{ color: 'var(--text-secondary)' }}
+              >
+                Every entry is published under an id we own. Pin{' '}
+                <code className="font-mono text-[13.5px]">aether-llama-3-3-70b</code>{' '}
+                in your code and we can move that model to a different backend later
+                without breaking you.
+              </p>
+
+              <div className="flex flex-wrap items-center gap-3">
                 <Link
-                  href="/login?mode=signup"
-                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 hover:brightness-110"
+                  href="/models"
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium transition-all duration-200"
                   style={{
                     background: 'var(--accent)',
                     color: 'var(--accent-contrast)',
                     boxShadow: '0 8px 24px -8px rgba(0, 102, 255, 0.7)',
                   }}
                 >
-                  Start building
+                  Browse the catalogue
                   <ArrowRight className="w-4 h-4" aria-hidden="true" />
                 </Link>
                 <Link
-                  href="/chat"
-                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl border text-sm font-medium transition-all duration-200"
-                  style={{
-                    borderColor: 'var(--border-color)',
-                    color: 'var(--text-primary)',
-                  }}
+                  href="/playground"
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border text-sm font-medium transition-all duration-200"
+                  style={{ borderColor: 'var(--border-color)', color: 'var(--text-primary)' }}
                 >
-                  <Terminal className="w-4 h-4" style={{ color: 'var(--text-muted)' }} aria-hidden="true" />
-                  Try it now — no account
+                  Try it in the playground
                 </Link>
               </div>
+            </div>
 
-              <dl
-                className="grid grid-cols-2 sm:grid-cols-4 gap-x-6 gap-y-4 max-w-lg"
-                style={{ animation: 'fade-up 0.5s cubic-bezier(0.16,1,0.3,1) 0.18s both' }}
+            {/* the id map */}
+            <div
+              className="rounded-2xl border p-5 sm:p-6"
+              style={{
+                borderColor: 'var(--border-color)',
+                background: 'var(--bg-surface)',
+                boxShadow:
+                  '0 24px 48px -32px rgba(0, 0, 0, 0.45), inset 0 1px 0 0 color-mix(in srgb, var(--text-primary) 6%, transparent)',
+              }}
+            >
+              <div
+                className="flex items-center gap-2 mb-5 text-[10px] font-mono uppercase tracking-wider"
+                style={{ color: 'var(--text-muted)' }}
               >
-                {FACTS.map((f) => (
-                  <div key={f.k} className="min-w-0">
-                    {/* whitespace-nowrap: these labels must never wrap to a second
-                        line, which breaks baseline alignment across the stat row. */}
-                    <dt
-                      className="text-[10px] font-mono uppercase tracking-wider mb-1 truncate"
-                      style={{ color: 'var(--text-muted)' }}
+                <KeyRound className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} aria-hidden="true" />
+                two listings, one published id
+              </div>
+
+              <div className="space-y-2 font-mono text-[12px] sm:text-[12.5px]">
+                {ID_MAP.map((row) => (
+                  <div
+                    key={row.provider}
+                    className="rounded-xl border overflow-hidden"
+                    style={{ borderColor: 'var(--border-color)', background: 'var(--bg-main)' }}
+                  >
+                    <div
+                      className="px-3.5 py-2 border-b"
+                      style={{ borderColor: 'var(--border-subtle)' }}
                     >
-                      {f.k}
-                    </dt>
-                    <dd className="font-display text-lg font-semibold tabular-nums">{f.v}</dd>
+                      <span style={{ color: 'var(--text-muted)' }}>{row.provider}</span>
+                      <span className="mx-2" style={{ color: 'var(--text-muted)' }}>
+                        /
+                      </span>
+                      <span className="break-all" style={{ color: 'var(--text-secondary)' }}>
+                        {row.upstream}
+                      </span>
+                    </div>
+                    <div className="px-3.5 py-2.5">
+                      <span className="break-all" style={{ color: 'var(--accent)' }}>
+                        aether-llama-3-3-70b
+                      </span>
+                    </div>
                   </div>
                 ))}
-              </dl>
-            </div>
+              </div>
 
-            {/* Product surface — the actual interface, not an abstract glow. */}
-            <div
-              className="mt-14 sm:mt-20 relative"
-              style={{ animation: 'fade-up 0.6s cubic-bezier(0.16,1,0.3,1) 0.22s both' }}
-            >
-              <div
-                className="rounded-2xl border overflow-hidden shadow-2xl"
-                style={{
-                  borderColor: 'var(--border-color)',
-                  background: 'var(--bg-surface)',
-                  boxShadow: '0 40px 80px -40px rgba(0, 0, 0, 0.6)',
-                }}
+              <p
+                className="mt-5 text-[12.5px] leading-relaxed"
+                style={{ color: 'var(--text-secondary)' }}
               >
-                {/* title bar */}
-                <div
-                  className="flex items-center gap-2 px-4 h-10 border-b"
-                  style={{ borderColor: 'var(--border-color)', background: 'var(--bg-sidebar)' }}
-                >
-                  <div className="flex gap-1.5">
-                    {['#ff5f57', '#febc2e', '#28c840'].map((c) => (
-                      <span key={c} className="w-2.5 h-2.5 rounded-full" style={{ background: c, opacity: 0.75 }} />
-                    ))}
-                  </div>
-                  <span className="ml-3 text-[11px] font-mono" style={{ color: 'var(--text-muted)' }}>
-                    aether / rate-limiter.ts
-                  </span>
-                  <span
-                    className="ml-auto text-[10px] font-mono px-1.5 py-0.5 rounded"
-                    style={{ background: 'var(--accent-subtle)', color: 'var(--accent)' }}
-                  >
-                    streaming
-                  </span>
-                </div>
-
-                <div className="divide-y" style={{ borderColor: 'var(--border-color)' }}>
-                  {MOCK_EXCHANGE.map((m, i) => (
-                    <div key={i} className="p-4 sm:p-5">
-                      {m.role === 'user' ? (
-                        <div className="flex gap-3">
-                          <span
-                            className="shrink-0 w-6 h-6 rounded-md flex items-center justify-center text-[10px] font-semibold"
-                            style={{ background: 'var(--accent-subtle)', color: 'var(--accent)' }}
-                          >
-                            You
-                          </span>
-                          <p className="text-sm leading-relaxed pt-0.5">{m.text}</p>
-                        </div>
-                      ) : (
-                        <div className="flex gap-3">
-                          <span
-                            className="shrink-0 w-6 h-6 rounded-md flex items-center justify-center"
-                            style={{ background: 'var(--accent-subtle)', color: 'var(--accent)' }}
-                          >
-                            <Zap className="w-3.5 h-3.5" aria-hidden="true" />
-                          </span>
-                          <div className="min-w-0 flex-1">
-                            <p className="text-sm leading-relaxed mb-3" style={{ color: 'var(--text-secondary)' }}>
-                              {m.text}
-                            </p>
-                            <pre
-                              className="text-[11.5px] sm:text-xs leading-relaxed overflow-x-auto rounded-lg p-3.5 font-mono"
-                              style={{
-                                background: 'var(--bg-main)',
-                                border: '1px solid var(--border-color)',
-                                color: 'var(--text-primary)',
-                              }}
-                            >
-                              <code>{m.code}</code>
-                            </pre>
-                            <p className="mt-2 text-[10.5px] font-mono" style={{ color: 'var(--text-muted)' }}>
-                              {m.meta}
-                            </p>
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  ))}
-                </div>
-
-                {/* composer */}
-                <div
-                  className="flex items-center gap-3 px-4 h-14 border-t"
-                  style={{ borderColor: 'var(--border-color)', background: 'var(--bg-sidebar)' }}
-                >
-                  <span className="text-sm" style={{ color: 'var(--text-muted)' }}>
-                    Ask Aether to build something…
-                  </span>
-                  <span
-                    className="ml-auto inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-medium"
-                    style={{ background: 'var(--accent)', color: 'var(--accent-contrast)' }}
-                  >
-                    <Code2 className="w-3 h-3" aria-hidden="true" />
-                    Run
-                  </span>
-                </div>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* ------------------------------------------------- CAPABILITIES */}
-        <section id="capabilities" aria-labelledby="cap-heading" className="relative max-w-6xl mx-auto px-5 sm:px-8 py-20 sm:py-28">
-          <div className="max-w-2xl mb-14">
-            <p className="text-[11px] font-mono uppercase tracking-wider mb-3" style={{ color: 'var(--accent)' }}>
-              01 — What it does
-            </p>
-            <h2 id="cap-heading" className="font-display text-2xl sm:text-3xl font-semibold tracking-tight mb-4">
-              Six things it actually does
-            </h2>
-            <p className="text-sm sm:text-base leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-              No vague promises. Each of these is wired into the running app today.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {CAPABILITIES.map((c) => {
-              const Icon = c.icon;
-              return (
-                <div
-                  key={c.title}
-                  className="aether-card p-6 flex flex-col"
-                >
-                  <div className="flex items-start justify-between mb-4">
-                    <div
-                      className="w-9 h-9 rounded-lg flex items-center justify-center"
-                      style={{ background: 'var(--accent-subtle)' }}
-                    >
-                      <Icon className="w-[17px] h-[17px]" style={{ color: 'var(--accent)' }} aria-hidden="true" />
-                    </div>
-                    <span
-                      className="text-[10px] font-mono px-1.5 py-0.5 rounded border"
-                      style={{ color: 'var(--text-muted)', borderColor: 'var(--border-color)' }}
-                    >
-                      {c.tag}
-                    </span>
-                  </div>
-                  <h3 className="text-[15px] font-semibold mb-2">{c.title}</h3>
-                  <p className="text-[13px] leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-                    {c.body}
-                  </p>
-                </div>
-              );
-            })}
-          </div>
-        </section>
-
-        {/* ------------------------------------------------ ARCHITECTURE */}
-        <section
-          id="architecture"
-          aria-labelledby="arch-heading"
-          className="relative border-y"
-          style={{ borderColor: 'var(--border-color)', background: 'var(--bg-surface)' }}
-        >
-          <div className="max-w-6xl mx-auto px-5 sm:px-8 py-20 sm:py-28">
-            <div className="grid lg:grid-cols-2 gap-12 lg:gap-16 items-center">
-              <div>
-                <p className="text-[11px] font-mono uppercase tracking-wider mb-3" style={{ color: 'var(--accent)' }}>
-                  02 — Under the hood
-                </p>
-                <h2 id="arch-heading" className="font-display text-2xl sm:text-3xl font-semibold tracking-tight mb-5">
-                  When one provider dies, you never see it
-                </h2>
-                <p className="text-sm sm:text-base leading-relaxed mb-6" style={{ color: 'var(--text-secondary)' }}>
-                  Requests hit a router that classifies the failure. Retryable errors —
-                  rate limits and 5xx — fall through to the next backend. Non-retryable
-                  ones surface immediately, because retrying a rejected request just
-                  wastes your quota.
-                </p>
-                <ul className="space-y-3">
-                  {[
-                    'Falls back mid-stream without duplicating text already sent',
-                    'Every call is metered, including anonymous traffic',
-                    'Plan limits reset monthly, per owner, in UTC',
-                  ].map((point) => (
-                    <li key={point} className="flex items-start gap-2.5 text-sm">
-                      <Check className="w-4 h-4 mt-0.5 shrink-0" style={{ color: 'var(--accent)' }} aria-hidden="true" />
-                      <span style={{ color: 'var(--text-secondary)' }}>{point}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-
-              {/* provider chain */}
-              <div
-                className="rounded-2xl border p-5 sm:p-6 font-mono text-xs"
-                style={{ borderColor: 'var(--border-color)', background: 'var(--bg-main)' }}
-              >
-                <div className="text-[10px] uppercase tracking-wider mb-4" style={{ color: 'var(--text-muted)' }}>
-                  provider chain
-                </div>
-                <ol className="space-y-2">
-                  {PROVIDERS.map((p, i) => (
-                    <li key={p.name}>
-                      <div
-                        className="flex items-center gap-3 px-3 py-2.5 rounded-lg border"
-                        style={{
-                          borderColor: p.role === 'primary' ? 'color-mix(in srgb, var(--accent) 40%, transparent)' : 'var(--border-color)',
-                          background: p.role === 'primary' ? 'var(--accent-subtle)' : 'transparent',
-                        }}
-                      >
-                        <span className="text-[10px] tabular-nums" style={{ color: 'var(--text-muted)' }}>
-                          {String(i + 1).padStart(2, '0')}
-                        </span>
-                        <span className="flex-1 truncate">{p.name}</span>
-                        {i === 0 ? (
-                          <span
-                            className="text-[9px] px-1.5 py-0.5 rounded"
-                            style={{ background: 'var(--accent)', color: 'var(--accent-contrast)' }}
-                          >
-                            200 · 214ms
-                          </span>
-                        ) : (
-                          <span className="text-[9px] px-1.5 py-0.5 rounded" style={{ color: 'var(--text-muted)' }}>
-                            standby
-                          </span>
-                        )}
-                      </div>
-                    </li>
-                  ))}
-                </ol>
-                <p className="mt-4 text-[10.5px] leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-                  Retries only on 429 and 5xx. A 401 or 400 returns immediately — retrying a
-                  rejected request cannot succeed and would burn your quota.
-                </p>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* -------------------------------------------------- PRIVACY */}
-        <section className="max-w-4xl mx-auto px-5 sm:px-8 py-20 sm:py-24">
-          <div className="flex flex-col sm:flex-row gap-6 sm:items-start">
-            <div
-              className="shrink-0 w-11 h-11 rounded-xl flex items-center justify-center"
-              style={{ background: 'var(--accent-subtle)' }}
-            >
-              <ShieldCheck className="w-5 h-5" style={{ color: 'var(--accent)' }} aria-hidden="true" />
-            </div>
-            <div>
-              <h2 className="font-display text-xl sm:text-2xl font-semibold tracking-tight mb-3">
-                Your conversations are not a training set
-              </h2>
-              <p className="text-sm sm:text-base leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-                Row-level security is enabled on every table, so the public API key cannot
-                read a single message — not even by accident, and not even from the
-                browser. Bring your own provider keys, and your inference traffic never
-                touches an intermediary we control.
+                Both rows are real provider listings. The vendor prefix, the price
+                tag, and the serving suffix are stripped, so the two reduce to the
+                same signature and the catalogue keeps one entry for them.
               </p>
             </div>
           </div>
-        </section>
+        </div>
+      </section>
 
-        {/* ------------------------------------------------------ CTA */}
-        <section className="max-w-3xl mx-auto px-5 sm:px-8 pb-24">
-          <div
-            className="relative overflow-hidden rounded-2xl border p-8 sm:p-12 text-center"
-            style={{
-              borderColor: 'color-mix(in srgb, var(--accent) 22%, var(--border-color))',
-              background: 'linear-gradient(160deg, var(--accent-subtle), transparent 62%)',
-            }}
-          >
-            <h2 className="font-display text-2xl sm:text-3xl font-semibold tracking-tight mb-3">
-              Point it at something real
+      {/* ------------------------------------------------ 03 AUTO ROUTING */}
+      <section
+        id="auto-routing"
+        aria-labelledby="auto-heading"
+        className="relative border-y"
+        style={{ borderColor: 'var(--border-color)', background: 'var(--bg-surface)' }}
+      >
+        <div className="py-20 sm:py-28">
+          <div className="grid lg:grid-cols-2 gap-12 lg:gap-16 items-start">
+            <div>
+              <Eyebrow n="03" label="Automatic routing" />
+              <h2
+                id="auto-heading"
+                className="font-display text-2xl sm:text-3xl font-semibold tracking-tight mt-4 mb-5"
+              >
+                Let the gateway pick
+              </h2>
+              <p
+                className="text-[15px] leading-relaxed mb-7 max-w-[56ch]"
+                style={{ color: 'var(--text-secondary)' }}
+              >
+                Send <code className="font-mono text-[13.5px]">auto</code> as the
+                model and the gateway chooses from what the request contains. Three
+                signals are enough to make that decision.
+              </p>
+
+              <ul className="space-y-4">
+                {AUTO_RULES.map((rule) => {
+                  const Icon = rule.icon;
+                  return (
+                    <li key={rule.text} className="flex items-start gap-3">
+                      <span
+                        className="shrink-0 w-8 h-8 rounded-lg flex items-center justify-center"
+                        style={{ background: 'var(--accent-subtle)' }}
+                      >
+                        <Icon
+                          className="w-4 h-4"
+                          style={{ color: 'var(--accent)' }}
+                          aria-hidden="true"
+                        />
+                      </span>
+                      <span
+                        className="text-[14.5px] leading-relaxed pt-1.5 max-w-[52ch]"
+                        style={{ color: 'var(--text-secondary)' }}
+                      >
+                        {rule.text}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+
+              <p
+                className="mt-6 text-[13.5px] leading-relaxed max-w-[56ch]"
+                style={{ color: 'var(--text-muted)' }}
+              >
+                On the free plan the picker only considers models that cost
+                nothing. Pin a specific id whenever you want a specific model.
+              </p>
+            </div>
+
+            {/* the request body that triggers it */}
+            <div
+              className="rounded-2xl border p-5 sm:p-6"
+              style={{
+                borderColor: 'var(--border-color)',
+                background: 'var(--bg-main)',
+                boxShadow:
+                  '0 24px 48px -32px rgba(0, 0, 0, 0.45), inset 0 1px 0 0 color-mix(in srgb, var(--text-primary) 6%, transparent)',
+              }}
+            >
+              <div
+                className="flex items-center gap-2 mb-5 text-[10px] font-mono uppercase tracking-wider"
+                style={{ color: 'var(--text-muted)' }}
+              >
+                <Gauge className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} aria-hidden="true" />
+                the same call, one field changed
+              </div>
+
+              <pre
+                className="text-[12px] sm:text-[13px] leading-[1.7] overflow-x-auto p-4 rounded-xl font-mono border"
+                style={{
+                  borderColor: 'var(--border-color)',
+                  background: 'var(--bg-surface)',
+                  color: 'var(--text-primary)',
+                }}
+              >
+                <code>{`{
+  "model": "auto",
+  "messages": [
+    {
+      "role": "user",
+      "content": "What is in this photo?"
+    }
+  ],
+  "reasoning_effort": "low"
+}`}</code>
+              </pre>
+
+              <p
+                className="mt-5 text-[12.5px] leading-relaxed"
+                style={{ color: 'var(--text-secondary)' }}
+              >
+                The response header tells you what answered:{' '}
+                <code className="font-mono text-[12px]">x-aether-provider</code> for
+                the backend and{' '}
+                <code className="font-mono text-[12px]">x-aether-upstream-model</code>{' '}
+                for the model on it.
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* ------------------------------------------------------- 04 PRICING */}
+      <section id="plans" aria-labelledby="plans-heading" className="relative">
+        <div className="py-20 sm:py-28">
+          <div className="max-w-2xl mb-10">
+            <Eyebrow n="04" label="What it costs" />
+            <h2
+              id="plans-heading"
+              className="font-display text-2xl sm:text-3xl font-semibold tracking-tight mt-4 mb-5"
+            >
+              A free plan with a real allowance
             </h2>
-            <p className="text-sm leading-relaxed mb-7 max-w-md mx-auto" style={{ color: 'var(--text-secondary)' }}>
-              Free tier covers a thousand messages a month. No card, no sales call.
+            <p
+              className="text-[15px] leading-relaxed max-w-[56ch]"
+              style={{ color: 'var(--text-secondary)' }}
+            >
+              1,000,000 tokens and 1,000 requests a month, per account, resetting on
+              the first of the month in UTC. No card, and no trial clock. The free
+              plan reaches the models that cost nothing; Pro and Team open the
+              metered ones as well.
             </p>
-            <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
+          </div>
+
+          <div className="grid sm:grid-cols-3 gap-3">
+            {[
+              { name: 'Free', price: '$0', tokens: '1,000,000', note: 'tokens a month' },
+              { name: 'Pro', price: '$20', tokens: '10,000,000', note: 'tokens a month' },
+              { name: 'Team', price: '$40', tokens: '50,000,000', note: 'tokens a month' },
+            ].map((plan) => (
+              <div
+                key={plan.name}
+                className="aether-card p-5 flex flex-col"
+                style={{ borderRadius: 'var(--radius-2xl)' }}
+              >
+                <div className="flex items-baseline justify-between gap-3 mb-1">
+                  <h3 className="font-display text-[15px] font-semibold">{plan.name}</h3>
+                  <span className="font-display text-lg font-semibold tabular-nums">
+                    {plan.price}
+                    <span className="text-[12px] font-sans font-normal" style={{ color: 'var(--text-muted)' }}>
+                      /mo
+                    </span>
+                  </span>
+                </div>
+                <p className="text-[12.5px] font-mono" style={{ color: 'var(--text-muted)' }}>
+                  {plan.tokens} {plan.note}
+                </p>
+              </div>
+            ))}
+          </div>
+
+          <div className="mt-8">
+            <Link
+              href="/pricing"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border text-sm font-medium transition-all duration-200"
+              style={{ borderColor: 'var(--border-color)', color: 'var(--text-primary)' }}
+            >
+              See the full plans
+              <ArrowUpRight className="w-4 h-4" style={{ color: 'var(--text-muted)' }} aria-hidden="true" />
+            </Link>
+          </div>
+        </div>
+      </section>
+
+      {/* ------------------------------------------------------- FINAL CTA */}
+      <section className="pb-24 sm:pb-32">
+        <div
+          className="relative overflow-hidden rounded-2xl border p-8 sm:p-12"
+          style={{
+            borderColor: 'color-mix(in srgb, var(--accent) 22%, var(--border-color))',
+            background: 'linear-gradient(160deg, var(--accent-subtle), transparent 62%)',
+          }}
+        >
+          <div className="max-w-xl">
+            <Logo size="sm" />
+            <h2 className="font-display text-2xl sm:text-3xl font-semibold tracking-tight mt-5 mb-4">
+              Point it at your app
+            </h2>
+            <p
+              className="text-[15px] leading-relaxed mb-8 max-w-[52ch]"
+              style={{ color: 'var(--text-secondary)' }}
+            >
+              Create a key, change the base URL, and the rest of your code stays
+              where it is. A key looks like{' '}
+              <code className="font-mono text-[13.5px]">aether_live_…</code> and can
+              be revoked from your dashboard at any time.
+            </p>
+
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
               <Link
                 href="/login?mode=signup"
-                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl text-sm font-medium transition-all duration-200 hover:brightness-110"
+                className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl text-sm font-medium transition-all duration-200 hover:brightness-110"
                 style={{
                   background: 'var(--accent)',
                   color: 'var(--accent-contrast)',
                   boxShadow: '0 10px 28px -10px rgba(0, 102, 255, 0.75)',
                 }}
               >
-                Create free account
+                Get started
                 <ArrowRight className="w-4 h-4" aria-hidden="true" />
               </Link>
               <Link
-                href="/chat"
-                className="w-full sm:w-auto inline-flex items-center justify-center px-6 py-3 rounded-xl border text-sm font-medium transition-all duration-200"
+                href="/docs"
+                className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl border text-sm font-medium transition-all duration-200"
                 style={{ borderColor: 'var(--border-color)', color: 'var(--text-primary)' }}
               >
-                Skip the account
+                <Check className="w-4 h-4" style={{ color: 'var(--text-muted)' }} aria-hidden="true" />
+                Read the docs first
               </Link>
             </div>
           </div>
-        </section>
-      </main>
+        </div>
+      </section>
+    </GatewayShell>
+  );
+}
 
-      <SiteFooter />
-    </div>
+/** The numbered section label used through the page. */
+function Eyebrow({ n, label }: { n: string; label: string }) {
+  return (
+    <p className="flex items-center gap-2 text-[11px] font-mono uppercase tracking-wider">
+      <span style={{ color: 'var(--text-muted)' }}>{n}</span>
+      <span style={{ color: 'var(--text-muted)' }}>/</span>
+      <span style={{ color: 'var(--accent)' }}>{label}</span>
+    </p>
   );
 }
