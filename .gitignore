@@ -52,3 +52,7 @@ Screenshot*.png
 
 # Local scratch files
 .tmp/
+
+# Local scratch files
+.tmp/
+.tmp_*
