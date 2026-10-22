@@ -425,6 +425,15 @@ function streamResponse({
             continue;
           }
 
+          if (event.type === 'usage') {
+            // The provider's token counts. A streamed request is metered on
+            // these, the same way an unstreamed one is.
+            inputTokens = event.inputTokens ?? inputTokens;
+            outputTokens = event.outputTokens ?? outputTokens;
+            totalTokens = event.totalTokens ?? totalTokens;
+            continue;
+          }
+
           if (event.type === 'error') {
             failure = event.error || 'The request failed.';
             break;

@@ -275,7 +275,15 @@ export async function routeGenerate(
 
   for (const candidate of candidates) {
     try {
-      const response = await candidate.provider.generateResponse(messages, options);
+      // The upstream model is passed here, not left to the provider's own
+      // default. The catalogue maps a published id to a specific model on a
+      // specific provider, and that mapping is the whole point: without it
+      // every request would go to whatever model the provider row happens to
+      // name, and the published id would be a lie.
+      const response = await candidate.provider.generateResponse(messages, {
+        ...options,
+        model: candidate.model.upstreamModel,
+      });
       return {
         response,
         provider: candidate.provider.name,
@@ -329,7 +337,13 @@ export async function* routeStream(
     let emitted = false;
 
     try {
-      for await (const chunk of candidate.provider.streamResponse(messages, options)) {
+      // The upstream model is set here for the same reason it is set in
+      // routeGenerate.
+      const stream = candidate.provider.streamResponse(messages, {
+        ...options,
+        model: candidate.model.upstreamModel,
+      });
+      for await (const chunk of stream) {
         if (chunk.type === 'text' && chunk.content) emitted = true;
         yield {
           ...chunk,

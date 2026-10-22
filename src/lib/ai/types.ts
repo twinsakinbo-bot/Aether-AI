@@ -79,7 +79,7 @@ export interface AIResponse {
 }
 
 export type AIStreamChunk = {
-  type: 'text' | 'tool_call' | 'error' | 'done';
+  type: 'text' | 'tool_call' | 'error' | 'done' | 'usage';
   content?: string;
   provider?: string;
   model?: string;
@@ -89,6 +89,10 @@ export type AIStreamChunk = {
   latencyMs?: number;
   /** True when this chunk was served by a different model than was asked for. */
   substituted?: boolean;
+  /** Token counts, reported by the provider at the end of a stream. */
+  inputTokens?: number;
+  outputTokens?: number;
+  totalTokens?: number;
 };
 
 export interface AIProvider {

@@ -192,6 +192,9 @@ export abstract class BaseOpenAIProvider implements AIProvider {
           temperature: options?.temperature ?? 0.7,
           max_tokens: options?.maxTokens ?? 2048,
           stream: true,
+          // Without this the provider sends no usage block, and a streamed
+          // request would be metered as zero tokens.
+          stream_options: { include_usage: true },
           tools: openAITools,
           tool_choice: openAITools ? 'auto' : undefined,
         }),
@@ -273,6 +276,19 @@ export abstract class BaseOpenAIProvider implements AIProvider {
               const contentDelta = delta?.content;
               const finishReason = parsed.choices?.[0]?.finish_reason;
               const toolCallsDelta = delta?.tool_calls;
+
+              // The provider sends the token counts in a final chunk with no
+              // choices, when it is asked to include usage.
+              if (parsed.usage) {
+                yield {
+                  type: 'usage',
+                  provider: this.name,
+                  model: this.model,
+                  inputTokens: parsed.usage.prompt_tokens,
+                  outputTokens: parsed.usage.completion_tokens,
+                  totalTokens: parsed.usage.total_tokens,
+                };
+              }
 
               if (contentDelta) {
                 yield {

@@ -127,6 +127,13 @@ export async function POST(req: NextRequest) {
             send({ type: 'text', content: event.content, provider: event.provider, model: event.model });
           } else if (event.type === 'tool_call') {
             send({ type: 'tool_call', toolCalls: event.toolCalls });
+          } else if (event.type === 'usage') {
+            send({
+              type: 'usage',
+              inputTokens: event.inputTokens,
+              outputTokens: event.outputTokens,
+              totalTokens: event.totalTokens,
+            });
           } else if (event.type === 'done') {
             if (event.provider) provider = event.provider;
             if (event.model) upstream = event.model;

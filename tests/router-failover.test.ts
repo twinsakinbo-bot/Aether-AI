@@ -108,10 +108,10 @@ function workingClient(name = 'vercel', model = 'llama-3.3-70b-instruct') {
       finishReason: 'stop',
       latencyMs: 12,
     })),
-    streamResponse: async function* () {
+    streamResponse: vi.fn(async function* () {
       yield { type: 'text' as const, content: `answer from ${name}` };
       yield { type: 'done' as const, provider: name, model };
-    },
+    }),
   };
 }
 
@@ -311,6 +311,22 @@ describe('routeGenerate', () => {
 
     expect(catalogMock.disableModel).toHaveBeenCalledWith('aether-llama-3-3-70b', 'vercel');
   });
+
+  it('sends the resolved upstream model, not the provider default', async () => {
+    rows = [modelRow()];
+    const client = workingClient();
+    providerMock.buildProviderClient.mockReturnValue(client as never);
+
+    await routeGenerate(RESOLVED, [{ role: 'user', content: 'hi' }]);
+
+    // The catalogue maps a published id to a specific model on a specific
+    // provider. Without this the provider would use whatever model its own
+    // row names, and every published id would be a lie.
+    expect(client.generateResponse).toHaveBeenCalledWith(
+      [{ role: 'user', content: 'hi' }],
+      expect.objectContaining({ model: 'llama-3.3-70b-instruct' })
+    );
+  });
 });
 
 describe('routeStream', () => {
@@ -348,5 +364,20 @@ describe('routeStream', () => {
     }
 
     expect(chunks.join('')).toBe('answer from openrouter');
+  });
+
+  it('sends the resolved upstream model when streaming too', async () => {
+    rows = [modelRow()];
+    const client = workingClient();
+    providerMock.buildProviderClient.mockReturnValue(client as never);
+
+    for await (const _chunk of routeStream(RESOLVED, [{ role: 'user', content: 'hi' }])) {
+      // drain
+    }
+
+    expect(client.streamResponse).toHaveBeenCalledWith(
+      [{ role: 'user', content: 'hi' }],
+      expect.objectContaining({ model: 'llama-3.3-70b-instruct' })
+    );
   });
 });
