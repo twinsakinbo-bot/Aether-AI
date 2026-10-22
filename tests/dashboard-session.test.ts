@@ -89,3 +89,25 @@ describe('the sign-in page', () => {
     expect(login).toMatch(/confirmation link/i);
   });
 });
+
+describe('the allowance shown on the dashboard', () => {
+  const overview = read('src', 'components', 'dashboard', 'OverviewPanel.tsx');
+  const dashboard = read('src', 'components', 'dashboard', 'DashboardOverview.tsx');
+  const source = overview + dashboard;
+
+  it('tells an unknown allowance apart from a plan with no cap', () => {
+    // A missing quota and a plan with no monthly cap were both null, so a
+    // failed fetch reported an unlimited allowance. The free plan appeared
+    // to have no limit.
+    expect(source).toMatch(/undefined/);
+    expect(source).toMatch(/'Unlimited'/);
+  });
+
+  it('does not default a missing quota to a null allowance', () => {
+    expect(dashboard).toMatch(/quota \? quota\.remainingTokens : undefined/);
+  });
+
+  it('shows a dash when the allowance is not known', () => {
+    expect(source).toMatch(/return '—'/);
+  });
+});
