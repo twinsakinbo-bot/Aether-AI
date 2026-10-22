@@ -220,14 +220,11 @@ data: [DONE]`;
               <p>The response follows the OpenAI shape:</p>
               <CodeBlock code={chatResponse} language="json" label="Response" />
               <p>
-                Three headers tell you what happened behind the scene.{' '}
-                <code className="font-mono text-[13px]">x-aether-provider</code> names the
-                backend that served the request.{' '}
-                <code className="font-mono text-[13px]">x-aether-upstream-model</code> is
-                the model on that backend.{' '}
+                One header tells you what happened behind the scene.{' '}
                 <code className="font-mono text-[13px]">x-aether-substitute</code> is{' '}
                 <code className="font-mono text-[13px]">1</code> when a different model
-                answered than the one you asked for.
+                answered than the one you asked for, which happens when the model you
+                asked for was unavailable and the gateway moved to another one.
               </p>
             </Section>
 
@@ -257,8 +254,8 @@ data: [DONE]`;
       "object": "model",
       "owned_by": "aether",
       "aether": {
-        "name": "Llama 3 3 70b",
-        "provider": "vercel",
+        "name": "Llama 3.3 70b",
+        "vendor": "Meta",
         "tier": "balanced",
         "capabilities": ["chat", "tools"],
         "context_window": 131072,
@@ -273,8 +270,8 @@ data: [DONE]`;
                 label="Response"
               />
               <p>
-                <code className="font-mono text-[13px]">GET /providers</code> returns the
-                backends that are live, without the keys or the routing order.
+                The list does not name the backend that serves a model. The model id is
+                the contract, and it is the only thing you need.
               </p>
             </Section>
 
