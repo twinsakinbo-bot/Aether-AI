@@ -1,4 +1,4 @@
-import { createHmac, timingSafeEqual, createPublicKey, verify as verifySignature } from 'crypto';
+import { createHmac, createHash, timingSafeEqual, createPublicKey, verify as verifySignature } from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/db/prisma';
 
@@ -167,6 +167,95 @@ async function getJwks(): Promise<Jwk[]> {
   } finally {
     clearTimeout(timeout);
   }
+}
+
+/**
+ * Verifies a token by asking the auth server.
+ *
+ * The auth server is the authority on which tokens it issued and which secret
+ * or key signed them. Asking it removes every guess: the signing scheme, the
+ * key, the secret, the rotation. A project can be on either scheme, and a
+ * project that has rotated its secret will not be on the one this deployment
+ * has in its environment.
+ *
+ * It costs a round trip, so it is only used when the local check fails, and
+ * the verdict is cached briefly so a burst of requests does not turn into a
+ * burst of round trips.
+ */
+async function verifyViaAuthServer(token: string): Promise<VerifiedClaims | null> {
+  const base = supabaseAuthBase();
+  if (!base) return null;
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 5000);
+  try {
+    const res = await fetch(`${base}/auth/v1/user`, {
+      method: 'GET',
+      signal: controller.signal,
+      cache: 'no-store',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        apikey: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '',
+      },
+    });
+
+    if (!res.ok) return null;
+
+    // The auth server accepted the token, so the claims can be trusted. The
+    // payload is still read rather than the response body, so the subject
+    // matches what the rest of the code expects.
+    const parts = token.split('.');
+    if (parts.length !== 3) return null;
+
+    let payload: VerifiedClaims;
+    try {
+      payload = JSON.parse(base64UrlToBuffer(parts[1]).toString('utf8'));
+    } catch {
+      return null;
+    }
+
+    if (!payload.sub) return null;
+    if (typeof payload.exp === 'number' && payload.exp * 1000 <= Date.now()) return null;
+
+    return payload;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+/**
+ * The verdict cache for the auth-server fallback.
+ *
+ * The key is a hash of the token, so the token itself is never held in memory
+ * as a cache key.
+ */
+const authServerVerdicts = new Map<string, { at: number; claims: VerifiedClaims | null }>();
+const AUTH_SERVER_CACHE_TTL_MS = 60_000;
+const AUTH_SERVER_CACHE_MAX = 500;
+
+async function verifyToken(token: string): Promise<VerifiedClaims | null> {
+  const local = await verifySupabaseToken(token);
+  if (local) return local;
+
+  const key = createHash('sha256').update(token).digest('hex');
+  const cached = authServerVerdicts.get(key);
+  if (cached && Date.now() - cached.at < AUTH_SERVER_CACHE_TTL_MS) {
+    return cached.claims;
+  }
+
+  const claims = await verifyViaAuthServer(token);
+
+  if (authServerVerdicts.size >= AUTH_SERVER_CACHE_MAX) {
+    const oldest = [...authServerVerdicts.entries()].sort(
+      (a, b) => a[1].at - b[1].at
+    )[0];
+    if (oldest) authServerVerdicts.delete(oldest[0]);
+  }
+  authServerVerdicts.set(key, { at: Date.now(), claims });
+
+  return claims;
 }
 
 function base64UrlToBuffer(input: string): Buffer {
@@ -378,7 +467,7 @@ export async function resolveSession(req: NextRequest): Promise<Session> {
   const match = authHeader.match(/^Bearer\s+(\S+)$/i);
 
   if (match) {
-    const claims = await verifySupabaseToken(match[1]);
+    const claims = await verifyToken(match[1]);
     if (claims) {
       try {
         // The DB is the source of truth for plan — never the token payload.
