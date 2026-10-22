@@ -36,11 +36,26 @@ describe('the session provider', () => {
     expect(provider).toMatch(/event === 'SIGNED_OUT'/);
   });
 
-  it('refreshes a stale token before calling the session bad', () => {
-    // An access token that has simply expired is the common case, and the
-    // auth client refreshes it on a timer rather than on demand. Signing the
-    // user out on a stale token logs them out of a session that was fine.
-    expect(provider).toMatch(/refreshSession/);
+  it('never refreshes the token on its own', () => {
+    // Signing in replaces the refresh token and invalidates the old one. A
+    // tab that was open across the sign-in holds a refresh token that no
+    // longer works, and refreshing with it fails. The auth client responds to
+    // a failed refresh by signing the user out, which clears the session the
+    // fresh sign-in had just written. That is how signing in appeared to
+    // sign you out.
+    const validate = provider.slice(provider.indexOf('const validate'));
+    expect(validate).not.toMatch(/refreshSession/);
+  });
+
+  it('never signs the user out on its own', () => {
+    const validate = provider.slice(provider.indexOf('const validate'));
+    expect(validate).not.toMatch(/signOut/);
+  });
+
+  it('leaves the token lifecycle to the auth client', () => {
+    // The auth client refreshes a token that has expired, and signs out when
+    // a refresh genuinely fails.
+    expect(provider).toMatch(/event === 'SIGNED_OUT'/);
   });
 
   it('never holds a hardcoded token', () => {

@@ -56,35 +56,25 @@ export function DashboardSessionProvider({ children }: { children: ReactNode }) 
   }, []);
 
   /**
-   * Checks that the server still accepts the token.
+   * Checks that the server accepts the token, and does nothing else.
    *
-   * An access token that has expired is the common case, and the auth client
-   * refreshes it on a timer rather than on demand. So a 401 is refreshed and
-   * retried once before the session is called bad. Signing the user out on a
-   * token that was merely stale was the other half of the problem this fixed.
+   * This must not refresh and must not sign out. Signing in replaces the
+   * refresh token and invalidates the old one, so a tab that was open across
+   * the sign-in holds a refresh token that no longer works. Refreshing with it
+   * fails, and the auth client responds to a failed refresh by signing the
+   * user out, which clears the session the fresh sign-in had just written.
+   * That is how signing in appeared to sign you out.
+   *
+   * The auth client owns the token's lifecycle. It refreshes a token that has
+   * expired, and it signs out when a refresh genuinely fails. This probe only
+   * reports.
    */
   const validate = useCallback(async (token: string) => {
     try {
-      const check = async (value: string) =>
-        fetch('/api/me', {
-          headers: { Authorization: `Bearer ${value}` },
-          cache: 'no-store',
-        });
-
-      let res = await check(token);
-      if (res.status !== 401) return;
-
-      const client = getSupabase();
-      const refreshed = await client?.auth.refreshSession();
-      const fresh = refreshed?.data?.session?.access_token;
-
-      if (fresh && fresh !== token) {
-        res = await check(fresh);
-      }
-      if (res.status !== 401) return;
-
-      if (client) await client.auth.signOut();
-      setSession({ status: 'signed-out' });
+      await fetch('/api/me', {
+        headers: { Authorization: `Bearer ${token}` },
+        cache: 'no-store',
+      });
     } catch {
       // A network failure is not the server rejecting the token.
     }

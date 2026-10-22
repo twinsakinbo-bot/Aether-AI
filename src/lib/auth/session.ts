@@ -202,6 +202,32 @@ export interface VerifiedClaims {
 }
 
 /**
+ * Why a token was rejected.
+ *
+ * The reason is logged, never the token. A session that stops working with no
+ * explanation is the hardest kind of bug to chase, and the reason is the
+ * only thing that points at the cause.
+ */
+export type RejectReason =
+  | 'no-token'
+  | 'not-a-jwt'
+  | 'unreadable-header'
+  | 'unreadable-payload'
+  | 'unsupported-algorithm'
+  | 'no-jwks-keys'
+  | 'signature-mismatch'
+  | 'no-shared-secret'
+  | 'expired'
+  | 'no-subject';
+
+let lastRejectReason: RejectReason | null = null;
+
+/** The reason the most recent verification failed, for the logs. */
+export function lastReject(): RejectReason | null {
+  return lastRejectReason;
+}
+
+/**
  * Verifies a Supabase access token.
  *
  * Two signing schemes are in the wild and a project can be on either:
@@ -224,29 +250,42 @@ export interface VerifiedClaims {
  * session looks like from the outside.
  */
 export async function verifySupabaseToken(token: string): Promise<VerifiedClaims | null> {
+  const reject = (reason: RejectReason): null => {
+    lastRejectReason = reason;
+    return null;
+  };
+
+  lastRejectReason = null;
+
   const parts = token.split('.');
-  if (parts.length !== 3) return null;
+  if (parts.length !== 3) return reject('not-a-jwt');
   const [headerB64, payloadB64, signatureB64] = parts;
 
   let header: { alg?: string; kid?: string };
   try {
     header = JSON.parse(base64UrlToBuffer(headerB64).toString('utf8'));
   } catch {
-    return null;
+    return reject('unreadable-header');
   }
 
   const alg = (header.alg || '').toUpperCase();
 
   if (alg === 'HS256') {
-    return verifyWithSharedSecret(token, headerB64, payloadB64, signatureB64);
+    const claims = verifyWithSharedSecret(token, headerB64, payloadB64, signatureB64);
+    if (!claims) return reject('signature-mismatch');
+    return claims;
   }
 
   // Reject anything that is not an asymmetric algorithm — this prevents `none`
   // and HMAC confusion attacks against a public key. An HS256 token is
   // handled above, against the shared secret, never against a public key.
-  if (!['RS256', 'RS384', 'RS512', 'ES256', 'ES384', 'ES512'].includes(alg)) return null;
+  if (!['RS256', 'RS384', 'RS512', 'ES256', 'ES384', 'ES512'].includes(alg)) {
+    return reject('unsupported-algorithm');
+  }
 
   const keys = await getJwks();
+  if (keys.length === 0) return reject('no-jwks-keys');
+
   // Every published key is tried, not only the one the token names.
   //
   // The `kid` in the header is a hint, and a project that has rotated its
@@ -255,17 +294,18 @@ export async function verifySupabaseToken(token: string): Promise<VerifiedClaims
   // cryptographically, so trying all of them is no less safe, and it is the
   // difference between a session working and a session being rejected.
   const verified = keys.some((k) => verifyJwtSignature(token, k));
-  if (!verified) return null;
+  if (!verified) return reject('signature-mismatch');
 
   let payload: VerifiedClaims;
   try {
     payload = JSON.parse(base64UrlToBuffer(payloadB64).toString('utf8'));
   } catch {
-    return null;
+    return reject('unreadable-payload');
   }
 
-  if (!payload.sub || typeof payload.exp !== 'number') return null;
-  if (payload.exp * 1000 <= Date.now()) return null;
+  if (!payload.sub) return reject('no-subject');
+  if (typeof payload.exp !== 'number') return reject('no-subject');
+  if (payload.exp * 1000 <= Date.now()) return reject('expired');
 
   return payload;
 }
@@ -348,6 +388,11 @@ export async function resolveSession(req: NextRequest): Promise<Session> {
         };
       }
     }
+
+    // A token was sent and it was not accepted. The reason is logged, never
+    // the token, because a session that stops working with no explanation is
+    // the hardest kind of bug to chase.
+    console.warn(`[Auth] A bearer token was rejected: ${lastRejectReason ?? 'unknown'}.`);
   }
 
   return {
