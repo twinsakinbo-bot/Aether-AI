@@ -83,12 +83,35 @@ export async function resolveModel(slug: string): Promise<ResolvedModel | null> 
 }
 
 /**
+ * The base score for each tier, before the request is taken into account.
+ *
+ * A balanced model is the sensible default for a request that says nothing
+ * about what it needs. Quality is a close second. Fast models are the
+ * cheapest, and vision and reasoning are only right when the request asks
+ * for them.
+ */
+const TIER_BASE_SCORE: Record<string, number> = {
+  balanced: 40,
+  quality: 35,
+  fast: 30,
+  vision: 25,
+  reasoning: 25,
+};
+
+/**
  * Chooses a model when the caller did not name one.
  *
  * The signals are deliberately few. Vision wins if the request carries images.
  * Reasoning wins if the caller asked for a reasoning budget. Otherwise the
  * balanced tier is the default, because it is the tier we seeded to be good
  * enough for most work without being needlessly expensive.
+ *
+ * The tiebreak matters more than it looks. Every free model lands in the
+ * fast tier, because free models are cheap, so the tier alone cannot order
+ * them and an earlier version picked one at random. Context window and
+ * capability count break the tie, which is what a person would do: a model
+ * with a large context and tool support is the better default than a small
+ * one with neither, at the same price.
  */
 export async function autoSelectModel(input: {
   hasImages?: boolean;
@@ -113,20 +136,30 @@ export async function autoSelectModel(input: {
     .filter((row) => row.provider?.isEnabled !== false)
     .map((row) => {
       const caps = (row.capabilities || '').split(',').map((c) => c.trim());
-      let score = 0;
+      let score = TIER_BASE_SCORE[row.tier] ?? 25;
 
+      // What the request asks for.
       if (input.hasImages) {
         if (caps.includes('vision')) score += 100;
-        else score -= 20;
+        else score -= 40;
       }
       if (input.wantsReasoning) {
         if (row.tier === 'reasoning') score += 100;
-        else if (row.tier === 'fast') score -= 30;
+        else if (row.tier === 'fast') score -= 25;
       }
-      if (input.prefersFree && row.isFree) score += 25;
+      if (input.prefersFree && row.isFree) score += 15;
 
-      // Within a tier, cheaper is the safer default.
-      score += Math.max(0, 20 - row.inputPricePerMillion * 4);
+      // More usable context is better at the same price. The scale is
+      // logarithmic, because the difference between 4K and 32K matters and
+      // the difference between 256K and 512K does not.
+      score += Math.min(20, Math.log10(Math.max(1, row.contextWindow)) * 3.5);
+
+      // A model that can call tools and reason is more broadly useful.
+      if (caps.includes('tools')) score += 3;
+      if (caps.includes('reasoning')) score += 2;
+
+      // Cheaper is the last tiebreaker, never the main signal.
+      score += Math.max(0, 10 - row.inputPricePerMillion * 3);
 
       return { row, score };
     });
