@@ -629,6 +629,32 @@ async function bootstrapCatalogIfEmpty(): Promise<void> {
   await bootstrapInFlight.catch(() => undefined);
 }
 
+/**
+ * Takes a published model out of the catalogue.
+ *
+ * A provider can list a model in its catalogue and then stop serving it, and
+ * the listing stays until the next sync. When that happens at request time
+ * the entry is worthless: the catalogue maps the slug to one provider, so if
+ * that provider will not serve the model, nothing will. Taking it out stops
+ * the automatic picker from choosing it again.
+ */
+export async function disableModel(slug: string, providerName: string): Promise<void> {
+  try {
+    const model = await prisma.gatewayModel.findUnique({
+      where: { slug },
+      select: { id: true, provider: { select: { name: true } } },
+    });
+    if (!model || model.provider.name !== providerName) return;
+
+    await prisma.gatewayModel.update({
+      where: { id: model.id },
+      data: { isEnabled: false, isAutoSelectable: false },
+    });
+  } catch {
+    // Failing to tidy the catalogue must not fail the request.
+  }
+}
+
 /** The published catalogue, joined with its provider. */
 export async function listCatalog(options?: { includeDisabled?: boolean }) {
   // Kick off a build when the catalogue is empty, without blocking the read.

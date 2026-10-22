@@ -2,6 +2,7 @@ import { prisma } from '@/lib/db/prisma';
 import { AIProvider, AIResponse, AIStreamChunk, GenerationOptions, Message } from '@/lib/ai/types';
 import { PermanentProviderError, TemporaryProviderError, isRetryableError } from '@/lib/ai/errors';
 import { buildProviderClient, getProviderByName } from './providers';
+import { disableModel } from './catalog';
 
 /**
  * The gateway router.
@@ -250,6 +251,16 @@ export async function routeGenerate(
       };
     } catch (err: unknown) {
       lastError = err as Error;
+
+      // A 404 from a provider means it will not serve this model, even
+      // though it still lists it. The catalogue entry points at that
+      // provider, so it is taken out rather than tried again on every
+      // request.
+      const status = (err as { statusCode?: number }).statusCode;
+      if (status === 404) {
+        void disableModel(candidate.model.slug, candidate.provider.name);
+      }
+
       if (!isRetryableError(err)) throw err;
     }
   }
@@ -297,6 +308,13 @@ export async function* routeStream(
       return;
     } catch (err: unknown) {
       lastError = err as Error;
+
+      // See the note in routeGenerate. A provider that has stopped serving
+      // the model is taken out of the catalogue.
+      const status = (err as { statusCode?: number }).statusCode;
+      if (status === 404) {
+        void disableModel(candidate.model.slug, candidate.provider.name);
+      }
 
       if (emitted) {
         yield {

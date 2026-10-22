@@ -1,5 +1,5 @@
 import { AIProvider, AIResponse, AIStreamChunk, GenerationOptions, Message } from '../types';
-import { PermanentProviderError, TemporaryProviderError } from '../errors';
+import { PermanentProviderError, TemporaryProviderError, isFailoverStatus } from '../errors';
 import { toOpenAITools } from '../tools';
 
 export abstract class BaseOpenAIProvider implements AIProvider {
@@ -100,7 +100,8 @@ export abstract class BaseOpenAIProvider implements AIProvider {
 
       if (!response.ok) {
         const errorText = await response.text().catch(() => '');
-        if (response.status === 429 || response.status >= 500) {
+        if (isFailoverStatus(response.status)) {
+          // The request itself was fine, so another backend can serve it.
           throw new TemporaryProviderError(
             `Provider ${this.name} returned status ${response.status}: ${errorText}`,
             this.name,
@@ -216,7 +217,7 @@ export abstract class BaseOpenAIProvider implements AIProvider {
 
     if (!response.ok) {
       const errorText = await response.text().catch(() => '');
-      if (response.status === 429 || response.status >= 500) {
+      if (isFailoverStatus(response.status)) {
         throw new TemporaryProviderError(
           `Provider ${this.name} stream error ${response.status}: ${errorText}`,
           this.name,
