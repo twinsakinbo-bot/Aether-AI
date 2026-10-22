@@ -26,15 +26,18 @@ export interface CreatedApiKey {
   key: string;
 }
 
-/** The allowance and consumption of the caller's plan. */
+/**
+ * The allowance and consumption of the caller's plan.
+ *
+ * Tokens are the only limit. `usedRequests` is a statistic, the number of
+ * calls made this period, not a ceiling.
+ */
 export interface QuotaSnapshot {
   planSlug: string;
   monthlyTokens: number;
-  monthlyRequests: number;
   usedTokens: number;
-  usedRequests: number;
   remainingTokens: number;
-  remainingRequests: number;
+  usedRequests: number;
   periodStart: string;
   periodEnd: string;
 }

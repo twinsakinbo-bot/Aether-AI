@@ -35,10 +35,11 @@ describe('the free allowance the page advertises is the one the gateway enforces
     expect(page).toMatch(/1,000,000/);
   });
 
-  it('quotes the enforced free request ceiling', () => {
+  it('quotes the enforced free token ceiling and nothing else', () => {
     const free = DEFAULT_PLAN_LIMITS.free;
-    expect(free.requests).toBe(1_000);
-    expect(page).toMatch(/1,000/);
+    expect(free.tokens).toBe(1_000_000);
+    // A plan caps tokens and nothing else.
+    expect(Object.keys(free)).toEqual(['tokens']);
   });
 
   it('the pricing page quotes the same free allowance as the landing page', () => {
@@ -48,7 +49,6 @@ describe('the free allowance the page advertises is the one the gateway enforces
   it('the seeded plan row carries the same ceiling', () => {
     const seed = read('prisma', 'seed.mjs');
     expect(seed).toMatch(/monthlyTokens:\s*1_000_000/);
-    expect(seed).toMatch(/monthlyRequests:\s*1_000/);
   });
 });
 
@@ -204,9 +204,9 @@ describe('the landing page avoids clone boilerplate', () => {
 });
 
 describe('the plan catalog sanity', () => {
-  it('has the three advertised tiers', () => {
+  it('has the advertised tiers', () => {
     const plans = read('prisma', 'seed.mjs');
-    for (const slug of ['free', 'pro', 'team']) {
+    for (const slug of ['free', 'starter', 'pro', 'business', 'enterprise']) {
       expect(plans).toContain(`slug: '${slug}'`);
     }
   });

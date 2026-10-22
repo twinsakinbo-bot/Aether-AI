@@ -374,20 +374,27 @@ data: [DONE]`;
             {/* Limits */}
             <Section id="limits" title="Limits" icon={Gauge}>
               <p>
-                The free plan comes with a million tokens and a thousand requests a
-                month, per account, resetting on the first of the month in UTC. The
-                allowance is checked before the request is sent, so a request that would
-                push you over the ceiling is refused with a 402 and the remaining
+                The free plan comes with a million tokens a month, per account,
+                resetting on the first of the month in UTC. The allowance is
+                checked before the request is sent, so a request that would push
+                you over the ceiling is refused with a 402 and the remaining
                 balance rather than being sent and billed.
               </p>
               <p>
-                Tokens are counted from what the provider reports, not from an estimate.
-                The usage page in your dashboard shows the running total, a daily
-                breakdown, and every request with the backend that served it.
+                Tokens are the only limit. The number of calls is shown in your
+                usage as a count, but a plan does not cap it, so a caller who
+                sends many small requests is not charged more than one who sends
+                a few large ones.
               </p>
               <p>
-                There is also a short window rate limit of 120 requests per minute per
-                address. It returns a 429 with the number of seconds to wait.
+                Tokens are counted from what the provider reports, not from an
+                estimate. The usage page in your dashboard shows the running
+                total, a daily breakdown, and every request with the backend
+                that served it.
+              </p>
+              <p>
+                There is also a short window rate limit of 120 requests per minute
+                per address. It returns a 429 with the number of seconds to wait.
               </p>
             </Section>
           </div>

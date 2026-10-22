@@ -1,76 +1,115 @@
 import Link from 'next/link';
-import { prisma } from '@/lib/db/prisma';
-import { Logo } from '@/components/ui/Logo';
-import { MarkdownRenderer } from '@/components/chat/MarkdownRenderer';
+import { ArrowRight, BookOpen, Cpu, Wallet } from 'lucide-react';
+import { GatewayShell } from '@/components/site/GatewayShell';
 
-export const dynamic = 'force-dynamic';
-export const runtime = 'nodejs';
+/**
+ * The shared link route.
+ *
+ * Shared transcripts belonged to a version of the product that kept the
+ * exchanges on its own servers. A gateway does not keep them: a request goes
+ * out to a provider and the response comes back to the caller, so there is
+ * nothing here for a link to point at.
+ *
+ * The route stays so that a link saved from the old site lands on an
+ * explanation rather than an error.
+ */
 
-interface SharedMessage {
-  id: string;
-  role: string;
-  content: string;
-}
-
-export default async function SharedChatPage({
+export default async function SharedLinkPage({
   params,
 }: {
   params: Promise<{ shareId: string }>;
 }) {
   const { shareId } = await params;
 
-  let conversation: { title: string; messages: SharedMessage[] } | null = null;
-  try {
-    const found = await prisma.conversation.findFirst({
-      where: { shareId, isPublic: true },
-      include: { messages: { orderBy: { createdAt: 'asc' } } },
-    });
-    if (found) {
-      conversation = { title: found.title, messages: found.messages };
-    }
-  } catch {
-    conversation = null;
-  }
+  const PLACES = [
+    {
+      title: 'Model catalogue',
+      href: '/models',
+      icon: Cpu,
+      what: 'Every published model, with the price and the context window.',
+    },
+    {
+      title: 'Documentation',
+      href: '/docs',
+      icon: BookOpen,
+      what: 'The endpoint, the request body, the headers, and the error codes.',
+    },
+    {
+      title: 'Pricing',
+      href: '/pricing',
+      icon: Wallet,
+      what: 'The monthly token and request allowance on each plan.',
+    },
+  ];
 
   return (
-    <div className="min-h-screen bg-[#fafafa] dark:bg-[#0a0a0a] text-slate-900 dark:text-[#ededed]">
-      <header className="h-14 px-6 flex items-center justify-between border-b border-slate-200 dark:border-white/[0.06]">
-        <Link href="/" className="flex items-center gap-2.5">
-          <Logo size="sm" />
-          <span className="text-sm font-semibold tracking-tight">Aether</span>
-        </Link>
-        <span className="text-[11px] uppercase tracking-wider text-slate-400">Shared chat</span>
-      </header>
+    <GatewayShell width="narrow">
+      <div className="py-16 sm:py-24">
+        <header className="mb-10">
+          <p
+            className="text-[11px] font-mono uppercase tracking-wider mb-3"
+            style={{ color: 'var(--accent)' }}
+          >
+            Shared link
+          </p>
+          <h1 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight mb-5">
+            There is no transcript to show
+          </h1>
+          <p
+            className="text-sm sm:text-base leading-relaxed max-w-[58ch]"
+            style={{ color: 'var(--text-secondary)' }}
+          >
+            Aether is an API gateway. A request goes out to the provider the
+            gateway picks and the response comes back to your application. The
+            prompt is not stored on this side, so there is no exchange for a
+            link to point at.
+          </p>
+          <p
+            className="text-sm sm:text-base leading-relaxed max-w-[58ch] mt-4"
+            style={{ color: 'var(--text-secondary)' }}
+          >
+            Shared transcripts were a feature of an earlier version of the
+            product. They are not part of the gateway.
+          </p>
+        </header>
 
-      <main className="max-w-3xl mx-auto px-6 py-10">
-        {!conversation ? (
-          <div className="text-center py-24">
-            <h1 className="text-lg font-medium mb-2">This conversation is unavailable</h1>
-            <p className="text-sm text-slate-500 dark:text-[#8a8a8a]">
-              The link may have been revoked or never existed.
-            </p>
-          </div>
-        ) : (
-          <>
-            <h1 className="text-xl font-medium tracking-tight mb-8">{conversation.title}</h1>
-            <div className="space-y-8">
-              {conversation.messages.map((msg) =>
-                msg.role === 'user' ? (
-                  <div key={msg.id} className="flex justify-end">
-                    <div className="max-w-[80%] rounded-2xl bg-slate-100 dark:bg-[#1e1e1e] px-5 py-2.5 text-sm whitespace-pre-wrap leading-relaxed">
-                      {msg.content}
-                    </div>
-                  </div>
-                ) : (
-                  <div key={msg.id} className="text-sm leading-relaxed">
-                    <MarkdownRenderer content={msg.content} />
-                  </div>
-                )
-              )}
-            </div>
-          </>
-        )}
-      </main>
-    </div>
+        <ul className="space-y-2.5">
+          {PLACES.map((place) => {
+            const Icon = place.icon;
+            return (
+              <li key={place.href}>
+                <Link href={place.href} className="aether-card p-4 flex items-start gap-3.5">
+                  <Icon
+                    className="w-4 h-4 mt-0.5 shrink-0"
+                    style={{ color: 'var(--accent)' }}
+                    aria-hidden="true"
+                  />
+                  <span className="min-w-0 flex-1">
+                    <span className="font-display text-[14px] font-semibold block mb-0.5">
+                      {place.title}
+                    </span>
+                    <span
+                      className="block text-[12.5px] leading-relaxed"
+                      style={{ color: 'var(--text-secondary)' }}
+                    >
+                      {place.what}
+                    </span>
+                  </span>
+                  <ArrowRight
+                    className="w-4 h-4 mt-0.5 shrink-0"
+                    style={{ color: 'var(--text-muted)' }}
+                    aria-hidden="true"
+                  />
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+
+        <p className="mt-8 font-mono text-[11px]" style={{ color: 'var(--text-muted)' }}>
+          Link id: {shareId}
+        </p>
+      </div>
+    </GatewayShell>
   );
 }

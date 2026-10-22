@@ -1,6 +1,6 @@
 import { AIProvider, AIResponse, AIStreamChunk, GenerationOptions, Message } from '../types';
 import { PermanentProviderError, TemporaryProviderError, isFailoverStatus } from '../errors';
-import { toOpenAITools } from '../tools';
+import { toOpenAITools } from '../tool-schema';
 
 export abstract class BaseOpenAIProvider implements AIProvider {
   public abstract readonly name: string;

@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { ArrowRight, Check, Plus } from 'lucide-react';
 import { GatewayShell } from '@/components/site/GatewayShell';
+import { PLANS as PLAN_CATALOG } from '@/lib/billing/plans';
 
 export const metadata: Metadata = {
   title: 'Pricing',
@@ -13,7 +14,7 @@ export const metadata: Metadata = {
  * The pricing page.
  *
  * The numbers come from the limits the gateway actually enforces, which live
- * in `lib/gateway/usage.ts`. The free plan there is one million tokens and a
+ * in `lib/billing/plans.ts`. The free plan there is one million tokens and a
  * thousand requests a month, and that is the number shown here.
  *
  * Everything on this page is about the allowance. The endpoint, the model
@@ -22,98 +23,62 @@ export const metadata: Metadata = {
  * code.
  */
 
-interface Plan {
-  id: string;
-  name: string;
-  price: number;
-  tokens: number;
-  requests: number;
-  summary: string;
-  includes: string[];
-  featured?: boolean;
-}
+/**
+ * The plan numbers come from `lib/billing/plans.ts`, which is the same
+ * catalogue the gateway enforces. A price on this page and the ceiling that
+ * is actually applied cannot drift apart, because they are the same value.
+ */
+const PLANS = PLAN_CATALOG.map((plan) => ({
+  id: plan.id,
+  name: plan.name,
+  price: plan.price,
+  tokens: plan.monthlyTokens,
+  summary: plan.description,
+  includes: plan.features,
+  featured: plan.popular,
+  reachesPaidModels: plan.reachesPaidModels,
+}));
 
-const PLANS: Plan[] = [
-  {
-    id: 'free',
-    name: 'Free',
-    price: 0,
-    tokens: 1_000_000,
-    requests: 1_000,
-    summary: 'For a side project, or for finding out whether the gateway fits.',
-    includes: [
-      'Every free model in the catalogue',
-      'Automatic routing with "auto"',
-      'Failover to the next backend',
-      'An API key you can revoke',
-    ],
-  },
-  {
-    id: 'pro',
-    name: 'Pro',
-    price: 20,
-    tokens: 10_000_000,
-    requests: 50_000,
-    summary: 'For an app that sends LLM calls every day.',
-    includes: [
-      'Everything in the Free plan',
-      'Your base URL, your key, and your model ids stay the same',
-    ],
-    featured: true,
-  },
-  {
-    id: 'team',
-    name: 'Team',
-    price: 40,
-    tokens: 50_000_000,
-    requests: 500_000,
-    summary: 'For a product that has outgrown the free allowance.',
-    includes: [
-      'Everything in the Pro plan',
-      'Fifty times the token allowance of the Free plan',
-    ],
-  },
-];
+/** Formats a token allowance the way a person would read it. */
+function formatAllowance(value: number): string {
+  return value.toLocaleString('en-US');
+}
 
 const COMPARISON: { label: string; values: string[] }[] = [
   {
     label: 'Price per month',
-    values: ['$0', '$20', '$40'],
+    values: PLANS.map((plan) => (plan.price === 0 ? '$0' : `$${plan.price}`)),
   },
   {
     label: 'Token allowance',
-    values: ['1,000,000', '10,000,000', '50,000,000'],
-  },
-  {
-    label: 'Request allowance',
-    values: ['1,000', '50,000', '500,000'],
+    values: PLANS.map((plan) => formatAllowance(plan.tokens)),
   },
   {
     label: 'Free models',
-    values: ['Included', 'Included', 'Included'],
+    values: PLANS.map(() => 'Included'),
   },
   {
     label: 'Metered models',
-    values: ['Not included', 'Included', 'Included'],
+    values: PLANS.map((plan) => (plan.reachesPaidModels ? 'Included' : 'Not included')),
   },
   {
     label: 'Automatic routing with "auto"',
-    values: ['Included', 'Included', 'Included'],
+    values: PLANS.map(() => 'Included'),
   },
   {
     label: 'Failover to the next backend',
-    values: ['Included', 'Included', 'Included'],
+    values: PLANS.map(() => 'Included'),
   },
   {
     label: 'A log of every call and the backend that served it',
-    values: ['Included', 'Included', 'Included'],
+    values: PLANS.map(() => 'Included'),
   },
 ];
 
 const FAQ: { q: string; a: string }[] = [
   {
     q: 'What counts against the allowance?',
-    a: 'Tokens and requests. Tokens are the number the provider reports for the call, the prompt plus the completion, and not an estimate. Requests are the calls that reached a backend. Both are counted per account and reset on the first of the month in UTC.',
+    a: 'Tokens, and only tokens. They are the number the provider reports for the call, the prompt plus the completion, and not an estimate. The number of calls is shown in your usage as a count, but it is not a limit, so a caller who sends many small requests is not penalised over one who sends a few large ones.',
   },
   {
     q: 'What happens when the allowance is used up?',
@@ -125,7 +90,7 @@ const FAQ: { q: string; a: string }[] = [
   },
   {
     q: 'Which models can the free plan call?',
-    a: 'The free ones. The catalogue marks every model with the price its own provider charges, and the free plan reaches the models priced at nothing. Asking for a metered model on the free plan is refused with a 402 before it reaches a provider, and the same request on Pro or Team goes through.',
+    a: 'The free ones. The catalogue marks every model with the price its own provider charges, and the free plan reaches the models priced at nothing. Asking for a metered model on the free plan is refused with a 402 before it reaches a provider, and the same request on a paid plan goes through.',
   },
   {
     q: 'Do I pay the per-model price on top of the plan?',
@@ -143,7 +108,7 @@ const FAQ: { q: string; a: string }[] = [
 
 export default function PricingPage() {
   return (
-    <GatewayShell width="wide">
+    <GatewayShell width="full">
       <div className="pt-14 sm:pt-20 pb-24 sm:pb-32">
         {/* ------------------------------------------------------- heading */}
         <div className="max-w-2xl">
@@ -160,15 +125,15 @@ export default function PricingPage() {
             className="text-[15px] sm:text-[17px] leading-relaxed max-w-[58ch]"
             style={{ color: 'var(--text-secondary)' }}
           >
-            That is the whole free plan: 1,000,000 tokens and 1,000 requests a
-            month, with no card. The paid plans raise the allowance and change
-            nothing about the API. Your base URL, your key, and your model ids
-            are the same on all three.
+            That is the whole free plan: 1,000,000 tokens a month, with no card.
+            The paid plans raise the allowance and change nothing about the API.
+            Your base URL, your key, and your model ids are the same on every
+            plan, and tokens are the only thing any of them caps.
           </p>
         </div>
 
         {/* ---------------------------------------------------- plan cards */}
-        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4 mt-14">
+        <div className="grid sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3 mt-14">
           {PLANS.map((plan) => (
             <div
               key={plan.id}
@@ -215,7 +180,7 @@ export default function PricingPage() {
                 {plan.tokens.toLocaleString('en-US')} tokens a month
               </p>
 
-              <dl className="grid grid-cols-2 gap-3 mb-7">
+              <dl className="mb-7">
                 <div
                   className="rounded-xl border px-3 py-2.5"
                   style={{ borderColor: 'var(--border-color)', background: 'var(--bg-main)' }}
@@ -224,24 +189,10 @@ export default function PricingPage() {
                     className="text-[10px] font-mono uppercase tracking-wider mb-1"
                     style={{ color: 'var(--text-muted)' }}
                   >
-                    Tokens
+                    Tokens a month
                   </dt>
                   <dd className="font-display text-[15px] font-semibold tabular-nums">
                     {plan.tokens.toLocaleString('en-US')}
-                  </dd>
-                </div>
-                <div
-                  className="rounded-xl border px-3 py-2.5"
-                  style={{ borderColor: 'var(--border-color)', background: 'var(--bg-main)' }}
-                >
-                  <dt
-                    className="text-[10px] font-mono uppercase tracking-wider mb-1"
-                    style={{ color: 'var(--text-muted)' }}
-                  >
-                    Requests
-                  </dt>
-                  <dd className="font-display text-[15px] font-semibold tabular-nums">
-                    {plan.requests.toLocaleString('en-US')}
                   </dd>
                 </div>
               </dl>

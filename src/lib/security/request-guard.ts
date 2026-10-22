@@ -1,19 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { checkRateLimit, getClientIp } from './rate-limiter';
 import { resolveSession, type Session } from '../auth/session';
-import { getEntitlements, isOverLimit, remainingQuota } from '../usage/metering';
+import { getQuota } from '../gateway/usage';
 
 /**
  * Guards for endpoints that spend money.
  *
- * `/api/chat` was the only rate-limited route in the application. TTS,
- * transcription, and billing checkout all sat completely open, while all three
- * proxy a paid upstream provider on the caller's behalf. Unauthenticated, a
- * single script could drive unbounded spend on the deployment's keys with no
- * throttle, no identity, and no quota.
- *
- * This centralises the policy so every expensive route gets the same treatment
- * instead of each one re-implementing (or forgetting) it:
+ * Every route that proxies a paid upstream provider on the caller's behalf
+ * goes through this, so the policy is the same everywhere instead of each
+ * route re-implementing it, or forgetting it:
  *   - a per-identity rate limit keyed on the session owner, not just the IP, so
  *     one abusive host does not lock out a whole NAT'd office and one user
  *     cannot bypass the limit by rotating addresses
@@ -78,16 +73,18 @@ export async function guardExpensiveRequest(
     };
   }
 
-  if (enforceQuota) {
-    const entitlements = await getEntitlements(session);
-    if (isOverLimit(entitlements)) {
+  if (enforceQuota && session.userId) {
+    // The gateway's own metering, so a guard on a paid route and the gateway
+    // itself read the same allowance.
+    const quota = await getQuota(session.userId, session.plan || 'free');
+    if (quota.remainingTokens <= 0) {
       return {
         ok: false,
         response: NextResponse.json(
           {
             error: 'You have reached your plan limit. Upgrade to continue.',
             code: 'plan_limit',
-            entitlements: { ...entitlements, remaining: remainingQuota(entitlements) },
+            entitlements: { ...quota, remaining: { tokens: quota.remainingTokens } },
           },
           { status: 402 }
         ),

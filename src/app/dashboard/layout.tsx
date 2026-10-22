@@ -4,8 +4,7 @@ import { Logo } from '@/components/ui/Logo';
 import { ThemeToggle } from '@/components/theme/ThemeToggle';
 import { DashboardSessionProvider } from '@/components/dashboard/DashboardSessionProvider';
 import { AuthGate } from '@/components/dashboard/AuthGate';
-import { DashboardNav } from '@/components/dashboard/DashboardNav';
-import { DashboardAccount } from '@/components/dashboard/DashboardAccount';
+import { DashboardSidebar } from '@/components/dashboard/DashboardSidebar';
 
 export const metadata: Metadata = {
   title: 'Dashboard',
@@ -15,8 +14,10 @@ export const metadata: Metadata = {
 /**
  * The dashboard shell.
  *
- * It is deliberately not the marketing header. Someone inside the dashboard is
- * working, so the chrome is one compact bar and a sub-navigation strip.
+ * It is deliberately not the marketing header. Someone inside the dashboard
+ * is working, so the chrome is a compact bar and a sidebar. The sidebar is
+ * where the playground lives, along with the account pages and the links a
+ * developer needs while building.
  */
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   return (
@@ -29,7 +30,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
       <DashboardSessionProvider>
         <header
-          className="relative z-10 border-b aether-glass"
+          className="relative z-10 border-b aether-glass sticky top-0"
           style={{ borderColor: 'var(--border-color)' }}
         >
           <div className="w-full max-w-6xl mx-auto px-5 sm:px-8 h-14 flex items-center justify-between gap-3">
@@ -47,16 +48,20 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             </div>
 
             <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-              <DashboardAccount />
               <ThemeToggle />
             </div>
           </div>
         </header>
 
-        <DashboardNav />
-
         <main className="relative z-10 flex-1 w-full max-w-6xl mx-auto px-5 sm:px-8 py-6 sm:py-8">
-          <AuthGate>{children}</AuthGate>
+          <AuthGate>
+            <div className="flex flex-col lg:flex-row gap-8 lg:gap-10">
+              <DashboardSidebar />
+              <div className="flex-1 min-w-0">
+                {children}
+              </div>
+            </div>
+          </AuthGate>
         </main>
       </DashboardSessionProvider>
     </div>

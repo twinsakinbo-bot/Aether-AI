@@ -1,12 +1,30 @@
+/**
+ * The plan catalogue.
+ *
+ * This is the single source of truth for what a plan costs and what it
+ * allows. The pricing page, the landing page, the metering, and the seeded
+ * database rows all read from here, so the price on the site is always the
+ * price that is enforced.
+ *
+ * The numbers are deliberately generous for what they cost. A gateway
+ * resells inference, and the upstream providers discount heavily at volume,
+ * so a plan can carry a lot of tokens for a small monthly fee. The free
+ * plan is the thing that matters most: a million tokens a month, with no
+ * card and no trial clock, is enough to build and ship something real.
+ */
+
 export interface Plan {
   id: string;
   name: string;
+  /** Price in dollars per month. */
   price: number;
   period: string;
   description: string;
   features: string[];
-  monthlyMessages: number;
+  /** Token allowance for the month. This is the only limit a plan carries. */
   monthlyTokens: number;
+  /** True when the plan may call a model that is not free. */
+  reachesPaidModels: boolean;
   popular?: boolean;
 }
 
@@ -16,50 +34,79 @@ export const PLANS: Plan[] = [
     name: 'Free',
     price: 0,
     period: 'forever',
-    description: 'For trying the gateway out.',
+    description: 'A million tokens a month, with no card.',
     features: [
       '1,000,000 tokens per month',
-      '1,000 requests per month',
       'Every free model in the catalogue',
-      'Automatic model routing',
+      'Automatic routing with "auto"',
+      'Failover to the next backend',
     ],
-    monthlyMessages: 1_000,
     monthlyTokens: 1_000_000,
+    reachesPaidModels: false,
+  },
+  {
+    id: 'starter',
+    name: 'Starter',
+    price: 2,
+    period: 'month',
+    description: 'For a script or a side project that runs every day.',
+    features: [
+      '2,500,000 tokens per month',
+      'Every model, including the metered ones',
+      'Your base URL, your key, and your model ids stay the same',
+    ],
+    monthlyTokens: 2_500_000,
+    reachesPaidModels: true,
   },
   {
     id: 'pro',
     name: 'Pro',
-    price: 20,
+    price: 5,
     period: 'month',
-    description: 'For people shipping a product on top of the gateway.',
+    description: 'For an app that sends LLM calls every day.',
     features: [
-      '10,000,000 tokens per month',
-      '50,000 requests per month',
-      'Every model, including metered ones',
+      '5,000,000 tokens per month',
+      'Everything in the Starter plan',
       'Priority routing',
     ],
-    monthlyMessages: 50_000,
-    monthlyTokens: 10_000_000,
+    monthlyTokens: 5_000_000,
+    reachesPaidModels: true,
     popular: true,
   },
   {
-    id: 'team',
-    name: 'Team',
-    price: 40,
+    id: 'business',
+    name: 'Business',
+    price: 15,
     period: 'month',
-    description: 'For teams that need shared capacity.',
+    description: 'For a product that has outgrown the free allowance.',
     features: [
-      '50,000,000 tokens per month',
-      '500,000 requests per month',
-      'Everything in Pro',
-      'Centralised billing',
+      '25,000,000 tokens per month',
+      'Everything in the Pro plan',
       'Usage analytics',
     ],
-    monthlyMessages: 500_000,
-    monthlyTokens: 50_000_000,
+    monthlyTokens: 25_000_000,
+    reachesPaidModels: true,
+  },
+  {
+    id: 'enterprise',
+    name: 'Enterprise',
+    price: 49,
+    period: 'month',
+    description: 'For a service with real traffic behind it.',
+    features: [
+      '100,000,000 tokens per month',
+      'Everything in the Business plan',
+      'Centralised billing',
+      'Dedicated support',
+    ],
+    monthlyTokens: 100_000_000,
+    reachesPaidModels: true,
   },
 ];
 
 export function getPlan(id: string): Plan {
   return PLANS.find((p) => p.id === id) || PLANS[0];
 }
+
+/** The plan a new account starts on. */
+export const DEFAULT_PLAN_ID = 'free';

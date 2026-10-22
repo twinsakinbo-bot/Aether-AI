@@ -1,0 +1,82 @@
+import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'fs';
+import path from 'path';
+
+const repoRoot = path.resolve(__dirname, '..');
+const read = (...p: string[]) => readFileSync(path.join(repoRoot, ...p), 'utf8');
+
+/**
+ * Navigation.
+ *
+ * The site header is for people who have not signed in. The dashboard has
+ * its own sidebar, and the playground lives there rather than in the header,
+ * because the playground only makes sense to somebody who already has an
+ * account and a key.
+ */
+
+const header = read('src', 'components', 'site', 'SiteHeader.tsx');
+
+describe('the site header', () => {
+  it('does not carry the playground', () => {
+    // The playground needs an account, so it belongs in the dashboard.
+    const navBlock = header.slice(
+      header.indexOf('const NAV'),
+      header.indexOf('];', header.indexOf('const NAV'))
+    );
+    expect(navBlock).not.toContain('/playground');
+  });
+
+  it('carries the pages a visitor needs', () => {
+    const navBlock = header.slice(
+      header.indexOf('const NAV'),
+      header.indexOf('];', header.indexOf('const NAV'))
+    );
+    expect(navBlock).toContain('/models');
+    expect(navBlock).toContain('/docs');
+    expect(navBlock).toContain('/pricing');
+  });
+
+  it('links a signed-in visitor to their keys', () => {
+    expect(header).toContain('/dashboard/api-keys');
+  });
+});
+
+describe('the dashboard sidebar', () => {
+  const sidebar = read('src', 'components', 'dashboard', 'DashboardSidebar.tsx');
+
+  it('carries the playground', () => {
+    expect(sidebar).toContain('/playground');
+  });
+
+  it('carries the account pages', () => {
+    expect(sidebar).toContain('/dashboard/api-keys');
+    expect(sidebar).toContain('/dashboard/usage');
+  });
+
+  it('carries the pages a developer needs while building', () => {
+    expect(sidebar).toContain('/models');
+    expect(sidebar).toContain('/docs');
+  });
+
+  it('shows the admin link only to an admin', () => {
+    // The role is read from the server, so a non-admin never sees the link.
+    expect(sidebar).toMatch(/account\?\.isAdmin/);
+  });
+
+  it('is used by the dashboard layout', () => {
+    const layout = read('src', 'app', 'dashboard', 'layout.tsx');
+    expect(layout).toContain('DashboardSidebar');
+  });
+});
+
+describe('the account endpoint the sidebar reads', () => {
+  const me = read('src', 'app', 'api', 'me', 'route.ts');
+
+  it('derives the identity from the request', () => {
+    expect(me).toMatch(/resolveSession\(req\)/);
+  });
+
+  it('never trusts a user id from the body', () => {
+    expect(me).not.toMatch(/req\.json/);
+  });
+});

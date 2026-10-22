@@ -16,7 +16,6 @@ import { Logo } from '@/components/ui/Logo';
 
 const NAV = [
   { label: 'Models', href: '/models' },
-  { label: 'Playground', href: '/playground' },
   { label: 'Docs', href: '/docs' },
   { label: 'Pricing', href: '/pricing' },
 ];

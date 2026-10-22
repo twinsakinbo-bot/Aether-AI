@@ -2,340 +2,308 @@
 
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { ArrowLeft, Check } from 'lucide-react';
-import { Logo } from '@/components/ui/Logo';
+import { ArrowRight, BookOpen, Check, KeyRound, Cpu, Terminal } from 'lucide-react';
+import { GatewayShell } from '@/components/site/GatewayShell';
 import { ThemeToggle } from '@/components/theme/ThemeToggle';
-import { PERSONAS } from '@/components/chat/PersonaSelector';
 import { getUserProfile, saveUserProfile, UserProfile } from '@/lib/auth/user-context';
-import { getPreferredModelId, setPreferredModelId } from '@/lib/ai/models';
-import { getBillingState } from '@/lib/billing/billing';
-import { getMemories, addMemory, removeMemory, MemoryEntry } from '@/lib/memory/memory';
-import {
-  CustomAgent,
-  BUILTIN_AGENTS,
-  getCustomAgents,
-  addCustomAgent,
-  removeCustomAgent,
-} from '@/lib/agents/agents';
+import { getBillingState, getPlan } from '@/lib/billing/billing';
+
+/**
+ * Account settings.
+ *
+ * A gateway account is small on purpose: a name, an email address, a plan, and
+ * the keys that authenticate requests. Everything else that used to live here
+ * belonged to a different product and has been removed.
+ */
+
+const PLACES = [
+  {
+    title: 'Models',
+    href: '/models',
+    icon: Cpu,
+    what: 'The published catalogue, with the price and context window of every model.',
+  },
+  {
+    title: 'Playground',
+    href: '/playground',
+    icon: Terminal,
+    what: 'Send a request against the gateway without writing any code.',
+  },
+  {
+    title: 'Docs',
+    href: '/docs',
+    icon: BookOpen,
+    what: 'The endpoint, the request body, the headers, and the error codes.',
+  },
+];
 
 export default function SettingsPage() {
   const [profile, setProfile] = useState<UserProfile>({
     name: '',
-    role: '',
-    customInstructions: '',
+    email: '',
     isGuest: true,
   });
-  const [modelId, setModelId] = useState(PERSONAS[0].id);
-  const [planName, setPlanName] = useState('Free');
+  const [planId, setPlanId] = useState('free');
   const [saved, setSaved] = useState(false);
-  const [memories, setMemories] = useState<MemoryEntry[]>([]);
-  const [memoryInput, setMemoryInput] = useState('');
-  const [agents, setAgents] = useState<CustomAgent[]>([]);
-  const [agentName, setAgentName] = useState('');
-  const [agentEmoji, setAgentEmoji] = useState('🤖');
-  const [agentPrompt, setAgentPrompt] = useState('');
 
   useEffect(() => {
-    const prof = getUserProfile();
-    setProfile(prof);
-    setModelId(getPreferredModelId());
-    const billing = getBillingState();
-    setPlanName(billing.planId);
-    setMemories(getMemories());
-    setAgents(getCustomAgents());
+    setProfile(getUserProfile());
+    setPlanId(getBillingState().planId);
   }, []);
 
-  const handleAddAgent = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!agentName.trim() || !agentPrompt.trim()) return;
-    setAgents(
-      addCustomAgent({
-        name: agentName.trim(),
-        emoji: agentEmoji || '🤖',
-        description: agentPrompt.trim().slice(0, 60),
-        systemPrompt: agentPrompt.trim(),
-      })
-    );
-    setAgentName('');
-    setAgentEmoji('🤖');
-    setAgentPrompt('');
-  };
-
-  const handleRemoveAgent = (id: string) => {
-    setAgents(removeCustomAgent(id));
-  };
-
-  const handleAddMemory = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!memoryInput.trim()) return;
-    setMemories(addMemory(memoryInput));
-    setMemoryInput('');
-  };
-
-  const handleRemoveMemory = (id: string) => {
-    setMemories(removeMemory(id));
-  };
+  const plan = getPlan(planId);
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
     saveUserProfile({
       ...profile,
       name: profile.name.trim() || 'Guest',
-      plan: planName,
+      email: profile.email?.trim() || undefined,
+      plan: planId,
     });
-    setPreferredModelId(modelId);
     setSaved(true);
     setTimeout(() => setSaved(false), 1500);
   };
 
+  const inputStyle: React.CSSProperties = {
+    background: 'var(--bg-surface)',
+    border: '1px solid var(--border-color)',
+    color: 'var(--text-primary)',
+  };
+
   return (
-    <div className="min-h-screen bg-[#fafafa] dark:bg-[#0a0a0a] text-slate-900 dark:text-[#ededed]">
-      <header className="h-14 px-6 flex items-center justify-between border-b border-slate-200 dark:border-white/[0.06]">
-        <div className="flex items-center gap-3">
-          <Link
-            href="/chat"
-            className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:text-[#8a8a8a] dark:hover:text-[#ededed] hover:bg-slate-100 dark:hover:bg-white/[0.06] transition-colors"
-          >
-            <ArrowLeft className="w-4 h-4" />
-          </Link>
-          <Logo size="sm" />
-          <span className="text-sm font-semibold">Settings</span>
-        </div>
-        <ThemeToggle />
-      </header>
-
-      <form onSubmit={handleSave} className="max-w-xl mx-auto px-6 py-10 space-y-8">
-        <section className="space-y-4">
-          <h2 className="text-xs font-medium uppercase tracking-wider text-slate-400">Profile</h2>
+    <GatewayShell width="narrow">
+      <div className="py-14 sm:py-20">
+        {/* ------------------------------------------------------- heading */}
+        <header className="flex items-start justify-between gap-6 mb-12">
           <div>
-            <label className="block text-xs font-medium text-slate-600 dark:text-[#8a8a8a] mb-1.5">
-              Display name
-            </label>
-            <input
-              type="text"
-              value={profile.name}
-              onChange={(e) => setProfile({ ...profile, name: e.target.value })}
-              className="w-full bg-white dark:bg-[#141414] border border-slate-200 dark:border-white/[0.08] rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-slate-400 dark:focus:border-white/25"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-slate-600 dark:text-[#8a8a8a] mb-1.5">
-              Role / background
-            </label>
-            <input
-              type="text"
-              value={profile.role || ''}
-              onChange={(e) => setProfile({ ...profile, role: e.target.value })}
-              className="w-full bg-white dark:bg-[#141414] border border-slate-200 dark:border-white/[0.08] rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-slate-400 dark:focus:border-white/25"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-slate-600 dark:text-[#8a8a8a] mb-1.5">
-              Custom instructions
-            </label>
-            <textarea
-              value={profile.customInstructions || ''}
-              onChange={(e) => setProfile({ ...profile, customInstructions: e.target.value })}
-              rows={4}
-              className="w-full bg-white dark:bg-[#141414] border border-slate-200 dark:border-white/[0.08] rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-slate-400 dark:focus:border-white/25 resize-none"
-            />
-          </div>
-        </section>
-
-        <section className="space-y-3">
-          <h2 className="text-xs font-medium uppercase tracking-wider text-slate-400">
-            Memory
-          </h2>
-          <p className="text-xs text-slate-500 dark:text-[#8a8a8a]">
-            Facts Aether will remember across every conversation.
-          </p>
-          <div className="flex gap-2">
-            <input
-              type="text"
-              value={memoryInput}
-              onChange={(e) => setMemoryInput(e.target.value)}
-              placeholder="e.g. I prefer TypeScript and concise answers"
-              className="flex-1 bg-white dark:bg-[#141414] border border-slate-200 dark:border-white/[0.08] rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-slate-400 dark:focus:border-white/25"
-            />
-            <button
-              type="button"
-              onClick={handleAddMemory}
-              className="px-3.5 py-2 rounded-lg bg-[#111111] dark:bg-[#ededed] text-white dark:text-[#0a0a0a] text-xs font-medium hover:opacity-90 transition-opacity"
+            <p
+              className="text-[11px] font-mono uppercase tracking-wider mb-3"
+              style={{ color: 'var(--accent)' }}
             >
-              Add
-            </button>
+              Settings
+            </p>
+            <h1 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight mb-3">
+              Your account
+            </h1>
+            <p
+              className="text-sm sm:text-base leading-relaxed max-w-[52ch]"
+              style={{ color: 'var(--text-secondary)' }}
+            >
+              The details attached to your account, the plan it is on, and the
+              keys that authenticate your requests.
+            </p>
           </div>
-          {memories.length > 0 && (
-            <ul className="space-y-2">
-              {memories.map((m) => (
-                <li
-                  key={m.id}
-                  className="flex items-start justify-between gap-3 p-3 rounded-lg border border-slate-200 dark:border-white/[0.08] text-xs"
-                >
-                  <span className="text-slate-700 dark:text-[#b4b4b4] leading-relaxed">{m.text}</span>
-                  <button
-                    type="button"
-                    onClick={() => handleRemoveMemory(m.id)}
-                    className="text-slate-400 hover:text-rose-500 transition-colors shrink-0"
-                    aria-label="Remove memory"
-                  >
-                    ✕
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
+          <div className="shrink-0">
+            <ThemeToggle />
+          </div>
+        </header>
 
-        <section className="space-y-3">
-          <h2 className="text-xs font-medium uppercase tracking-wider text-slate-400">
-            Agents
-          </h2>
-          <p className="text-xs text-slate-500 dark:text-[#8a8a8a]">
-            Reusable personas with their own instructions. Built-in ones are always available.
-          </p>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-            {BUILTIN_AGENTS.map((a) => (
-              <div
-                key={a.id}
-                className="p-3 rounded-lg border border-slate-200 dark:border-white/[0.08]"
-              >
-                <span className="text-lg">{a.emoji}</span>
-                <span className="block text-sm font-medium mt-1">{a.name}</span>
-                <span className="block text-[11px] text-slate-500 dark:text-[#8a8a8a] mt-0.5">
-                  {a.description}
-                </span>
+        <div className="space-y-12">
+          {/* ---------------------------------------------------- profile */}
+          <section>
+            <h2
+              className="text-[11px] font-mono uppercase tracking-wider mb-4"
+              style={{ color: 'var(--text-muted)' }}
+            >
+              Profile
+            </h2>
+            <form onSubmit={handleSave} className="space-y-4">
+              <div>
+                <label
+                  htmlFor="name"
+                  className="block text-[13px] font-medium mb-2"
+                  style={{ color: 'var(--text-primary)' }}
+                >
+                  Display name
+                </label>
+                <input
+                  id="name"
+                  type="text"
+                  value={profile.name}
+                  onChange={(e) => setProfile({ ...profile, name: e.target.value })}
+                  className="w-full rounded-xl px-3.5 py-2.5 text-sm transition-colors"
+                  style={inputStyle}
+                />
               </div>
-            ))}
-          </div>
-
-          <form onSubmit={handleAddAgent} className="space-y-2 pt-1">
-            <div className="flex gap-2">
-              <input
-                type="text"
-                value={agentEmoji}
-                onChange={(e) => setAgentEmoji(e.target.value)}
-                maxLength={2}
-                className="w-12 text-center bg-white dark:bg-[#141414] border border-slate-200 dark:border-white/[0.08] rounded-lg py-2 text-sm focus:outline-none focus:border-slate-400 dark:focus:border-white/25"
-                aria-label="Agent emoji"
-              />
-              <input
-                type="text"
-                value={agentName}
-                onChange={(e) => setAgentName(e.target.value)}
-                placeholder="Agent name"
-                className="flex-1 bg-white dark:bg-[#141414] border border-slate-200 dark:border-white/[0.08] rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-slate-400 dark:focus:border-white/25"
-              />
-            </div>
-            <textarea
-              value={agentPrompt}
-              onChange={(e) => setAgentPrompt(e.target.value)}
-              placeholder="Instructions this agent should follow…"
-              rows={3}
-              className="w-full bg-white dark:bg-[#141414] border border-slate-200 dark:border-white/[0.08] rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-slate-400 dark:focus:border-white/25 resize-none"
-            />
-            <button
-              type="button"
-              onClick={handleAddAgent}
-              className="px-3.5 py-2 rounded-lg bg-[#111111] dark:bg-[#ededed] text-white dark:text-[#0a0a0a] text-xs font-medium hover:opacity-90 transition-opacity"
-            >
-              Add agent
-            </button>
-          </form>
-
-          {agents.length > 0 && (
-            <ul className="space-y-2">
-              {agents.map((a) => (
-                <li
-                  key={a.id}
-                  className="flex items-start justify-between gap-3 p-3 rounded-lg border border-slate-200 dark:border-white/[0.08] text-xs"
+              <div>
+                <label
+                  htmlFor="email"
+                  className="block text-[13px] font-medium mb-2"
+                  style={{ color: 'var(--text-primary)' }}
                 >
-                  <span className="text-slate-700 dark:text-[#b4b4b4] leading-relaxed">
-                    {a.emoji} <strong className="text-slate-900 dark:text-[#ededed]">{a.name}</strong> — {a.systemPrompt}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => handleRemoveAgent(a.id)}
-                    className="text-slate-400 hover:text-rose-500 transition-colors shrink-0"
-                    aria-label="Remove agent"
-                  >
-                    ✕
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
+                  Email
+                </label>
+                <input
+                  id="email"
+                  type="email"
+                  value={profile.email || ''}
+                  onChange={(e) => setProfile({ ...profile, email: e.target.value })}
+                  placeholder="you@example.com"
+                  className="w-full rounded-xl px-3.5 py-2.5 text-sm transition-colors"
+                  style={inputStyle}
+                />
+                <p className="text-[12px] mt-2" style={{ color: 'var(--text-muted)' }}>
+                  This is the address the account signs in with. Changing it here
+                  does not change the sign-in address on a connected account.
+                </p>
+              </div>
 
-        <section className="space-y-3">
-          <h2 className="text-xs font-medium uppercase tracking-wider text-slate-400">
-            Plan & billing
-          </h2>
-          <div className="flex items-center justify-between p-3 rounded-lg border border-slate-200 dark:border-white/[0.08]">
-            <div>
-              <span className="text-sm font-medium capitalize">{planName} plan</span>
-              <p className="text-xs text-slate-500 dark:text-[#8a8a8a] mt-0.5">
-                Manage your subscription and usage.
-              </p>
-            </div>
-            <Link
-              href="/billing"
-              className="px-3 py-1.5 rounded-lg bg-[#111111] dark:bg-[#ededed] text-white dark:text-[#0a0a0a] text-xs font-medium hover:opacity-90 transition-opacity"
-            >
-              Manage
-            </Link>
-          </div>
-        </section>
-
-        <section className="space-y-3">
-          <h2 className="text-xs font-medium uppercase tracking-wider text-slate-400">
-            Default model
-          </h2>
-          <div className="space-y-2">
-            {PERSONAS.map((p) => {
-              const Icon = p.icon;
-              const isSelected = p.id === modelId;
-              return (
+              <div className="flex items-center gap-3 pt-1">
                 <button
-                  key={p.id}
-                  type="button"
-                  onClick={() => setModelId(p.id)}
-                  className={`w-full flex items-start gap-3 p-3 rounded-lg border text-left transition-colors ${
-                    isSelected
-                      ? 'border-slate-400 dark:border-white/25 bg-slate-50 dark:bg-white/[0.04]'
-                      : 'border-slate-200 dark:border-white/[0.08] hover:bg-slate-50 dark:hover:bg-white/[0.02]'
-                  }`}
+                  type="submit"
+                  className="px-4 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 hover:brightness-110"
+                  style={{
+                    background: 'var(--accent)',
+                    color: 'var(--accent-contrast)',
+                    boxShadow: '0 8px 24px -10px rgba(0, 102, 255, 0.7)',
+                  }}
                 >
-                  <Icon className="w-4 h-4 text-slate-500 dark:text-[#8a8a8a] mt-0.5" />
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center justify-between">
-                      <span className="text-sm font-medium">{p.name}</span>
-                      {isSelected && <Check className="w-4 h-4 text-slate-700 dark:text-[#ededed]" />}
-                    </div>
-                    <p className="text-xs text-slate-500 dark:text-[#8a8a8a] mt-0.5">
-                      {p.description}
-                    </p>
-                  </div>
+                  Save changes
                 </button>
-              );
-            })}
-          </div>
-        </section>
+                {saved && (
+                  <span
+                    className="text-[12.5px] flex items-center gap-1.5"
+                    role="status"
+                    style={{ color: 'var(--text-muted)' }}
+                  >
+                    <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                    Saved
+                  </span>
+                )}
+              </div>
+            </form>
+          </section>
 
-        <div className="flex items-center gap-3">
-          <button
-            type="submit"
-            className="px-4 py-2 rounded-lg bg-[#111111] dark:bg-[#ededed] text-white dark:text-[#0a0a0a] text-sm font-medium hover:opacity-90 transition-opacity"
-          >
-            Save changes
-          </button>
-          {saved && (
-            <span className="text-xs text-emerald-500 flex items-center gap-1">
-              <Check className="w-3.5 h-3.5" /> Saved
-            </span>
-          )}
+          {/* ------------------------------------------------------- plan */}
+          <section>
+            <h2
+              className="text-[11px] font-mono uppercase tracking-wider mb-4"
+              style={{ color: 'var(--text-muted)' }}
+            >
+              Plan and billing
+            </h2>
+            <div
+              className="aether-card p-5 flex flex-wrap items-center justify-between gap-4"
+            >
+              <div className="min-w-0">
+                <span className="font-display text-[15px] font-semibold">
+                  {plan.name} plan
+                </span>
+                <p
+                  className="text-[12.5px] mt-1"
+                  style={{ color: 'var(--text-secondary)' }}
+                >
+                  {`${plan.monthlyTokens.toLocaleString('en-US')} tokens a month. Usage resets on the first of the month in UTC.`}
+                </p>
+              </div>
+              <Link
+                href="/billing"
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-[13px] font-medium transition-all duration-200"
+                style={{
+                  background: 'var(--accent)',
+                  color: 'var(--accent-contrast)',
+                  boxShadow: '0 8px 24px -10px rgba(0, 102, 255, 0.7)',
+                }}
+              >
+                Manage billing
+                <ArrowRight className="w-4 h-4" aria-hidden="true" />
+              </Link>
+            </div>
+          </section>
+
+          {/* --------------------------------------------------- api keys */}
+          <section>
+            <h2
+              className="text-[11px] font-mono uppercase tracking-wider mb-4"
+              style={{ color: 'var(--text-muted)' }}
+            >
+              API keys
+            </h2>
+            <div className="aether-card p-5 flex flex-wrap items-center justify-between gap-4">
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2 mb-1.5">
+                  <KeyRound
+                    className="w-4 h-4 shrink-0"
+                    style={{ color: 'var(--accent)' }}
+                    aria-hidden="true"
+                  />
+                  <span className="font-display text-[15px] font-semibold">
+                    Keys for your applications
+                  </span>
+                </div>
+                <p
+                  className="text-[12.5px] leading-relaxed max-w-[46ch]"
+                  style={{ color: 'var(--text-secondary)' }}
+                >
+                  A key authorises requests on behalf of your account and looks
+                  like <code className="font-mono text-[12px]">aether_live_</code>{' '}
+                  followed by a random secret. Only a hash is stored, so the
+                  secret is shown once. Create one per application and revoke
+                  them individually.
+                </p>
+              </div>
+              <Link
+                href="/dashboard/api-keys"
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border text-[13px] font-medium transition-all duration-200"
+                style={{
+                  borderColor: 'var(--border-color)',
+                  color: 'var(--text-primary)',
+                  background: 'var(--bg-surface)',
+                }}
+              >
+                Manage keys
+                <ArrowRight className="w-4 h-4" aria-hidden="true" />
+              </Link>
+            </div>
+          </section>
+
+          {/* ------------------------------------------------------ places */}
+          <section>
+            <h2
+              className="text-[11px] font-mono uppercase tracking-wider mb-4"
+              style={{ color: 'var(--text-muted)' }}
+            >
+              Where to go next
+            </h2>
+            <ul className="space-y-2.5">
+              {PLACES.map((place) => {
+                const Icon = place.icon;
+                return (
+                  <li key={place.href}>
+                    <Link
+                      href={place.href}
+                      className="aether-card p-4 flex items-start gap-3.5"
+                    >
+                      <Icon
+                        className="w-4 h-4 mt-0.5 shrink-0"
+                        style={{ color: 'var(--accent)' }}
+                        aria-hidden="true"
+                      />
+                      <span className="min-w-0 flex-1">
+                        <span className="font-display text-[14px] font-semibold block mb-0.5">
+                          {place.title}
+                        </span>
+                        <span
+                          className="block text-[12.5px] leading-relaxed"
+                          style={{ color: 'var(--text-secondary)' }}
+                        >
+                          {place.what}
+                        </span>
+                      </span>
+                      <ArrowRight
+                        className="w-4 h-4 mt-0.5 shrink-0"
+                        style={{ color: 'var(--text-muted)' }}
+                        aria-hidden="true"
+                      />
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
         </div>
-      </form>
-    </div>
+      </div>
+    </GatewayShell>
   );
 }

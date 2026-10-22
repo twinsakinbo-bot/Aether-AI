@@ -15,6 +15,7 @@ import { CodeTabs, type CodeTab } from '@/components/site/CodeTabs';
 import { Logo } from '@/components/ui/Logo';
 import { listCatalog } from '@/lib/gateway/catalog';
 import { listProviders } from '@/lib/gateway/providers';
+import { PLANS as PLAN_CATALOG } from '@/lib/billing/plans';
 
 export const dynamic = 'force-dynamic';
 
@@ -181,13 +182,15 @@ export default async function LandingPage() {
   // The static registry is the fallback when the database is unreachable.
   const backends = liveBackends.length > 0 ? liveBackends : [...BACKENDS];
 
+  const freePlan = PLAN_CATALOG[0];
+
   const stats = [
     { k: 'Providers', v: String(backends.length) },
     // A count of zero means the catalogue has not been synced yet, so the
     // page says the list is live rather than claiming an empty catalogue.
     { k: 'Models', v: catalogueCount ? String(catalogueCount) : 'live' },
-    { k: 'Free tokens / month', v: '1,000,000' },
-    { k: 'Free requests / month', v: '1,000' },
+    { k: 'Free tokens / month', v: freePlan.monthlyTokens.toLocaleString('en-US') },
+    { k: 'Plans', v: String(PLAN_CATALOG.length) },
   ];
 
   return (
@@ -683,35 +686,31 @@ export default async function LandingPage() {
               className="text-[15px] leading-relaxed max-w-[56ch]"
               style={{ color: 'var(--text-secondary)' }}
             >
-              1,000,000 tokens and 1,000 requests a month, per account, resetting on
-              the first of the month in UTC. No card, and no trial clock. The free
-              plan reaches the models that cost nothing; Pro and Team open the
-              metered ones as well.
+              1,000,000 tokens a month, per account, resetting on the first of the
+              month in UTC. No card, and no trial clock. The free plan reaches
+              the models that cost nothing; every paid plan opens the metered
+              ones as well.
             </p>
           </div>
 
-          <div className="grid sm:grid-cols-3 gap-3">
-            {[
-              { name: 'Free', price: '$0', tokens: '1,000,000', note: 'tokens a month' },
-              { name: 'Pro', price: '$20', tokens: '10,000,000', note: 'tokens a month' },
-              { name: 'Team', price: '$40', tokens: '50,000,000', note: 'tokens a month' },
-            ].map((plan) => (
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3">
+            {PLAN_CATALOG.map((plan) => (
               <div
-                key={plan.name}
+                key={plan.id}
                 className="aether-card p-5 flex flex-col"
                 style={{ borderRadius: 'var(--radius-2xl)' }}
               >
                 <div className="flex items-baseline justify-between gap-3 mb-1">
                   <h3 className="font-display text-[15px] font-semibold">{plan.name}</h3>
                   <span className="font-display text-lg font-semibold tabular-nums">
-                    {plan.price}
+                    {plan.price === 0 ? '$0' : `$${plan.price}`}
                     <span className="text-[12px] font-sans font-normal" style={{ color: 'var(--text-muted)' }}>
                       /mo
                     </span>
                   </span>
                 </div>
                 <p className="text-[12.5px] font-mono" style={{ color: 'var(--text-muted)' }}>
-                  {plan.tokens} {plan.note}
+                  {plan.monthlyTokens.toLocaleString('en-US')} tokens a month
                 </p>
               </div>
             ))}

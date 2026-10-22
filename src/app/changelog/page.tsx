@@ -1,74 +1,149 @@
 import type { Metadata } from 'next';
-import { CompanyShell } from '@/components/site/CompanyShell';
+import { GatewayShell } from '@/components/site/GatewayShell';
 
 export const metadata: Metadata = {
   title: 'Changelog',
-  description: 'What is new in Aether.',
+  description: 'What changed in the Aether gateway.',
 };
 
-const RELEASES = [
+/**
+ * The changelog.
+ *
+ * The entries track the gateway itself: the routing layer, the provider
+ * registry, the catalogue, and the metering. Each one is a thing that is true
+ * of the code today, so the list doubles as a summary of how the service is
+ * put together.
+ */
+
+const RELEASES: {
+  version: string;
+  date: string;
+  headline: string;
+  items: string[];
+}[] = [
   {
-    version: '1.3',
-    date: 'September 2026',
+    version: '2.0',
+    date: 'October 2026',
+    headline: 'The gateway ships',
     items: [
-      'Tools: web search, image generation, and a real remote code sandbox.',
-      'Image understanding with a free vision model.',
-      'Persistent memory and custom agents.',
-      'Slash commands and live tool-call status.',
-      'Accessible sign-in page, landing refresh, and legal pages.',
+      'One OpenAI-compatible endpoint at POST /api/v1/chat/completions, with streaming and tool calls.',
+      'Model ids published by Aether, so an id keeps working when the backend behind it changes.',
+      'Automatic routing with model "auto", which picks a model from what the request contains.',
+      'Failover between providers inside a single request, with x-aether-provider naming the backend that answered.',
+      'Token metering against a monthly allowance, checked before a request reaches a provider.',
+      'A catalogue pulled live from the providers and deduplicated, so a model offered twice appears once.',
+    ],
+  },
+  {
+    version: '1.4',
+    date: 'September 2026',
+    headline: 'Routing and metering',
+    items: [
+      'Token counts read from what the provider reports rather than an estimate on our side.',
+      'A priority order per provider that an operator can change without a redeploy.',
+      'Request logs recording the backend, the latency, the status code, and the token counts.',
+      'Quota checks that refuse a request with a 402 and the remaining balance before it is sent.',
     ],
   },
   {
     version: '1.2',
     date: 'August 2026',
+    headline: 'The provider layer',
     items: [
-      'Usage metering, plan limits, and billing pages.',
-      'Shared public conversation links.',
-      'Command palette (Ctrl/Cmd+K).',
-      'Folder and tag organization.',
+      'A provider registry held in the database, with keys kept server side and never sent to a client.',
+      'A catalogue pull from each provider, deduplicated so a model served twice is listed once.',
+      'Context window, price per million tokens, and capabilities recorded next to each published id.',
     ],
   },
   {
     version: '1.0',
     date: 'July 2026',
+    headline: 'The first routing layer',
     items: [
-      'Initial release: resilient multi-provider chat.',
-      'Canvas artifacts, voice mode, and document attachments.',
+      'The first version of the router, running against two providers.',
+      'Published ids with a single backend behind each one, and a catalog of what each backend served.',
     ],
   },
 ];
 
 export default function ChangelogPage() {
   return (
-    <CompanyShell>
-      <h1 className="text-2xl font-medium tracking-tight mb-4">Changelog</h1>
-      <p className="text-sm leading-relaxed text-slate-600 dark:text-[#b4b4b4] mb-10">
-        Notable changes and improvements to Aether.
-      </p>
-
-      <div className="space-y-8">
-        {RELEASES.map((r) => (
-          <section
-            key={r.version}
-            className="relative pl-6 border-l border-slate-200 dark:border-white/[0.08]"
+    <GatewayShell width="narrow">
+      <div className="py-14 sm:py-20">
+        <header className="mb-14">
+          <p
+            className="text-[11px] font-mono uppercase tracking-wider mb-3"
+            style={{ color: 'var(--accent)' }}
           >
-            <span className="absolute -left-1.5 top-1 w-3 h-3 rounded-full bg-slate-300 dark:bg-[#3a3a3a]" />
-            <div className="flex items-center gap-3 mb-2">
-              <h2 className="text-sm font-semibold text-slate-900 dark:text-[#ededed]">
-                v{r.version}
-              </h2>
-              <span className="text-[11px] text-slate-400">{r.date}</span>
-            </div>
-            <ul className="space-y-1.5">
-              {r.items.map((item) => (
-                <li key={item} className="text-xs text-slate-600 dark:text-[#b4b4b4] leading-relaxed">
-                  {item}
-                </li>
-              ))}
-            </ul>
-          </section>
-        ))}
+            Changelog
+          </p>
+          <h1 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight mb-4">
+            What changed in the gateway
+          </h1>
+          <p
+            className="text-sm sm:text-base leading-relaxed max-w-[58ch]"
+            style={{ color: 'var(--text-secondary)' }}
+          >
+            Releases that changed how requests are routed, how models are
+            published, and how tokens are counted.
+          </p>
+        </header>
+
+        <div className="space-y-10">
+          {RELEASES.map((release) => (
+            <section
+              key={release.version}
+              className="relative pl-7"
+              style={{ borderLeft: '1px solid var(--border-color)' }}
+            >
+              <span
+                className="absolute -left-[5px] top-1.5 w-2.5 h-2.5 rounded-full"
+                style={{
+                  background: 'var(--accent)',
+                  boxShadow: '0 0 0 3px var(--bg-main)',
+                }}
+                aria-hidden="true"
+              />
+
+              <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 mb-1.5">
+                <h2 className="font-display text-lg font-semibold tracking-tight">
+                  v{release.version}
+                </h2>
+                <span
+                  className="text-[11px] font-mono uppercase tracking-wider"
+                  style={{ color: 'var(--text-muted)' }}
+                >
+                  {release.date}
+                </span>
+              </div>
+              <p
+                className="text-[13.5px] mb-4"
+                style={{ color: 'var(--text-secondary)' }}
+              >
+                {release.headline}
+              </p>
+
+              <ul className="space-y-2">
+                {release.items.map((item) => (
+                  <li key={item} className="flex items-start gap-2.5">
+                    <span
+                      className="mt-[9px] w-1 h-1 rounded-full shrink-0"
+                      style={{ background: 'var(--text-muted)' }}
+                      aria-hidden="true"
+                    />
+                    <span
+                      className="text-[13.5px] leading-relaxed"
+                      style={{ color: 'var(--text-secondary)' }}
+                    >
+                      {item}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))}
+        </div>
       </div>
-    </CompanyShell>
+    </GatewayShell>
   );
 }

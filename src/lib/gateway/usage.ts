@@ -1,4 +1,5 @@
 import { prisma } from '@/lib/db/prisma';
+import { PLANS } from '@/lib/billing/plans';
 
 /**
  * Gateway usage accounting.
@@ -17,11 +18,13 @@ import { prisma } from '@/lib/db/prisma';
 export interface GatewayQuota {
   planSlug: string;
   monthlyTokens: number;
-  monthlyRequests: number;
   usedTokens: number;
-  usedRequests: number;
   remainingTokens: number;
-  remainingRequests: number;
+  /**
+   * How many calls were made this period. A statistic rather than a limit:
+   * the only thing a plan caps is tokens.
+   */
+  usedRequests: number;
   periodStart: string;
   periodEnd: string;
 }
@@ -40,15 +43,19 @@ export function nextMonthStart(now: Date = new Date()): string {
 /**
  * Plan ceilings.
  *
- * The database is the source of truth once a plan row exists. Until an
- * operator has created one, the built-in defaults apply, and the free plan
- * gets the one million tokens the product promises.
+ * The catalogue in `lib/billing/plans.ts` is the source of truth, so the
+ * price on the site and the ceiling that is enforced cannot drift apart. The
+ * database can override a ceiling, which is what lets an operator change an
+ * allowance without a redeploy.
+ *
+ * A plan caps tokens and nothing else. A second limit on the number of calls
+ * would be arbitrary, because a call can be one token or a million, and it
+ * would punish a caller who sends many small requests over one that sends
+ * few large ones.
  */
-export const DEFAULT_PLAN_LIMITS: Record<string, { tokens: number; requests: number }> = {
-  free: { tokens: 1_000_000, requests: 1_000 },
-  pro: { tokens: 10_000_000, requests: 50_000 },
-  team: { tokens: 50_000_000, requests: 500_000 },
-};
+export const DEFAULT_PLAN_LIMITS: Record<string, { tokens: number }> = Object.fromEntries(
+  PLANS.map((plan) => [plan.id, { tokens: plan.monthlyTokens }])
+);
 
 /**
  * Plans that may call models which cost money.
@@ -57,20 +64,22 @@ export const DEFAULT_PLAN_LIMITS: Record<string, { tokens: number; requests: num
  * point a paid model at its million tokens and spend the operator's money,
  * and the free tier would stop being a free tier.
  */
-const PLANS_WITH_PAID_MODELS = new Set(['pro', 'team']);
+const PLANS_WITH_PAID_MODELS = new Set(
+  PLANS.filter((plan) => plan.reachesPaidModels).map((plan) => plan.id)
+);
 
 /** True when the plan may call a model that is not free. */
 export function planCanUsePaidModels(planSlug: string): boolean {
   return PLANS_WITH_PAID_MODELS.has(planSlug);
 }
 
-async function limitsFor(planSlug: string): Promise<{ tokens: number; requests: number }> {
+async function limitsFor(planSlug: string): Promise<{ tokens: number }> {
   try {
     const plan = await prisma.plan.findUnique({
       where: { slug: planSlug },
-      select: { monthlyTokens: true, monthlyRequests: true },
+      select: { monthlyTokens: true },
     });
-    if (plan) return { tokens: plan.monthlyTokens, requests: plan.monthlyRequests };
+    if (plan) return { tokens: plan.monthlyTokens };
   } catch {
     // Fall through to the defaults.
   }
@@ -102,11 +111,9 @@ export async function getQuota(userId: string, planSlug: string): Promise<Gatewa
   return {
     planSlug,
     monthlyTokens: limits.tokens,
-    monthlyRequests: limits.requests,
     usedTokens,
     usedRequests,
     remainingTokens: Math.max(0, limits.tokens - usedTokens),
-    remainingRequests: Math.max(0, limits.requests - usedRequests),
     periodStart: start,
     periodEnd: end,
   };
@@ -125,7 +132,9 @@ export async function checkQuota(
   estimatedTokens: number
 ): Promise<{ allowed: boolean; quota: GatewayQuota }> {
   const quota = await getQuota(userId, planSlug);
-  const allowed = quota.remainingTokens >= estimatedTokens && quota.remainingRequests > 0;
+  // Tokens are the only limit. The number of calls is a statistic, not a
+  // ceiling, so a caller who sends many small requests is not punished.
+  const allowed = quota.remainingTokens >= estimatedTokens;
   return { allowed, quota };
 }
 

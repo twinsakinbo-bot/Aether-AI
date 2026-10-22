@@ -22,28 +22,45 @@ export default function GlobalError({
   }, [error]);
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-[#0a0b0f] px-6">
+    <div
+      className="min-h-screen flex items-center justify-center px-6"
+      style={{ background: 'var(--bg-main)', color: 'var(--text-primary)' }}
+    >
       <div className="max-w-md text-center">
-        <h1 className="text-2xl font-semibold text-white mb-3">Something went wrong</h1>
-        <p className="text-slate-400 mb-6 leading-relaxed">
-          An unexpected error interrupted this page. Your conversations are safe.
+        <p
+          className="text-[11px] font-mono uppercase tracking-wider mb-3"
+          style={{ color: 'var(--accent)' }}
+        >
+          Error
         </p>
-        <div className="flex gap-3 justify-center">
+        <h1 className="font-display text-2xl font-semibold mb-3">Something went wrong</h1>
+        <p className="text-sm mb-7 leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+          An unexpected error interrupted this page. Nothing was charged.
+        </p>
+        <div className="flex flex-wrap items-center justify-center gap-3">
           <button
             onClick={() => reset()}
-            className="px-5 py-2.5 rounded-lg bg-[#0066ff] hover:bg-[#0052cc] text-white font-medium transition-colors"
+            className="inline-flex items-center px-5 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 hover:brightness-110"
+            style={{
+              background: 'var(--accent)',
+              color: 'var(--accent-contrast)',
+              boxShadow: '0 8px 24px -8px rgba(0, 102, 255, 0.7)',
+            }}
           >
             Try again
           </button>
           <a
             href="/"
-            className="px-5 py-2.5 rounded-lg border border-slate-700 hover:border-slate-500 text-slate-300 font-medium transition-colors"
+            className="inline-flex items-center px-5 py-2.5 rounded-xl border text-sm font-medium transition-colors"
+            style={{ borderColor: 'var(--border-color)', color: 'var(--text-primary)' }}
           >
             Go home
           </a>
         </div>
         {error.digest && (
-          <p className="mt-6 text-xs text-slate-600 font-mono">Ref: {error.digest}</p>
+          <p className="mt-6 text-[11px] font-mono" style={{ color: 'var(--text-muted)' }}>
+            Ref: {error.digest}
+          </p>
         )}
       </div>
     </div>

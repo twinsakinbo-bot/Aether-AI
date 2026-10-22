@@ -9,61 +9,80 @@ const read = (...p: string[]) => readFileSync(path.join(repoRoot, ...p), 'utf8')
 /**
  * Endpoint hardening.
  *
- * `/api/chat` was the only rate-limited route in the app. TTS, transcription,
- * and checkout were all fully open while proxying paid providers, and
- * `/api/diagnostics` returned provider configuration plus raw upstream error
- * strings to any anonymous caller. These assertions lock the guards in place so
- * a new route cannot quietly ship without them.
+ * The gateway spends money on the caller's behalf, so every route that can
+ * reach a provider is authenticated, rate limited, and careful about what it
+ * puts in an error body. These assertions lock those guards in place so a new
+ * route cannot quietly ship without them.
  */
 
-describe('/api/diagnostics is not public', () => {
-  const source = read('src', 'app', 'api', 'diagnostics', 'route.ts');
+describe('the gateway route is guarded', () => {
+  const source = read('src', 'app', 'api', 'v1', 'chat', 'completions', 'route.ts');
 
-  it('requires an authenticated session', () => {
-    expect(source).toMatch(/if \(!session\.userId\)/);
-    expect(source).toContain('status: 401');
+  it('requires a gateway key', () => {
+    expect(source).toMatch(/authenticateGatewayClient/);
+    expect(source).toContain('invalid_api_key');
   });
 
   it('rate limits itself', () => {
     expect(source).toContain('checkRateLimit');
   });
 
-  it('never returns a raw error message to the client', () => {
-    // Returning err.message from a route that touches the DB can leak connection
-    // strings and provider detail.
-    expect(source).not.toMatch(/error:\s*err\.message/);
+  it('never returns a raw provider error to the client', () => {
+    // A provider error body can carry the request payload, internal ids, and
+    // occasionally credential fragments.
     expect(source).not.toMatch(/error:\s*error\.message/);
   });
 
-  it('truncates upstream provider error text even for admins', () => {
-    expect(source).toContain('summarizeError');
+  it('does not accept an identity from the request body', () => {
+    // The key is the only identity. A body field would be a forgeable claim.
+    expect(source).not.toMatch(/body\.userId/);
   });
 });
 
-describe('paid endpoints are guarded', () => {
-  it('rate limits text-to-speech', () => {
-    const source = read('src', 'app', 'api', 'tts', 'route.ts');
-    expect(source).toContain('guardExpensiveRequest');
-    expect(source).toContain('upstreamError');
+describe('the admin routes are guarded', () => {
+  const routes = [
+    ['src', 'app', 'api', 'admin', 'providers', 'route.ts'],
+    ['src', 'app', 'api', 'admin', 'providers', '[id]', 'route.ts'],
+    ['src', 'app', 'api', 'admin', 'models', 'route.ts'],
+    ['src', 'app', 'api', 'admin', 'models', '[id]', 'route.ts'],
+    ['src', 'app', 'api', 'admin', 'catalog', 'sync', 'route.ts'],
+  ];
+
+  for (const segments of routes) {
+    it(`${segments.join('/')} requires admin access`, () => {
+      const source = read(...segments);
+      expect(source).toContain('requireAdmin');
+      expect(source).toContain('403');
+    });
+  }
+
+  it('never returns a stored provider key', () => {
+    for (const segments of routes) {
+      const source = read(...segments);
+      // A stored key must never come back out of the API.
+      expect(source).not.toMatch(/data:\s*provider\b/);
+    }
+    const list = read('src', 'app', 'api', 'admin', 'providers', 'route.ts');
+    expect(list).toContain('hasApiKey');
+  });
+});
+
+describe('the account routes are guarded', () => {
+  it('requires a session to read usage', () => {
+    const source = read('src', 'app', 'api', 'usage', 'route.ts');
+    expect(source).toContain('resolveSession');
+    expect(source).toContain('status: 401');
   });
 
-  it('rate limits transcription and caps the upload', () => {
-    const source = read('src', 'app', 'api', 'transcribe', 'route.ts');
-    expect(source).toContain('guardExpensiveRequest');
-    expect(source).toMatch(/MAX_AUDIO_BYTES/);
+  it('requires a session to manage keys', () => {
+    const source = read('src', 'app', 'api', 'keys', 'route.ts');
+    expect(source).toContain('resolveSession');
+    expect(source).toContain('status: 401');
   });
 
   it('requires auth for checkout so a plan can never attach to a guest', () => {
     const source = read('src', 'app', 'api', 'billing', 'checkout', 'route.ts');
     expect(source).toContain('requireAuth: true');
-  });
-
-  it('does not leak raw upstream errors from paid endpoints', () => {
-    for (const route of ['tts', 'transcribe', 'billing/checkout']) {
-      const source = read('src', 'app', 'api', route.split('/').join(path.sep), 'route.ts');
-      expect(source).not.toMatch(/error:\s*`\$\{?res\.status/);
-      expect(source).not.toMatch(/error:\s*err\.message/);
-    }
   });
 });
 
@@ -73,13 +92,13 @@ describe('request guard policy', () => {
   });
 
   it('keys limits per-label so one route cannot exhaust another', () => {
-    expect(checkRateLimit('tts:1.2.3.4', 5).allowed).toBe(true);
-    expect(checkRateLimit('transcribe:1.2.3.4', 5).allowed).toBe(true);
+    expect(checkRateLimit('gateway:1.2.3.4', 5).allowed).toBe(true);
+    expect(checkRateLimit('checkout:1.2.3.4', 5).allowed).toBe(true);
   });
 
   it('enforces the cap for a given label', () => {
-    for (let i = 0; i < 3; i++) checkRateLimit('tts:9.9.9.9', 3);
-    expect(checkRateLimit('tts:9.9.9.9', 3).allowed).toBe(false);
+    for (let i = 0; i < 3; i++) checkRateLimit('gateway:9.9.9.9', 3);
+    expect(checkRateLimit('gateway:9.9.9.9', 3).allowed).toBe(false);
   });
 });
 
@@ -100,10 +119,6 @@ describe('security headers', () => {
     expect(config).toContain('nosniff');
     expect(config).toContain('Referrer-Policy');
     expect(config).toContain('Strict-Transport-Security');
-  });
-
-  it('allows the microphone for voice mode', () => {
-    expect(config).toContain('microphone=(self)');
   });
 
   it('hides the framework version', () => {

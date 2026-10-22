@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'fs';
 import path from 'path';
 import { DEFAULT_PLAN_LIMITS, planCanUsePaidModels } from '@/lib/gateway/usage';
+import { PLANS } from '@/lib/billing/plans';
 
 const repoRoot = path.resolve(__dirname, '..');
 const read = (...p: string[]) => readFileSync(path.join(repoRoot, ...p), 'utf8');
@@ -22,13 +23,13 @@ describe('the free plan reaches the free models only', () => {
 
   it('lets the paid plans call metered models', () => {
     expect(planCanUsePaidModels('pro')).toBe(true);
-    expect(planCanUsePaidModels('team')).toBe(true);
+    expect(planCanUsePaidModels('business')).toBe(true);
   });
 
   it('treats an unknown plan as free', () => {
     // A plan that is not in the set must not be granted paid access by
     // default. Failing closed is the only safe direction.
-    expect(planCanUsePaidModels('enterprise')).toBe(false);
+    expect(planCanUsePaidModels('some-plan-we-never-launched')).toBe(false);
     expect(planCanUsePaidModels('')).toBe(false);
   });
 });
@@ -68,13 +69,85 @@ describe('automatic routing respects the plan', () => {
 });
 
 describe('the plan limits the pages advertise are the ones enforced', () => {
-  it('the free allowance is a million tokens and a thousand requests', () => {
+  it('the free allowance is a million tokens', () => {
     expect(DEFAULT_PLAN_LIMITS.free.tokens).toBe(1_000_000);
-    expect(DEFAULT_PLAN_LIMITS.free.requests).toBe(1_000);
+  });
+
+  it('a plan caps tokens and nothing else', () => {
+    // A limit on the number of calls would punish a caller who sends many
+    // small requests over one who sends a few large ones, for the same spend.
+    for (const limits of Object.values(DEFAULT_PLAN_LIMITS)) {
+      expect(Object.keys(limits)).toEqual(['tokens']);
+    }
+  });
+
+  it('the plan catalogue carries no request allowance either', () => {
+    for (const plan of PLANS) {
+      expect(plan).not.toHaveProperty('monthlyRequests');
+      expect(plan).not.toHaveProperty('monthlyMessages');
+    }
   });
 
   it('the pricing page does not promise metered models on the free plan', () => {
     const pricing = read('src', 'app', 'pricing', 'page.tsx');
     expect(pricing).toMatch(/Not included/);
+  });
+});
+
+describe('the advertised price and the enforced ceiling cannot drift apart', () => {
+  it('the pricing page reads the plan catalogue rather than its own numbers', () => {
+    const pricing = read('src', 'app', 'pricing', 'page.tsx');
+
+    // A hardcoded list of prices on the page is how the two drift apart.
+    expect(pricing).toMatch(/from '@\/lib\/billing\/plans'/);
+    expect(pricing).not.toMatch(/\$20/);
+    expect(pricing).not.toMatch(/\$40/);
+  });
+
+  it('the landing page reads the same catalogue', () => {
+    const landing = read('src', 'app', 'page.tsx');
+    expect(landing).toMatch(/from '@\/lib\/billing\/plans'/);
+  });
+
+  it('the metering limits are derived from the plan catalogue', () => {
+    const usage = read('src', 'lib', 'gateway', 'usage.ts');
+    expect(usage).toMatch(/PLANS\.map/);
+  });
+
+  it('the seeded database rows carry the same allowances', () => {
+    const seed = read('prisma', 'seed.mjs');
+    const group = (value: number) => String(value).replace(/\B(?=(\d{3})+(?!\d))/g, '_');
+
+    for (const plan of PLANS) {
+      expect(seed).toMatch(new RegExp(`monthlyTokens:\\s*${group(plan.monthlyTokens)}`));
+    }
+    // The request ceiling is gone from the seed as well as the schema.
+    expect(seed).not.toMatch(/monthlyRequests/);
+  });
+
+  it('the plans are cheap enough to be worth signing up for', () => {
+    // A guard on the price itself. If a plan gets expensive again, this
+    // fails and someone has to look at it on purpose.
+    const pro = PLANS.find((p) => p.id === 'pro');
+    const business = PLANS.find((p) => p.id === 'business');
+
+    expect(pro?.price).toBeLessThanOrEqual(5);
+    expect(business?.price).toBeLessThanOrEqual(15);
+  });
+
+  it('the plans form a ladder, with the price and the allowance both rising', () => {
+    for (let i = 1; i < PLANS.length; i++) {
+      const previous = PLANS[i - 1];
+      const current = PLANS[i];
+
+      expect(current.price).toBeGreaterThan(previous.price);
+      expect(current.monthlyTokens).toBeGreaterThan(previous.monthlyTokens);
+    }
+  });
+
+  it('the free plan is generous enough to build something real', () => {
+    const free = PLANS.find((p) => p.id === 'free');
+    expect(free?.price).toBe(0);
+    expect(free?.monthlyTokens).toBe(1_000_000);
   });
 });

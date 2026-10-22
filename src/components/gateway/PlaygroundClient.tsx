@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { Send, Square, Sparkles, RotateCcw } from 'lucide-react';
 import { getSession } from '@/lib/supabase/client';
+import { planCanUsePaidModels as planReachesPaidModels } from '@/lib/gateway/usage';
 
 /**
  * The playground.
@@ -48,7 +49,7 @@ export function PlaygroundClient({ models: initialModels }: { models: Playground
         .then((res) => (res.ok ? res.json() : null))
         .then((body: { data?: { quota?: { planSlug?: string } } } | null) => {
           const plan = body?.data?.quota?.planSlug;
-          if (plan && plan !== 'pro' && plan !== 'team') {
+          if (plan && !planReachesPaidModels(plan)) {
             setModels((current) => current.filter((m) => m.isFree));
             setModel((current) => (current === 'auto' ? 'auto' : current));
           }

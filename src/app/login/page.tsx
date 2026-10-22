@@ -2,8 +2,11 @@
 
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
-import { Mail, Lock, User, Eye, EyeOff, ArrowLeft, AlertCircle, Check, Loader2 } from 'lucide-react';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { Suspense } from 'react';
+import { Mail, Lock, User, Eye, EyeOff, ArrowLeft, AlertCircle, Check, Loader2, KeyRound } from 'lucide-react';
 import { Logo } from '@/components/ui/Logo';
+import { ThemeToggle } from '@/components/theme/ThemeToggle';
 import {
   isSupabaseConfigured,
   signInWithGoogle,
@@ -15,7 +18,17 @@ import { saveUserProfile, UserProfile } from '@/lib/auth/user-context';
 
 type Mode = 'signin' | 'signup' | 'magic';
 
-export default function LoginPage() {
+/**
+ * The sign-in page.
+ *
+ * A gateway account exists to hold API keys and usage, so the page says
+ * that instead of talking about saved chats, and it lands the user in the
+ * dashboard where the keys are.
+ */
+
+function LoginForm() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
   const [mode, setMode] = useState<Mode>('signin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -25,18 +38,17 @@ export default function LoginPage() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
+  /** Where to go once the session exists. */
+  const nextPath = searchParams.get('next') || '/dashboard';
+
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const params = new URLSearchParams(window.location.search);
-    const m = params.get('mode');
+    const m = searchParams.get('mode');
     if (m === 'signup' || m === 'magic' || m === 'signin') setMode(m);
-  }, []);
+  }, [searchParams]);
 
   const persistAndRedirect = (prof: UserProfile) => {
     saveUserProfile(prof);
-    if (typeof window !== 'undefined') {
-      window.location.href = '/chat';
-    }
+    router.push(nextPath);
   };
 
   const handleGoogle = async () => {
@@ -46,7 +58,6 @@ export default function LoginPage() {
       persistAndRedirect({
         name: 'Google User',
         email: 'user@gmail.com',
-        role: 'Developer',
         isGuest: false,
       });
       return;
@@ -74,13 +85,13 @@ export default function LoginPage() {
     try {
       if (!isSupabaseConfigured) {
         const name = fullName.trim() || email.split('@')[0] || 'Aether User';
-        persistAndRedirect({ name, email: email.trim(), role: 'Developer', isGuest: false });
+        persistAndRedirect({ name, email: email.trim(), isGuest: false });
         return;
       }
 
       if (mode === 'magic') {
         await signInWithMagicLink(email.trim());
-        setSuccessMessage('Magic link sent — check your inbox.');
+        setSuccessMessage('Magic link sent. Check your inbox.');
         return;
       }
 
@@ -91,18 +102,16 @@ export default function LoginPage() {
           id: user?.id,
           name: fullName.trim() || email.split('@')[0] || 'Aether User',
           email: user?.email,
-          role: 'Developer',
           isGuest: false,
         };
         saveUserProfile(prof);
-        setSuccessMessage('Account created — check your email to verify, then sign in.');
+        setSuccessMessage('Account created. Check your email to verify it, then sign in.');
       } else {
         const { user } = await signInWithEmail(email.trim(), password);
         persistAndRedirect({
           id: user?.id,
           name: user?.user_metadata?.full_name || email.split('@')[0] || 'Aether User',
           email: user?.email,
-          role: 'Developer',
           isGuest: false,
         });
       }
@@ -114,34 +123,71 @@ export default function LoginPage() {
   };
 
   const heading =
-    mode === 'signup' ? 'Create your account' : mode === 'magic' ? 'Sign in with a magic link' : 'Welcome back';
+    mode === 'signup'
+      ? 'Create your account'
+      : mode === 'magic'
+        ? 'Sign in with a magic link'
+        : 'Welcome back';
+
+  const subheading =
+    mode === 'signup'
+      ? 'A free account comes with 1,000,000 tokens a month and no card.'
+      : 'Sign in to manage your API keys and see your usage.';
+
+  const inputClass =
+    'w-full bg-[var(--bg-surface)] border border-[var(--border-color)] rounded-xl pl-9 pr-3 py-2 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--accent)] transition-colors';
+
+  const labelClass = 'block text-[11px] font-mono uppercase tracking-wider mb-1.5 text-[var(--text-muted)]';
 
   return (
-    <div className="min-h-screen bg-[#fafafa] dark:bg-[#0a0a0a] text-slate-900 dark:text-[#ededed] flex flex-col">
-      <header className="h-16 px-6 flex items-center">
-        <Link
-          href="/"
-          className="inline-flex items-center gap-2 text-sm text-slate-500 dark:text-[#8a8a8a] hover:text-slate-900 dark:hover:text-[#ededed] transition-colors rounded-lg px-2 py-1.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-400"
-        >
-          <ArrowLeft className="w-4 h-4" aria-hidden="true" />
-          Back to home
+    <div
+      className="relative min-h-screen flex flex-col"
+      style={{ background: 'var(--bg-main)', color: 'var(--text-primary)' }}
+    >
+      <div className="aether-glow absolute inset-0 overflow-hidden pointer-events-none" aria-hidden="true" />
+
+      <header className="relative z-10 h-16 px-5 sm:px-8 flex items-center justify-between border-b border-[var(--border-color)] aether-glass">
+        <Link href="/" className="flex items-center gap-2.5 rounded-lg">
+          <Logo size="sm" />
+          <span className="text-sm font-semibold tracking-tight">Aether</span>
+          <span
+            className="hidden sm:inline text-[10px] font-mono px-1.5 py-0.5 rounded border"
+            style={{ color: 'var(--text-muted)', borderColor: 'var(--border-color)' }}
+          >
+            gateway
+          </span>
         </Link>
+        <div className="flex items-center gap-3">
+          <Link
+            href="/docs"
+            className="hidden sm:inline text-sm transition-colors hover:opacity-70"
+            style={{ color: 'var(--text-secondary)' }}
+          >
+            Docs
+          </Link>
+          <ThemeToggle />
+        </div>
       </header>
 
-      <main className="flex-1 flex items-center justify-center px-6 py-10">
+      <main className="relative z-10 flex-1 flex items-center justify-center px-5 sm:px-6 py-12">
         <div className="w-full max-w-sm">
           <div className="flex flex-col items-center text-center mb-8">
             <Logo size="md" />
-            <h1 className="text-xl font-medium tracking-tight mt-4">{heading}</h1>
-            <p className="text-xs text-slate-500 dark:text-[#8a8a8a] mt-1.5">
-              Sign in to Aether to save your chats and settings.
+            <h1 className="font-display text-xl font-semibold tracking-tight mt-5">{heading}</h1>
+            <p className="text-[13px] mt-2 leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+              {subheading}
             </p>
           </div>
 
           {errorMessage && (
             <div
               role="alert"
-              className="mb-4 p-3 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-600 dark:text-rose-400 text-xs flex items-start gap-2"
+              className="mb-4 p-3 rounded-xl border text-xs flex items-start gap-2"
+              style={{
+                background: 'rgba(225, 29, 72, 0.08)',
+                borderColor: 'rgba(225, 29, 72, 0.22)',
+                color: '#e11d48',
+              }}
             >
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
               <span>{errorMessage}</span>
@@ -150,7 +196,12 @@ export default function LoginPage() {
           {successMessage && (
             <div
               role="status"
-              className="mb-4 p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400 text-xs flex items-start gap-2"
+              className="mb-4 p-3 rounded-xl border text-xs flex items-start gap-2"
+              style={{
+                background: 'rgba(16, 185, 129, 0.08)',
+                borderColor: 'rgba(16, 185, 129, 0.22)',
+                color: '#059669',
+              }}
             >
               <Check className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
               <span>{successMessage}</span>
@@ -161,7 +212,12 @@ export default function LoginPage() {
             type="button"
             onClick={handleGoogle}
             disabled={loading}
-            className="w-full flex items-center justify-center gap-3 py-2.5 px-4 rounded-xl bg-white dark:bg-[#141414] border border-slate-200 dark:border-white/[0.1] hover:bg-slate-50 dark:hover:bg-white/[0.04] text-sm font-medium transition-colors disabled:opacity-60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-400"
+            className="w-full flex items-center justify-center gap-3 py-2.5 px-4 rounded-xl text-sm font-medium transition-colors disabled:opacity-60"
+            style={{
+              background: 'var(--bg-surface)',
+              border: '1px solid var(--border-color)',
+              color: 'var(--text-primary)',
+            }}
           >
             <svg className="w-4 h-4" viewBox="0 0 24 24" aria-hidden="true">
               <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
@@ -173,21 +229,28 @@ export default function LoginPage() {
           </button>
 
           <div className="relative flex items-center justify-center my-5" aria-hidden="true">
-            <div className="border-t border-slate-200 dark:border-white/[0.08] w-full" />
-            <span className="bg-[#fafafa] dark:bg-[#0a0a0a] px-3 text-[11px] font-medium text-slate-400 uppercase tracking-wider">
+            <div className="border-t border-[var(--border-color)] w-full" />
+            <span
+              className="px-3 text-[10px] font-mono uppercase tracking-wider"
+              style={{ background: 'var(--bg-main)', color: 'var(--text-muted)' }}
+            >
               or
             </span>
-            <div className="border-t border-slate-200 dark:border-white/[0.08] w-full" />
+            <div className="border-t border-[var(--border-color)] w-full" />
           </div>
 
-          <form onSubmit={handleSubmit} className="space-y-3" noValidate>
+          <form onSubmit={handleSubmit} className="space-y-4" noValidate>
             {mode === 'signup' && (
               <div>
-                <label htmlFor="fullName" className="block text-xs font-medium text-slate-600 dark:text-[#b4b4b4] mb-1.5">
+                <label htmlFor="fullName" className={labelClass}>
                   Full name
                 </label>
                 <div className="relative">
-                  <User className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+                  <User
+                    className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2"
+                    style={{ color: 'var(--text-muted)' }}
+                    aria-hidden="true"
+                  />
                   <input
                     id="fullName"
                     name="name"
@@ -196,18 +259,22 @@ export default function LoginPage() {
                     value={fullName}
                     onChange={(e) => setFullName(e.target.value)}
                     placeholder="Your name"
-                    className="w-full bg-white dark:bg-[#141414] border border-slate-200 dark:border-white/[0.1] rounded-xl pl-9 pr-3 py-2 text-sm focus:outline-none focus:border-slate-400 dark:focus:border-white/25"
+                    className={inputClass}
                   />
                 </div>
               </div>
             )}
 
             <div>
-              <label htmlFor="email" className="block text-xs font-medium text-slate-600 dark:text-[#b4b4b4] mb-1.5">
+              <label htmlFor="email" className={labelClass}>
                 Email address
               </label>
               <div className="relative">
-                <Mail className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+                <Mail
+                  className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2"
+                  style={{ color: 'var(--text-muted)' }}
+                  aria-hidden="true"
+                />
                 <input
                   id="email"
                   name="email"
@@ -217,18 +284,22 @@ export default function LoginPage() {
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="you@example.com"
-                  className="w-full bg-white dark:bg-[#141414] border border-slate-200 dark:border-white/[0.1] rounded-xl pl-9 pr-3 py-2 text-sm focus:outline-none focus:border-slate-400 dark:focus:border-white/25"
+                  className={inputClass}
                 />
               </div>
             </div>
 
             {mode !== 'magic' && (
               <div>
-                <label htmlFor="password" className="block text-xs font-medium text-slate-600 dark:text-[#b4b4b4] mb-1.5">
+                <label htmlFor="password" className={labelClass}>
                   Password
                 </label>
                 <div className="relative">
-                  <Lock className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+                  <Lock
+                    className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2"
+                    style={{ color: 'var(--text-muted)' }}
+                    aria-hidden="true"
+                  />
                   <input
                     id="password"
                     name="password"
@@ -238,56 +309,128 @@ export default function LoginPage() {
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="••••••••"
-                    className="w-full bg-white dark:bg-[#141414] border border-slate-200 dark:border-white/[0.1] rounded-xl pl-9 pr-10 py-2 text-sm focus:outline-none focus:border-slate-400 dark:focus:border-white/25"
+                    className={`${inputClass} pr-10`}
                   />
                   <button
                     type="button"
                     onClick={() => setShowPassword((s) => !s)}
                     aria-label={showPassword ? 'Hide password' : 'Show password'}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-[#ededed]"
+                    className="absolute right-3 top-1/2 -translate-y-1/2"
+                    style={{ color: 'var(--text-muted)' }}
                   >
                     {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                   </button>
                 </div>
+                {mode === 'signup' && (
+                  <p className="text-[11px] mt-1.5" style={{ color: 'var(--text-muted)' }}>
+                    At least 6 characters.
+                  </p>
+                )}
               </div>
             )}
 
             <button
               type="submit"
               disabled={loading}
-              className="w-full py-2.5 rounded-xl bg-[#111111] dark:bg-[#ededed] text-white dark:text-[#0a0a0a] text-sm font-medium hover:opacity-90 transition-opacity disabled:opacity-60 flex items-center justify-center gap-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-400"
+              className="w-full py-2.5 rounded-xl text-sm font-medium transition-opacity hover:opacity-90 disabled:opacity-60 flex items-center justify-center gap-2"
+              style={{ background: 'var(--accent)', color: 'var(--accent-contrast)' }}
             >
               {loading && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}
               {mode === 'signup' ? 'Create account' : mode === 'magic' ? 'Send magic link' : 'Sign in'}
             </button>
           </form>
 
-          <div className="flex items-center justify-center gap-4 mt-5 text-xs">
+          <div className="flex items-center justify-center gap-4 mt-6 text-xs">
             {mode !== 'signin' && (
-              <button onClick={() => setMode('signin')} className="text-slate-500 dark:text-[#8a8a8a] hover:text-slate-900 dark:hover:text-[#ededed] transition-colors">
+              <button
+                onClick={() => setMode('signin')}
+                className="transition-colors"
+                style={{ color: 'var(--text-secondary)' }}
+              >
                 Sign in
               </button>
             )}
             {mode !== 'signup' && (
-              <button onClick={() => setMode('signup')} className="text-slate-500 dark:text-[#8a8a8a] hover:text-slate-900 dark:hover:text-[#ededed] transition-colors">
+              <button
+                onClick={() => setMode('signup')}
+                className="transition-colors"
+                style={{ color: 'var(--text-secondary)' }}
+              >
                 Create account
               </button>
             )}
             {mode !== 'magic' && (
-              <button onClick={() => setMode('magic')} className="text-slate-500 dark:text-[#8a8a8a] hover:text-slate-900 dark:hover:text-[#ededed] transition-colors">
+              <button
+                onClick={() => setMode('magic')}
+                className="transition-colors"
+                style={{ color: 'var(--text-secondary)' }}
+              >
                 Magic link
               </button>
             )}
           </div>
 
-          <p className="text-center text-[11px] text-slate-400 dark:text-[#5a5a5a] mt-8 leading-relaxed">
+          {mode === 'signup' && (
+            <div
+              className="mt-6 rounded-xl border p-3.5 flex items-start gap-2.5"
+              style={{ borderColor: 'var(--border-color)', background: 'var(--bg-surface)' }}
+            >
+              <KeyRound
+                className="w-4 h-4 shrink-0 mt-0.5"
+                style={{ color: 'var(--accent)' }}
+                aria-hidden="true"
+              />
+              <p className="text-[12px] leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+                Your key is shown once when you create it, and only a hash of it is
+                kept. Free accounts get a million tokens a month.
+              </p>
+            </div>
+          )}
+
+          <p
+            className="text-center text-[11px] mt-8 leading-relaxed"
+            style={{ color: 'var(--text-muted)' }}
+          >
             By continuing you agree to our{' '}
-            <Link href="/legal/terms" className="underline hover:text-slate-600 dark:hover:text-[#8a8a8a]">Terms</Link>{' '}
+            <Link href="/legal/terms" className="underline" style={{ color: 'var(--text-secondary)' }}>
+              Terms
+            </Link>{' '}
             and{' '}
-            <Link href="/legal/privacy" className="underline hover:text-slate-600 dark:hover:text-[#8a8a8a]">Privacy Policy</Link>.
+            <Link href="/legal/privacy" className="underline" style={{ color: 'var(--text-secondary)' }}>
+              Privacy Policy
+            </Link>
+            .
           </p>
+
+          <div className="mt-6 text-center">
+            <Link
+              href="/"
+              className="inline-flex items-center gap-1.5 text-xs transition-colors"
+              style={{ color: 'var(--text-muted)' }}
+            >
+              <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+              Back to the site
+            </Link>
+          </div>
         </div>
       </main>
     </div>
+  );
+}
+
+export default function LoginPage() {
+  return (
+    <Suspense
+      fallback={
+        <div
+          className="min-h-screen flex items-center justify-center"
+          style={{ background: 'var(--bg-main)', color: 'var(--text-muted)' }}
+        >
+          <Loader2 className="w-5 h-5 animate-spin" aria-hidden="true" />
+        </div>
+      }
+    >
+      <LoginForm />
+    </Suspense>
   );
 }

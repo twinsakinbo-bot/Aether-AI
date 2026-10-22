@@ -12,9 +12,10 @@ export function GatewayShell({
   width = 'wide',
 }: {
   children: React.ReactNode;
-  width?: 'wide' | 'narrow';
+  width?: 'wide' | 'narrow' | 'full';
 }) {
-  const maxWidth = width === 'narrow' ? 'max-w-3xl' : 'max-w-6xl';
+  const maxWidth =
+    width === 'narrow' ? 'max-w-3xl' : width === 'full' ? 'max-w-7xl' : 'max-w-6xl';
 
   return (
     <div

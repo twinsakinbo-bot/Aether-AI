@@ -74,7 +74,6 @@ export function OverviewPanel() {
 
   const { quota, requests } = data;
   const tokenRatio = quota.monthlyTokens > 0 ? quota.usedTokens / quota.monthlyTokens : 0;
-  const requestRatio = quota.monthlyRequests > 0 ? quota.usedRequests / quota.monthlyRequests : 0;
 
   const barColor =
     tokenRatio >= 1
@@ -151,24 +150,15 @@ export function OverviewPanel() {
           </div>
         </div>
 
-        <dl className="grid grid-cols-1 sm:grid-cols-3 gap-4 mt-6 pt-5" style={{ borderTop: '1px solid var(--border-subtle)' }}>
+        <dl className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-6 pt-5" style={{ borderTop: '1px solid var(--border-subtle)' }}>
           <div>
             <dt className="text-[10px] font-mono uppercase tracking-wider mb-1" style={{ color: 'var(--text-muted)' }}>
-              Requests
+              Calls this period
             </dt>
-            <dd className="text-sm tabular-nums">
-              {formatNumber(quota.usedRequests)}{' '}
-              <span style={{ color: 'var(--text-muted)' }}>of {formatNumber(quota.monthlyRequests)}</span>
-            </dd>
-            <div
-              className="h-1.5 w-full rounded-full overflow-hidden mt-2"
-              style={{ background: 'var(--border-subtle)' }}
-            >
-              <div
-                className={`h-full rounded-full ${requestRatio >= 1 ? 'bg-rose-500' : requestRatio >= 0.85 ? 'bg-amber-500' : 'bg-[var(--accent)]'}`}
-                style={{ width: `${Math.min(100, Math.max(0, requestRatio * 100))}%` }}
-              />
-            </div>
+            <dd className="text-sm tabular-nums">{formatNumber(quota.usedRequests)}</dd>
+            <p className="text-[11px] mt-1" style={{ color: 'var(--text-muted)' }}>
+              A count of what you sent, not a limit. Only tokens are capped.
+            </p>
           </div>
 
           <div>
@@ -178,13 +168,6 @@ export function OverviewPanel() {
             <dd className="text-sm">
               {formatDay(quota.periodStart)} to {formatDay(quota.periodEnd)}
             </dd>
-          </div>
-
-          <div>
-            <dt className="text-[10px] font-mono uppercase tracking-wider mb-1" style={{ color: 'var(--text-muted)' }}>
-              Requests left
-            </dt>
-            <dd className="text-sm tabular-nums">{formatNumber(quota.remainingRequests)}</dd>
           </div>
         </dl>
       </section>

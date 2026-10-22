@@ -35,6 +35,13 @@ model Subscription {
   updatedAt        DateTime  @updatedAt
 }
 
+// The three tables below are the chat application's conversation store. The
+// product is a gateway now and nothing writes to them, but the rows are left
+// in place rather than dropped, because dropping a table is not reversible
+// and there is no reason to destroy history nobody has asked to destroy.
+// Remove them when the gateway has been running long enough that nobody will
+// want them back.
+
 model Conversation {
   id        String    @id @default(uuid())
   /**
@@ -253,10 +260,11 @@ model Plan {
   slug            String  @unique
   name            String
   description     String?
-  /** Monthly token allowance. The free plan ships with 1,000,000. */
+  /**
+   * The monthly token allowance. This is the only limit a plan carries, so
+   * the plan caps what it costs and nothing else.
+   */
   monthlyTokens   Int     @default(1000000)
-  /** Monthly request allowance. */
-  monthlyRequests Int     @default(1000)
   /** Price in cents per month. */
   priceCents      Int     @default(0)
   /** Comma-separated plan slugs this plan can reach. */

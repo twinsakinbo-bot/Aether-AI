@@ -32,6 +32,12 @@ Supabase does two jobs here: it hosts the database *and* provides Auth
    backfill in `20250101_ownership_owner_id` would be skipped and every
    conversation written before the change would become invisible to its owner.
 
+   **Use the session-mode URL for migrations, not the transaction pooler.**
+   Prisma's migration engine uses prepared statements, and PgBouncer in
+   transaction mode does not support them. With the 6543 pooler the command
+   fails with `prepared statement "s1" already exists`. Point `DATABASE_URL`
+   at port 5432 for the migration, and keep 6543 for the runtime.
+
    The migrations are:
 
    | Migration | What it does |
@@ -39,6 +45,7 @@ Supabase does two jobs here: it hosts the database *and* provides Auth
    | `0_init` | The base schema. |
    | `20250101_ownership_owner_id` | The universal owner key, its backfill, and the hot-path indexes. |
    | `20251021_gateway_schema` | The gateway tables: `Provider`, `GatewayModel`, `ApiKey`, `GatewayRequest`, `Plan`, the `User.role` column, and the `ProviderEvent.providerId` link. Every statement is idempotent, so it is safe to apply to a database where the tables already exist. |
+   | `20251022_plan_tokens_only` | Drops the request allowance from `Plan`. A plan caps tokens and nothing else. |
 
 3. Seed the provider registry and the plans:
    ```bash

@@ -57,11 +57,22 @@ redeploy. The environment seeds the table on first boot.
 
 ## Plans
 
-| Plan | Tokens / month | Requests / month | Models |
+| Plan | Tokens / month | Models | Price |
 | --- | --- | --- | --- |
-| Free | 1,000,000 | 1,000 | Free models only |
-| Pro | 10,000,000 | 50,000 | Every model |
-| Team | 50,000,000 | 500,000 | Every model |
+| Free | 1,000,000 | Free models only | $0 |
+| Starter | 2,500,000 | Every model | $2/mo |
+| Pro | 5,000,000 | Every model | $5/mo |
+| Business | 25,000,000 | Every model | $15/mo |
+| Enterprise | 100,000,000 | Every model | $49/mo |
+
+Tokens are the only limit. The number of calls is shown in your usage as a
+count, but no plan caps it, so a caller who sends many small requests is not
+charged more than one who sends a few large ones.
+
+The plan catalogue in `src/lib/billing/plans.ts` is the single source of truth.
+The pricing page, the landing page, the metering, and the seeded database
+rows all read from it, so the price on the site is always the price that is
+enforced.
 
 The ceiling is checked before the request reaches a provider, so a request that
 would exceed it is refused with a 402 and the remaining balance.
@@ -86,6 +97,7 @@ Supabase does two jobs here: it **hosts the Postgres database** and it provides
 ```
 src/lib/gateway/      providers, catalogue, routing, keys, metering, auth
 src/lib/ai/           the provider client, the OpenAI-shaped base provider
+src/lib/billing/      the plan catalogue, the source of truth for pricing
 src/app/api/v1/       the public gateway
 src/app/api/admin/    provider and catalogue management
 src/app/models/       the catalogue and model detail pages
@@ -93,6 +105,10 @@ src/app/playground/   sending a prompt by hand
 src/app/dashboard/    API keys, quota, usage, request log
 src/app/admin/        the operator's control panel
 ```
+
+The chat application that this replaced is gone: its routes, its components,
+and its tool implementations. `node scripts/reachability.mjs` lists any source
+file that nothing points at, which is how the dead code was found.
 
 ## Local setup
 
@@ -119,6 +135,7 @@ npm run dev
 | `npm run db:deploy` | Apply the migrations |
 | `npm run db:seed` | Seed the provider registry and the plans |
 | `npm run catalog:sync` | Rebuild the catalogue from the live provider lists |
+| `node scripts/reachability.mjs` | List source files nothing points at |
 
 ## Environment
 

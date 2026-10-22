@@ -66,11 +66,9 @@ function parseQuota(value: unknown): QuotaSnapshot {
   return {
     planSlug: readString(raw.planSlug, 'free'),
     monthlyTokens: readNumber(raw.monthlyTokens),
-    monthlyRequests: readNumber(raw.monthlyRequests),
     usedTokens: readNumber(raw.usedTokens),
-    usedRequests: readNumber(raw.usedRequests),
     remainingTokens: readNumber(raw.remainingTokens),
-    remainingRequests: readNumber(raw.remainingRequests),
+    usedRequests: readNumber(raw.usedRequests),
     periodStart: readString(raw.periodStart),
     periodEnd: readString(raw.periodEnd),
   };

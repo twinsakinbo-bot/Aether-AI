@@ -367,9 +367,9 @@ export function UsageExplorer() {
           </div>
           <div>
             <dt className="text-[10px] font-mono uppercase tracking-wider mb-1" style={{ color: 'var(--text-muted)' }}>
-              Requests left
+              Calls
             </dt>
-            <dd className="tabular-nums">{formatNumber(data.quota.remainingRequests)}</dd>
+            <dd className="tabular-nums">{formatNumber(data.quota.usedRequests)}</dd>
           </div>
           <div>
             <dt className="text-[10px] font-mono uppercase tracking-wider mb-1" style={{ color: 'var(--text-muted)' }}>
