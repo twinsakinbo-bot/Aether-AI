@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { resolveSession } from '@/lib/auth/session';
 import { autoSelectModel, resolveModel, routeStream } from '@/lib/gateway/router';
 import { checkQuota, estimateRequestTokens, planCanUsePaidModels, recordRequest } from '@/lib/gateway/usage';
+import { resolvePlanId } from '@/lib/billing/plans';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -48,7 +49,7 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const plan = session.plan || 'free';
+  const plan = resolvePlanId(session.plan || 'free');
   const requested = (body.model || 'auto').trim();
 
   const model =

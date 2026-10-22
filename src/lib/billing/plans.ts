@@ -104,8 +104,28 @@ export const PLANS: Plan[] = [
   },
 ];
 
+/**
+ * Plans that were renamed.
+ *
+ * An account's plan is stored as a slug on the user row, so renaming a plan
+ * silently downgrades everyone on it: the slug no longer matches a plan, the
+ * allowance falls back to the free one, and the account loses access to the
+ * metered models. The alias keeps an existing account on the plan it was
+ * paying for.
+ */
+const PLAN_ALIASES: Record<string, string> = {
+  team: 'business',
+};
+
+/** Resolves a stored plan slug to the plan it means today. */
+export function resolvePlanId(id: string): string {
+  const slug = (id || '').trim().toLowerCase();
+  return PLAN_ALIASES[slug] ?? slug;
+}
+
 export function getPlan(id: string): Plan {
-  return PLANS.find((p) => p.id === id) || PLANS[0];
+  const slug = resolvePlanId(id);
+  return PLANS.find((p) => p.id === slug) || PLANS[0];
 }
 
 /** The plan a new account starts on. */

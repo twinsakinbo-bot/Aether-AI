@@ -1,5 +1,5 @@
 import { prisma } from '@/lib/db/prisma';
-import { PLANS } from '@/lib/billing/plans';
+import { PLANS, resolvePlanId } from '@/lib/billing/plans';
 
 /**
  * Gateway usage accounting.
@@ -70,20 +70,21 @@ const PLANS_WITH_PAID_MODELS = new Set(
 
 /** True when the plan may call a model that is not free. */
 export function planCanUsePaidModels(planSlug: string): boolean {
-  return PLANS_WITH_PAID_MODELS.has(planSlug);
+  return PLANS_WITH_PAID_MODELS.has(resolvePlanId(planSlug));
 }
 
 async function limitsFor(planSlug: string): Promise<{ tokens: number }> {
+  const slug = resolvePlanId(planSlug);
   try {
     const plan = await prisma.plan.findUnique({
-      where: { slug: planSlug },
+      where: { slug },
       select: { monthlyTokens: true },
     });
     if (plan) return { tokens: plan.monthlyTokens };
   } catch {
     // Fall through to the defaults.
   }
-  return DEFAULT_PLAN_LIMITS[planSlug] ?? DEFAULT_PLAN_LIMITS.free;
+  return DEFAULT_PLAN_LIMITS[slug] ?? DEFAULT_PLAN_LIMITS.free;
 }
 
 /** Current usage and remaining allowance for a user on a plan. */
@@ -109,7 +110,7 @@ export async function getQuota(userId: string, planSlug: string): Promise<Gatewa
   }
 
   return {
-    planSlug,
+    planSlug: resolvePlanId(planSlug),
     monthlyTokens: limits.tokens,
     usedTokens,
     usedRequests,

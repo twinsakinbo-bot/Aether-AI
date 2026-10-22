@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'fs';
 import path from 'path';
 import { DEFAULT_PLAN_LIMITS, planCanUsePaidModels } from '@/lib/gateway/usage';
-import { PLANS } from '@/lib/billing/plans';
+import { PLANS, getPlan, resolvePlanId } from '@/lib/billing/plans';
 
 const repoRoot = path.resolve(__dirname, '..');
 const read = (...p: string[]) => readFileSync(path.join(repoRoot, ...p), 'utf8');
@@ -31,6 +31,18 @@ describe('the free plan reaches the free models only', () => {
     // default. Failing closed is the only safe direction.
     expect(planCanUsePaidModels('some-plan-we-never-launched')).toBe(false);
     expect(planCanUsePaidModels('')).toBe(false);
+  });
+
+  it('a renamed plan still resolves to what it meant', () => {
+    // An account's plan is stored as a slug, so renaming a plan silently
+    // downgrades everyone on it. The alias keeps the account whole.
+    expect(resolvePlanId('team')).toBe('business');
+    expect(getPlan('team').id).toBe('business');
+    expect(planCanUsePaidModels('team')).toBe(true);
+  });
+
+  it('an unknown plan falls back to the free plan', () => {
+    expect(getPlan('a-plan-that-never-existed').id).toBe('free');
   });
 });
 

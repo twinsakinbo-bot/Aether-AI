@@ -9,6 +9,7 @@ import {
 } from '@/lib/gateway/router';
 import { checkQuota, estimateRequestTokens, planCanUsePaidModels, recordRequest } from '@/lib/gateway/usage';
 import { touchApiKey } from '@/lib/gateway/keys';
+import { resolvePlanId } from '@/lib/billing/plans';
 import { getClientIp, checkRateLimit } from '@/lib/security/rate-limiter';
 import { Message } from '@/lib/ai/types';
 
@@ -147,7 +148,7 @@ export async function POST(req: NextRequest) {
     return errorResponse('`messages` is required and must contain at least one message.', 400);
   }
 
-  const plan = client.planOverride || client.user.plan || 'free';
+  const plan = resolvePlanId(client.planOverride || client.user.plan || 'free');
   const { messages, images } = normaliseMessages(body.messages);
 
   // Resolve the model. `auto` lets the gateway choose based on the request.
