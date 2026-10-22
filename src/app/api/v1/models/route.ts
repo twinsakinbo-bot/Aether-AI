@@ -9,8 +9,11 @@ export const dynamic = 'force-dynamic';
  * The published model list, in OpenAI's `GET /v1/models` shape.
  *
  * A client can point at this URL and get a catalogue of ids it can actually
- * call, rather than the raw provider list which would leak upstream naming
- * and include models we have not enabled.
+ * call, rather than the raw provider list.
+ *
+ * The list does not say which backend serves a model. The providers behind the
+ * gateway are the operator's business, and a caller who knows them can route
+ * around us. The model id is the contract, and it is enough.
  */
 export async function GET(req: NextRequest) {
   const clientIp = getClientIp(req as unknown as Parameters<typeof getClientIp>[0]);
@@ -36,8 +39,6 @@ export async function GET(req: NextRequest) {
         aether: {
           name: model.displayName,
           description: model.description,
-          provider: model.provider.name,
-          provider_name: model.provider.displayName,
           tier: model.tier,
           capabilities: (model.capabilities || '').split(',').filter(Boolean),
           context_window: model.contextWindow,

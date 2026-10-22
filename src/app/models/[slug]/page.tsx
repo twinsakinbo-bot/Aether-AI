@@ -192,12 +192,12 @@ print(completion.choices[0].message.content)`;
                 Specification
               </h2>
               <dl className="space-y-3 text-sm">
+                <SpecRow label="Made by" value={model.vendor || 'Unknown'} />
+                <SpecRow label="Family" value={model.group || 'Other'} />
                 <SpecRow label="Context window" value={formatTokens(model.contextWindow)} />
                 <SpecRow label="Max output" value={formatTokens(model.maxOutputTokens)} />
                 <SpecRow label="Input / M tokens" value={price(model.inputPricePerMillion)} />
                 <SpecRow label="Output / M tokens" value={price(model.outputPricePerMillion)} />
-                <SpecRow label="Backend" value={model.provider.displayName} />
-                <SpecRow label="Upstream id" value={model.upstreamModel} mono />
                 <SpecRow
                   label="Auto routing"
                   value={model.isAutoSelectable ? 'Eligible' : 'Excluded'}

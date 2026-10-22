@@ -366,17 +366,27 @@ export async function* routeStream(
         void disableModel(candidate.model.slug, candidate.provider.name);
       }
 
+      // The error text is for the operator's logs, not for the caller. A
+      // provider error body can carry the request, the upstream model id, and
+      // sometimes credential fragments.
+      console.warn(
+        `[Gateway] ${candidate.model.slug} failed via ${candidate.provider.name}:`,
+        (err as Error).message
+      );
+
       if (emitted) {
         yield {
           type: 'error',
           error: 'The connection dropped mid-stream. Retry the request to continue.',
-          provider: candidate.provider.name,
         };
         return;
       }
 
       if (!isRetryableError(err)) {
-        yield { type: 'error', error: (err as Error).message, provider: candidate.provider.name };
+        yield {
+          type: 'error',
+          error: 'The model provider rejected the request.',
+        };
         return;
       }
     }
@@ -384,6 +394,6 @@ export async function* routeStream(
 
   yield {
     type: 'error',
-    error: `Every provider failed for model "${model.slug}". ${lastError?.message || ''}`.trim(),
+    error: `No backend was able to serve "${model.slug}".`,
   };
 }

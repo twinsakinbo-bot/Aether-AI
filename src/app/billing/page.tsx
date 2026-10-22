@@ -60,8 +60,9 @@ function readString(payload: unknown, key: string): string | null {
   return typeof value === 'string' ? value : null;
 }
 
-function percent(used: number, limit: number): number {
-  if (!Number.isFinite(limit) || limit <= 0) return 0;
+function percent(used: number, limit: number | null): number {
+  // A plan with no monthly cap has nothing to be a percentage of.
+  if (limit === null || !Number.isFinite(limit) || limit <= 0) return 0;
   return Math.min(100, Math.max(0, (used / limit) * 100));
 }
 
@@ -273,7 +274,8 @@ export default function BillingPage() {
                   Tokens
                 </dt>
                 <dd className="text-[12.5px] tabular-nums" style={{ color: 'var(--text-secondary)' }}>
-                  {formatNumber(usedTokens)} of {formatNumber(tokenAllowance)}
+                  {formatNumber(usedTokens)} of{' '}
+                  {tokenAllowance === null ? 'unlimited' : formatNumber(tokenAllowance)}
                 </dd>
               </div>
               <div
@@ -351,7 +353,9 @@ export default function BillingPage() {
                         Tokens
                       </dt>
                       <dd className="text-[12.5px] tabular-nums">
-                        {formatNumber(plan.monthlyTokens)}
+                        {plan.monthlyTokens === null
+                          ? 'Unlimited'
+                          : formatNumber(plan.monthlyTokens)}
                       </dd>
                     </div>
                   </dl>

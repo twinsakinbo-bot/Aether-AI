@@ -267,7 +267,6 @@ export function UsageExplorer() {
                 <tr style={{ color: 'var(--text-muted)' }}>
                   <th className="text-left text-[10px] font-mono uppercase tracking-wider pb-3">Time</th>
                   <th className="text-left text-[10px] font-mono uppercase tracking-wider pb-3">Model</th>
-                  <th className="text-left text-[10px] font-mono uppercase tracking-wider pb-3">Provider</th>
                   <th className="text-left text-[10px] font-mono uppercase tracking-wider pb-3">Status</th>
                   <th className="text-right text-[10px] font-mono uppercase tracking-wider pb-3">Latency</th>
                   <th className="text-right text-[10px] font-mono uppercase tracking-wider pb-3">Input</th>

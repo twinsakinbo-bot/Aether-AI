@@ -77,7 +77,7 @@ export async function guardExpensiveRequest(
     // The gateway's own metering, so a guard on a paid route and the gateway
     // itself read the same allowance.
     const quota = await getQuota(session.userId, session.plan || 'free');
-    if (quota.remainingTokens <= 0) {
+    if (quota.remainingTokens !== null && quota.remainingTokens <= 0) {
       return {
         ok: false,
         response: NextResponse.json(

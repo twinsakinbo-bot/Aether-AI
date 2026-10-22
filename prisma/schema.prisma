@@ -173,6 +173,15 @@ model GatewayModel {
   /** The real model id at the provider, e.g. "llama-3.3-70b-versatile". */
   upstreamModel String
   /**
+   * Who makes the model, e.g. "Meta". This is the model's own vendor and it
+   * is public. It is not the gateway's backend, which is not.
+   */
+  vendor String?
+  /**
+   * The model family, e.g. "Llama". Used to group the catalogue.
+   */
+  group  String?
+  /**
    * Canonical id used to detect the same model appearing in more than one
    * provider's live catalogue. e.g. "llama-3.3-70b" for
    * "meta-llama/llama-3.3-70b-instruct" and "llama-3.3-70b-versatile".
@@ -261,14 +270,22 @@ model Plan {
   name            String
   description     String?
   /**
-   * The monthly token allowance. This is the only limit a plan carries, so
-   * the plan caps what it costs and nothing else.
+   * The monthly token allowance. This is the only limit a plan carries, and
+   * the only thing it is priced against. Null means no monthly cap, which is
+   * what the Unlimited plan is.
    */
-  monthlyTokens   Int     @default(1000000)
+  monthlyTokens   Int?
+  /**
+   * Requests allowed per minute. This is a guard that keeps one account from
+   * taking the service down for everyone else, not a monthly allowance.
+   */
+  rateLimitPerMinute Int  @default(60)
+  /** Tokens allowed per minute. */
+  tokensPerMinute   Int  @default(100000)
   /** Price in cents per month. */
   priceCents      Int     @default(0)
-  /** Comma-separated plan slugs this plan can reach. */
-  features        String?
+  /** Price in cents per year. */
+  yearlyPriceCents Int    @default(0)
   sortOrder       Int     @default(0)
   isActive        Boolean @default(true)
   createdAt       DateTime @default(now())

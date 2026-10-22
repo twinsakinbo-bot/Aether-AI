@@ -201,10 +201,32 @@ export interface VerifiedClaims {
   email?: string;
 }
 
-async function verifySupabaseToken(token: string): Promise<VerifiedClaims | null> {
+/**
+ * Verifies a Supabase access token.
+ *
+ * Two signing schemes are in the wild and a project can be on either:
+ *
+ *  - **Asymmetric** (RS256, ES256). The project publishes its public keys at
+ *    `/auth/v1/.well-known/jwks.json` and the token names one by `kid`.
+ *
+ *  - **Symmetric** (HS256). The project signs with a shared secret,
+ *    `SUPABASE_JWT_SECRET`. There is no public key to fetch and no `kid` to
+ *    match. A project that has adopted Supabase's new publishable key format
+ *    is often still on this scheme for its sessions.
+ *
+ * The original implementation only handled the asymmetric case, so a session
+ * token signed with HS256 was rejected outright and every authenticated route
+ * answered 401 while the browser was plainly signed in.
+ *
+ * Exported so the verification path can be tested directly. A test that only
+ * goes through a route handler cannot tell a rejected token from a route that
+ * never looked at the token, and that distinction is exactly what a broken
+ * session looks like from the outside.
+ */
+export async function verifySupabaseToken(token: string): Promise<VerifiedClaims | null> {
   const parts = token.split('.');
   if (parts.length !== 3) return null;
-  const [headerB64, payloadB64] = parts;
+  const [headerB64, payloadB64, signatureB64] = parts;
 
   let header: { alg?: string; kid?: string };
   try {
@@ -213,9 +235,15 @@ async function verifySupabaseToken(token: string): Promise<VerifiedClaims | null
     return null;
   }
 
-  // Reject anything that is not an asymmetric algorithm — prevents `none` and
-  // HMAC confusion attacks against a public key.
   const alg = (header.alg || '').toUpperCase();
+
+  if (alg === 'HS256') {
+    return verifyWithSharedSecret(token, headerB64, payloadB64, signatureB64);
+  }
+
+  // Reject anything that is not an asymmetric algorithm — this prevents `none`
+  // and HMAC confusion attacks against a public key. An HS256 token is
+  // handled above, against the shared secret, never against a public key.
   if (!['RS256', 'RS384', 'RS512', 'ES256', 'ES384', 'ES512'].includes(alg)) return null;
 
   const keys = await getJwks();
@@ -225,6 +253,43 @@ async function verifySupabaseToken(token: string): Promise<VerifiedClaims | null
 
   const verified = candidates.some((k) => verifyJwtSignature(token, k));
   if (!verified) return null;
+
+  let payload: VerifiedClaims;
+  try {
+    payload = JSON.parse(base64UrlToBuffer(payloadB64).toString('utf8'));
+  } catch {
+    return null;
+  }
+
+  if (!payload.sub || typeof payload.exp !== 'number') return null;
+  if (payload.exp * 1000 <= Date.now()) return null;
+
+  return payload;
+}
+
+/**
+ * Verifies a token signed with the project's shared secret.
+ *
+ * The secret is `SUPABASE_JWT_SECRET`. The comparison is constant time, so a
+ * caller cannot learn the secret one byte at a time by watching how long the
+ * check takes.
+ */
+function verifyWithSharedSecret(
+  token: string,
+  headerB64: string,
+  payloadB64: string,
+  signatureB64: string
+): VerifiedClaims | null {
+  const secret = process.env.SUPABASE_JWT_SECRET?.trim();
+  if (!secret || secret.length < 16) return null;
+
+  const expected = createHmac('sha256', secret)
+    .update(`${headerB64}.${payloadB64}`)
+    .digest();
+  const provided = base64UrlToBuffer(signatureB64);
+
+  if (expected.length !== provided.length) return null;
+  if (!timingSafeEqual(expected, provided)) return null;
 
   let payload: VerifiedClaims;
   try {

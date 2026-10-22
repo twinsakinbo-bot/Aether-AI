@@ -189,7 +189,7 @@ export default async function LandingPage() {
     // A count of zero means the catalogue has not been synced yet, so the
     // page says the list is live rather than claiming an empty catalogue.
     { k: 'Models', v: catalogueCount ? String(catalogueCount) : 'live' },
-    { k: 'Free tokens / month', v: freePlan.monthlyTokens.toLocaleString('en-US') },
+    { k: 'Free tokens / month', v: (freePlan.monthlyTokens ?? 0).toLocaleString('en-US') },
     { k: 'Plans', v: String(PLAN_CATALOG.length) },
   ];
 
@@ -710,7 +710,9 @@ export default async function LandingPage() {
                   </span>
                 </div>
                 <p className="text-[12.5px] font-mono" style={{ color: 'var(--text-muted)' }}>
-                  {plan.monthlyTokens.toLocaleString('en-US')} tokens a month
+                  {plan.monthlyTokens === null
+                    ? 'Unlimited tokens'
+                    : `${plan.monthlyTokens.toLocaleString('en-US')} tokens a month`}
                 </p>
               </div>
             ))}

@@ -66,6 +66,10 @@ export interface DiscoveredModel {
   providerName: string;
   upstreamModel: string;
   upstreamSignature: string;
+  /** Who makes the model. Public, and not the gateway's backend. */
+  vendor: string;
+  /** The model family, used to group the catalogue. */
+  group: string;
   contextWindow: number;
   maxOutputTokens: number;
   inputPricePerMillion: number;
@@ -212,10 +216,12 @@ export function humanizeModelName(rawId: string): string {
   return words.join(' ');
 }
 
-/** Title-cases one segment, leaving versions and acronyms alone. */
+/** Title cases a word, keeping short all-caps names and acronyms as they are. */
 function titleCase(part: string): string {
+  if (!part) return '';
   if (/^\d/.test(part)) return part;
   if (KEEP_UPPERCASE.has(part.toLowerCase())) return part.toUpperCase();
+  if (part.length <= 3 && part === part.toUpperCase()) return part.toUpperCase();
   if (part.length <= 2) return part;
   // Preserve internal capitals the provider used, e.g. "Mistral" or "Qwen3".
   if (/[A-Z]/.test(part.slice(1))) return part;
@@ -325,6 +331,143 @@ function inferCapabilities(model: LiveModel): string[] {
   }
 
   return [...caps];
+}
+
+/**
+ * Vendor and family names, for the catalogue filters.
+ *
+ * These are the model's own maker and its family, not the gateway's backend.
+ * Llama is Meta's whichever backend serves it, and a user looking at a model
+ * wants to know that.
+ */
+const VENDOR_NAMES: Record<string, string> = {
+  openai: 'OpenAI',
+  anthropic: 'Anthropic',
+  google: 'Google',
+  'google-deepmind': 'DeepMind',
+  meta: 'Meta',
+  'meta-llama': 'Meta',
+  deepseek: 'DeepSeek',
+  qwen: 'Qwen',
+  'qwen-agent': 'Qwen',
+  zhipuai: 'Zhipu',
+  'z-ai': 'Z.ai',
+  zai: 'Z.ai',
+  mistralai: 'Mistral',
+  'mistral-ai': 'Mistral',
+  cohere: 'Cohere',
+  xai: 'xAI',
+  'x-ai': 'xAI',
+  nvidia: 'NVIDIA',
+  microsoft: 'Microsoft',
+  ibm: 'IBM',
+  'ibm-granite': 'IBM',
+  allenai: 'Alibaba',
+  'inclusionai': 'InclusionAI',
+  'nvidia-nim': 'NVIDIA',
+  moonshotai: 'Moonshot',
+  minimax: 'MiniMax',
+  'minimax-ai': 'MiniMax',
+  bytedance: 'ByteDance',
+  'bytedance-seed': 'ByteDance',
+  'baidu': 'Baidu',
+  tencent: 'Tencent',
+  'tencent-hunyuan': 'Tencent',
+  'nomic-ai': 'Nomic',
+  ai21: 'AI21',
+  '01-ai': '01.AI',
+  'a16z-infra': 'Inflection',
+  mistral: 'Mistral',
+  nousresearch: 'Nous',
+  'nous-research': 'Nous',
+  'a11y-labs': 'A11y Labs',
+  arcee: 'Arcee',
+  'arcee-ai': 'Arcee',
+  'inclusion-ai': 'InclusionAI',
+  'pythia-ai': 'Pythia',
+  teknium: 'Nous',
+  'cognitivecomputations': 'Cognitive Computations',
+  'nebius': 'Nebius',
+  'sambanova': 'SambaNova',
+  'sarvamai': 'Sarvam',
+  'stepfun-ai': 'StepFun',
+  'opengvlab': 'OpenGVLab',
+  'liquidai': 'Liquid AI',
+  'kwaivgi': 'Kwaivgi',
+  'kwai-klein': 'Kwaivgi',
+  'rednote': 'Rednote',
+  'shapes': 'Shapes',
+  'venice-ai': 'Venice',
+  'tngtech': 'TNG',
+  'gretelai': 'Gretel',
+  'inceptai': 'Incept AI',
+  'fuseai': 'Fuse AI',
+  'writer': 'Writer',
+};
+
+/** Families whose display name is not simply the title cased id. */
+const FAMILY_NAMES: Record<string, string> = {
+  gpt: 'GPT',
+  glm: 'GLM',
+  qwen: 'Qwen',
+  qwq: 'QwQ',
+  kimi: 'Kimi',
+  minimax: 'MiniMax',
+  llama: 'Llama',
+  claude: 'Claude',
+  gemini: 'Gemini',
+  gemma: 'Gemma',
+  deepseek: 'DeepSeek',
+  mistral: 'Mistral',
+  mixtral: 'Mixtral',
+  command: 'Command',
+  phi: 'Phi',
+  nemotron: 'Nemotron',
+  granitemo: 'Granite',
+  olmo: 'OLMo',
+  internlm: 'InternLM',
+  hermes: 'Hermes',
+  nous: 'Nous',
+  exaone: 'EXAONE',
+  starcoder: 'StarCoder',
+  codestral: 'Codestral',
+  devstral: 'Devstral',
+  magistral: 'Magistral',
+  ministral: 'Ministral',
+  nemo: 'NeMo',
+  sonar: 'Sonar',
+  r1: 'R1',
+  o1: 'o1',
+  o3: 'o3',
+  hf: 'Hugging Face',
+};
+
+/**
+ * Works out who makes a model and which family it belongs to, from its id.
+ *
+ * The id looks like "meta-llama/llama-3.3-70b-instruct" at one provider and
+ * "llama-3.3-70b-versatile" at another, so the vendor is taken from the
+ * prefix when there is one and the family from the model name.
+ */
+export function deriveVendorAndGroup(upstreamModel: string): {
+  vendor: string;
+  group: string;
+} {
+  const id = (upstreamModel || '').toLowerCase();
+  const slash = id.indexOf('/');
+  const rawVendor = slash > 0 ? id.slice(0, slash) : '';
+  const modelPart = slash > 0 ? id.slice(slash + 1) : id;
+
+  const vendor =
+    VENDOR_NAMES[rawVendor] || (rawVendor ? titleCase(rawVendor.replace(/-/g, ' ')) : 'Unknown');
+
+  // The family is the leading alphabetic run of the model name, so
+  // "llama-3.3-70b" is Llama and "gpt-4o" is GPT.
+  const head = modelPart.split(/[-_.]/).find((part) => /^[a-z]/.test(part)) || '';
+  const key = head.replace(/\d+$/, '');
+  const group = FAMILY_NAMES[key] || titleCase(key) || 'Other';
+
+  return { vendor, group };
 }
 
 /**
@@ -458,6 +601,7 @@ export async function discoverModels(): Promise<DiscoveredModel[]> {
       const capabilities = inferCapabilities(model);
       const tier = inferTier(model, input, output);
       const slug = buildOurSlug(model.id);
+      const { vendor, group } = deriveVendorAndGroup(model.id);
 
       // The gateway reserves "auto" and "aether-auto" for automatic model
       // selection, so a model that would claim either id is not published.
@@ -465,6 +609,8 @@ export async function discoverModels(): Promise<DiscoveredModel[]> {
 
       bySignature.set(signature, {
         slug,
+        vendor,
+        group,
         displayName: humanizeModelName(model.id),
         description: model.description?.slice(0, 400) || null,
         providerId: row.id,
@@ -523,6 +669,8 @@ export async function syncCatalog(): Promise<{ added: number; updated: number; d
     ${model.providerId},
     ${model.upstreamModel},
     ${model.upstreamSignature},
+    ${model.vendor},
+    ${model.group},
     ${model.contextWindow},
     ${model.maxOutputTokens},
     ${model.inputPricePerMillion},
@@ -540,7 +688,7 @@ export async function syncCatalog(): Promise<{ added: number; updated: number; d
   await prisma.$executeRaw`
     INSERT INTO "GatewayModel" (
       "id", "slug", "displayName", "description", "providerId", "upstreamModel",
-      "upstreamSignature", "contextWindow", "maxOutputTokens",
+      "upstreamSignature", "vendor", "group", "contextWindow", "maxOutputTokens",
       "inputPricePerMillion", "outputPricePerMillion", "isFree", "isEnabled",
       "isAutoSelectable", "tier", "capabilities", "sortOrder", "createdAt", "updatedAt"
     ) VALUES ${Prisma.join(rows)}
@@ -550,6 +698,8 @@ export async function syncCatalog(): Promise<{ added: number; updated: number; d
       "providerId" = EXCLUDED."providerId",
       "upstreamModel" = EXCLUDED."upstreamModel",
       "upstreamSignature" = EXCLUDED."upstreamSignature",
+      "vendor" = EXCLUDED."vendor",
+      "group" = EXCLUDED."group",
       "contextWindow" = EXCLUDED."contextWindow",
       "maxOutputTokens" = EXCLUDED."maxOutputTokens",
       "inputPricePerMillion" = EXCLUDED."inputPricePerMillion",

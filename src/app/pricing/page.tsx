@@ -43,7 +43,6 @@ const PLANS = PLAN_CATALOG.map((plan) => ({
 function formatAllowance(value: number): string {
   return value.toLocaleString('en-US');
 }
-
 const COMPARISON: { label: string; values: string[] }[] = [
   {
     label: 'Price per month',
@@ -51,7 +50,9 @@ const COMPARISON: { label: string; values: string[] }[] = [
   },
   {
     label: 'Token allowance',
-    values: PLANS.map((plan) => formatAllowance(plan.tokens)),
+    values: PLANS.map((plan) =>
+      plan.tokens === null ? 'Unlimited' : formatAllowance(plan.tokens)
+    ),
   },
   {
     label: 'Free models',
@@ -177,7 +178,9 @@ export default function PricingPage() {
                 className="text-[12px] font-mono mb-7"
                 style={{ color: 'var(--text-muted)' }}
               >
-                {plan.tokens.toLocaleString('en-US')} tokens a month
+                {plan.tokens === null
+                  ? 'Unlimited tokens a month'
+                  : `${plan.tokens.toLocaleString('en-US')} tokens a month`}
               </p>
 
               <dl className="mb-7">
@@ -192,7 +195,7 @@ export default function PricingPage() {
                     Tokens a month
                   </dt>
                   <dd className="font-display text-[15px] font-semibold tabular-nums">
-                    {plan.tokens.toLocaleString('en-US')}
+                    {plan.tokens === null ? 'Unlimited' : plan.tokens.toLocaleString('en-US')}
                   </dd>
                 </div>
               </dl>

@@ -125,7 +125,8 @@ export async function POST(req: NextRequest) {
       try {
         for await (const event of routeStream(model, messages, options as never)) {
           if (event.type === 'text' && event.content) {
-            send({ type: 'text', content: event.content, provider: event.provider, model: event.model });
+            // The backend that served the text is not sent to the browser.
+            send({ type: 'text', content: event.content });
           } else if (event.type === 'tool_call') {
             send({ type: 'tool_call', toolCalls: event.toolCalls });
           } else if (event.type === 'usage') {
@@ -138,7 +139,7 @@ export async function POST(req: NextRequest) {
           } else if (event.type === 'done') {
             if (event.provider) provider = event.provider;
             if (event.model) upstream = event.model;
-            send({ type: 'done', provider, model: upstream });
+            send({ type: 'done', model: model.slug });
           } else if (event.type === 'error') {
             failure = event.error || 'The request failed.';
             send({ type: 'error', error: failure });
@@ -146,7 +147,8 @@ export async function POST(req: NextRequest) {
         }
       } catch (err: unknown) {
         failure = (err as Error).message;
-        send({ type: 'error', error: failure });
+        console.warn('[Playground] request failed:', failure);
+        send({ type: 'error', error: 'The request could not be completed.' });
       } finally {
         controller.close();
       }

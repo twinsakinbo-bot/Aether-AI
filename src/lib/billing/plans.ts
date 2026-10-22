@@ -6,11 +6,16 @@
  * database rows all read from here, so the price on the site is always the
  * price that is enforced.
  *
- * The numbers are deliberately generous for what they cost. A gateway
- * resells inference, and the upstream providers discount heavily at volume,
- * so a plan can carry a lot of tokens for a small monthly fee. The free
- * plan is the thing that matters most: a million tokens a month, with no
- * card and no trial clock, is enough to build and ship something real.
+ * The model is simple on purpose. A plan buys tokens. Every plan reaches
+ * every model in the catalogue, and the only things that differ are how many
+ * tokens a month, how fast you may spend them, and what support you get.
+ * A plan that also gated which models you could call would be selling
+ * something other than tokens, and the pricing page would have to explain
+ * two things at once.
+ *
+ * A plan carries two limits, and they do different jobs. The monthly token
+ * allowance is the billing unit. The per-minute rate limits are the guard
+ * that keeps one account from taking the service down for everyone else.
  */
 
 export interface Plan {
@@ -18,14 +23,31 @@ export interface Plan {
   name: string;
   /** Price in dollars per month. */
   price: number;
+  /** Price in dollars per year. Two months free. */
+  yearlyPrice: number;
   period: string;
   description: string;
   features: string[];
-  /** Token allowance for the month. This is the only limit a plan carries. */
-  monthlyTokens: number;
-  /** True when the plan may call a model that is not free. */
+  /** Token allowance for the month. Null means no monthly cap. */
+  monthlyTokens: number | null;
+  /**
+   * True when the plan may call a model that is not free.
+   *
+   * The free plan reaches the free models only. We resell inference, and a
+   * free account pointing a paid model at its allowance would spend money
+   * that nobody is going to bill for.
+   */
   reachesPaidModels: boolean;
+  /** Requests allowed per minute. */
+  rateLimitPerMinute: number;
+  /** Tokens allowed per minute. */
+  tokensPerMinute: number;
   popular?: boolean;
+}
+
+/** Two months free on a yearly plan. */
+function yearlyFor(monthlyPrice: number): number {
+  return monthlyPrice * 10;
 }
 
 export const PLANS: Plan[] = [
@@ -33,74 +55,97 @@ export const PLANS: Plan[] = [
     id: 'free',
     name: 'Free',
     price: 0,
+    yearlyPrice: 0,
     period: 'forever',
     description: 'A million tokens a month, with no card.',
     features: [
       '1,000,000 tokens per month',
-      'Every free model in the catalogue',
+      'Every model in the catalogue',
+      'Streaming, tools and vision',
       'Automatic routing with "auto"',
       'Failover to the next backend',
     ],
     monthlyTokens: 1_000_000,
     reachesPaidModels: false,
+    rateLimitPerMinute: 60,
+    tokensPerMinute: 100_000,
   },
   {
     id: 'starter',
     name: 'Starter',
     price: 2,
+    yearlyPrice: yearlyFor(2),
     period: 'month',
-    description: 'For a script or a side project that runs every day.',
+    description: 'For a side project or a prototype that runs every day.',
     features: [
-      '2,500,000 tokens per month',
-      'Every model, including the metered ones',
-      'Your base URL, your key, and your model ids stay the same',
+      '10,000,000 tokens per month',
+      'Every model in the catalogue',
+      'Streaming, tools and vision',
+      'Automatic routing with "auto"',
+      'Email support',
     ],
-    monthlyTokens: 2_500_000,
+    monthlyTokens: 10_000_000,
     reachesPaidModels: true,
+    rateLimitPerMinute: 120,
+    tokensPerMinute: 300_000,
   },
   {
     id: 'pro',
     name: 'Pro',
     price: 5,
+    yearlyPrice: yearlyFor(5),
     period: 'month',
     description: 'For an app that sends LLM calls every day.',
     features: [
-      '5,000,000 tokens per month',
-      'Everything in the Starter plan',
-      'Priority routing',
+      '30,000,000 tokens per month',
+      'Every model in the catalogue',
+      'Automatic routing with "auto"',
+      'Failover to the next backend',
+      'Usage analytics',
+      'Priority support',
     ],
-    monthlyTokens: 5_000_000,
+    monthlyTokens: 30_000_000,
     reachesPaidModels: true,
+    rateLimitPerMinute: 300,
+    tokensPerMinute: 1_000_000,
     popular: true,
   },
   {
     id: 'business',
     name: 'Business',
     price: 15,
+    yearlyPrice: yearlyFor(15),
     period: 'month',
     description: 'For a product that has outgrown the free allowance.',
     features: [
-      '25,000,000 tokens per month',
-      'Everything in the Pro plan',
-      'Usage analytics',
-    ],
-    monthlyTokens: 25_000_000,
-    reachesPaidModels: true,
-  },
-  {
-    id: 'enterprise',
-    name: 'Enterprise',
-    price: 49,
-    period: 'month',
-    description: 'For a service with real traffic behind it.',
-    features: [
       '100,000,000 tokens per month',
-      'Everything in the Business plan',
+      'Everything in the Pro plan',
+      'Higher rate limits',
       'Centralised billing',
-      'Dedicated support',
     ],
     monthlyTokens: 100_000_000,
     reachesPaidModels: true,
+    rateLimitPerMinute: 1_000,
+    tokensPerMinute: 5_000_000,
+  },
+  {
+    id: 'unlimited',
+    name: 'Unlimited',
+    price: 49,
+    yearlyPrice: yearlyFor(49),
+    period: 'month',
+    description: 'No monthly token cap. The rate limits still apply.',
+    features: [
+      'Unlimited tokens',
+      'Everything in the Business plan',
+      'The highest rate limits',
+      'Early access to new models',
+      'Dedicated support',
+    ],
+    monthlyTokens: null,
+    reachesPaidModels: true,
+    rateLimitPerMinute: 3_000,
+    tokensPerMinute: 20_000_000,
   },
 ];
 
@@ -109,9 +154,8 @@ export const PLANS: Plan[] = [
  *
  * An account's plan is stored as a slug on the user row, so renaming a plan
  * silently downgrades everyone on it: the slug no longer matches a plan, the
- * allowance falls back to the free one, and the account loses access to the
- * metered models. The alias keeps an existing account on the plan it was
- * paying for.
+ * allowance falls back to the free one, and the account loses what it was
+ * paying for. The alias keeps an existing account on the plan it bought.
  */
 const PLAN_ALIASES: Record<string, string> = {
   team: 'business',
@@ -130,3 +174,9 @@ export function getPlan(id: string): Plan {
 
 /** The plan a new account starts on. */
 export const DEFAULT_PLAN_ID = 'free';
+
+/** The effective price per million tokens, which is what a plan is really selling. */
+export function pricePerMillion(plan: Plan): number | null {
+  if (!plan.monthlyTokens) return null;
+  return Number(((plan.price * 1_000_000) / plan.monthlyTokens).toFixed(4));
+}

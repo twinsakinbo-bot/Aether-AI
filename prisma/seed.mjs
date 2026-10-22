@@ -5,6 +5,11 @@
  * anyone opens the admin dashboard. A provider with no key in the environment
  * is skipped rather than inserted as a dead entry.
  *
+ * The plan rows carry the same numbers as the plan catalogue in
+ * `src/lib/billing/plans.ts`, which is the source of truth. The database can
+ * override them, which is how an operator changes an allowance without a
+ * redeploy.
+ *
  * Run with: npm run db:seed
  */
 import { PrismaClient } from '@prisma/client';
@@ -61,44 +66,54 @@ const PLANS = [
     name: 'Free',
     description: 'A million tokens a month, with no card.',
     monthlyTokens: 1_000_000,
+    rateLimitPerMinute: 60,
+    tokensPerMinute: 100_000,
     priceCents: 0,
-    features: 'live-catalog,auto-routing,failover',
+    yearlyPriceCents: 0,
     sortOrder: 0,
   },
   {
     slug: 'starter',
     name: 'Starter',
-    description: 'For a script or a side project that runs every day.',
-    monthlyTokens: 2_500_000,
+    description: 'For a side project or a prototype that runs every day.',
+    monthlyTokens: 10_000_000,
+    rateLimitPerMinute: 120,
+    tokensPerMinute: 300_000,
     priceCents: 200,
-    features: 'live-catalog,auto-routing,failover',
+    yearlyPriceCents: 2000,
     sortOrder: 1,
   },
   {
     slug: 'pro',
     name: 'Pro',
     description: 'For an app that sends LLM calls every day.',
-    monthlyTokens: 5_000_000,
+    monthlyTokens: 30_000_000,
+    rateLimitPerMinute: 300,
+    tokensPerMinute: 1_000_000,
     priceCents: 500,
-    features: 'live-catalog,auto-routing,failover,priority-routing',
+    yearlyPriceCents: 5000,
     sortOrder: 2,
   },
   {
     slug: 'business',
     name: 'Business',
     description: 'For a product that has outgrown the free allowance.',
-    monthlyTokens: 25_000_000,
+    monthlyTokens: 100_000_000,
+    rateLimitPerMinute: 1_000,
+    tokensPerMinute: 5_000_000,
     priceCents: 1500,
-    features: 'live-catalog,auto-routing,failover,priority-routing,usage-analytics',
+    yearlyPriceCents: 15000,
     sortOrder: 3,
   },
   {
-    slug: 'enterprise',
-    name: 'Enterprise',
-    description: 'For a service with real traffic behind it.',
-    monthlyTokens: 100_000_000,
+    slug: 'unlimited',
+    name: 'Unlimited',
+    description: 'No monthly token cap. The rate limits still apply.',
+    monthlyTokens: null,
+    rateLimitPerMinute: 3_000,
+    tokensPerMinute: 20_000_000,
     priceCents: 4900,
-    features: 'live-catalog,auto-routing,failover,priority-routing,usage-analytics,central-billing',
+    yearlyPriceCents: 49000,
     sortOrder: 4,
   },
 ];

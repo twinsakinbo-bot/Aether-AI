@@ -194,7 +194,9 @@ export default function SettingsPage() {
                   className="text-[12.5px] mt-1"
                   style={{ color: 'var(--text-secondary)' }}
                 >
-                  {`${plan.monthlyTokens.toLocaleString('en-US')} tokens a month. Usage resets on the first of the month in UTC.`}
+                  {plan.monthlyTokens === null
+                    ? 'Unlimited tokens a month. Usage resets on the first of the month in UTC.'
+                    : `${plan.monthlyTokens.toLocaleString('en-US')} tokens a month. Usage resets on the first of the month in UTC.`}
                 </p>
               </div>
               <Link

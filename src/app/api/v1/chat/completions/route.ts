@@ -7,7 +7,7 @@ import {
   routeStream,
   ResolvedModel,
 } from '@/lib/gateway/router';
-import { checkQuota, estimateRequestTokens, planCanUsePaidModels, recordRequest } from '@/lib/gateway/usage';
+import { checkQuota, estimateRequestTokens, planCanUsePaidModels, rateLimitsFor, recordRequest } from '@/lib/gateway/usage';
 import { touchApiKey } from '@/lib/gateway/keys';
 import { resolvePlanId } from '@/lib/billing/plans';
 import { getClientIp, checkRateLimit } from '@/lib/security/rate-limiter';
@@ -117,15 +117,6 @@ function errorResponse(message: string, status: number, type = 'invalid_request_
 
 export async function POST(req: NextRequest) {
   const clientIp = getClientIp(req as unknown as Parameters<typeof getClientIp>[0]);
-  const rateLimit = checkRateLimit(`gateway:${clientIp}`, 120, 60_000);
-
-  if (!rateLimit.allowed) {
-    return errorResponse(
-      `Rate limit exceeded. Retry in ${rateLimit.resetSeconds} seconds.`,
-      429,
-      'rate_limit_error'
-    );
-  }
 
   const client = await authenticateGatewayClient(req);
   if (!client) {
@@ -134,6 +125,36 @@ export async function POST(req: NextRequest) {
       401,
       'authentication_error',
       'invalid_api_key'
+    );
+  }
+
+  const plan = resolvePlanId(client.planOverride || client.user.plan || 'free');
+
+  // The rate limit belongs to the plan, and it is keyed on the key rather
+  // than the address, so one account cannot reset its limit by changing
+  // where the request appears to come from.
+  const limits = await rateLimitsFor(plan);
+  const rateKey = `gateway:${client.id}`;
+  const rateLimit = checkRateLimit(rateKey, limits.requestsPerMinute, 60_000);
+
+  if (!rateLimit.allowed) {
+    return NextResponse.json(
+      {
+        error: {
+          message: `Rate limit exceeded. Retry in ${rateLimit.resetSeconds} seconds.`,
+          type: 'rate_limit_error',
+          code: 'rate_limited',
+        },
+      },
+      {
+        status: 429,
+        headers: {
+          'Retry-After': String(rateLimit.resetSeconds),
+          'X-RateLimit-Limit': String(limits.requestsPerMinute),
+          'X-RateLimit-Remaining': String(rateLimit.remaining),
+          'X-RateLimit-Reset': String(rateLimit.resetSeconds),
+        },
+      }
     );
   }
 
@@ -148,7 +169,6 @@ export async function POST(req: NextRequest) {
     return errorResponse('`messages` is required and must contain at least one message.', 400);
   }
 
-  const plan = resolvePlanId(client.planOverride || client.user.plan || 'free');
   const { messages, images } = normaliseMessages(body.messages);
 
   // Resolve the model. `auto` lets the gateway choose based on the request.
@@ -222,7 +242,7 @@ export async function POST(req: NextRequest) {
       {
         error: {
           message:
-            quota.remainingTokens <= 0
+            quota.remainingTokens !== null && quota.remainingTokens <= 0
               ? 'Your monthly token allowance for this plan is used up.'
               : 'This request would exceed your monthly token allowance.',
           type: 'insufficient_quota',
@@ -322,8 +342,11 @@ export async function POST(req: NextRequest) {
       },
       {
         headers: {
-          'x-aether-provider': outcome.provider,
-          'x-aether-upstream-model': outcome.model,
+          // The substitute flag is worth sending: it tells a caller that a
+          // different model answered than the one they asked for. The backend
+          // that served it is not, because the backends are ours and a
+          // catalogue that names them is a catalogue that tells a competitor
+          // where to buy.
           'x-aether-substitute': outcome.substitute ? '1' : '0',
         },
       }
@@ -331,6 +354,13 @@ export async function POST(req: NextRequest) {
   } catch (err: unknown) {
     const error = err as Error & { statusCode?: number };
     const latencyMs = Date.now() - startedAt;
+
+    // The provider's error text can carry the request payload, the upstream
+    // model id, and sometimes credential fragments. It is recorded for the
+    // operator and logged, but it is not what the caller gets.
+    console.warn(
+      `[Gateway] ${model.slug} failed via ${model.providerName}: ${error.message}`
+    );
 
     await recordRequest({
       userId: client.userId,
@@ -346,8 +376,8 @@ export async function POST(req: NextRequest) {
     });
 
     return errorResponse(
-      error.message || 'The request failed.',
-      error.statusCode && error.statusCode >= 400 ? error.statusCode : 502,
+      'The request could not be completed. The model provider did not return an answer.',
+      502,
       'server_error',
       'upstream_error'
     );
@@ -452,10 +482,10 @@ function streamResponse({
 
       // The usage block, mirroring the non-streaming response.
       //
-      // The provider that actually served the request is included here
-      // because the response headers were already sent by the time the stream
-      // ran, and a failover can change the answer after that. Clients that
-      // need the real backend read it from this chunk.
+      // The usage block, and whether a different model answered than the one
+      // that was asked for. The backend that served it is not here, because
+      // the backends are ours and a client that knows them can route around
+      // us.
       send({
         id: completionId,
         object: 'chat.completion.chunk',
@@ -468,8 +498,6 @@ function streamResponse({
           total_tokens: totalTokens,
         },
         aether: {
-          provider: providerName,
-          upstream_model: upstreamModel,
           substitute: usedSubstitute,
         },
       });
@@ -503,7 +531,6 @@ function streamResponse({
       'Content-Type': 'text/event-stream; charset=utf-8',
       'Cache-Control': 'no-cache, no-transform',
       Connection: 'keep-alive',
-      'x-aether-provider': providerName,
       'x-aether-substitute': usedSubstitute ? '1' : '0',
       'x-aether-plan': plan,
     },

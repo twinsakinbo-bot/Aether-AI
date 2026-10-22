@@ -13,6 +13,7 @@ import {
   signInWithEmail,
   signUpWithEmail,
   signInWithMagicLink,
+  getSession,
 } from '@/lib/supabase/client';
 import { saveUserProfile, UserProfile } from '@/lib/auth/user-context';
 
@@ -44,7 +45,21 @@ function LoginForm() {
   useEffect(() => {
     const m = searchParams.get('mode');
     if (m === 'signup' || m === 'magic' || m === 'signin') setMode(m);
-  }, [searchParams]);
+
+    // A confirmed account comes back from the email link with a session
+    // already in the URL hash. Send it on to where it was headed instead of
+    // making the user sign in a second time.
+    if (searchParams.get('confirmed') === '1') {
+      getSession().then((session) => {
+        if (session?.access_token) {
+          router.push(nextPath);
+        } else {
+          setMode('signin');
+          setSuccessMessage('Your email is confirmed. Sign in to continue.');
+        }
+      });
+    }
+  }, [searchParams, nextPath, router]);
 
   const persistAndRedirect = (prof: UserProfile) => {
     saveUserProfile(prof);
@@ -66,7 +81,16 @@ function LoginForm() {
       setLoading(true);
       await signInWithGoogle();
     } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : 'Google sign in failed.');
+      const message = err instanceof Error ? err.message : 'Google sign in failed.';
+      // The Google provider is switched off on some projects. Saying so is
+      // more useful than a bare failure, and the email form below still works.
+      if (/provider is not enabled|Unsupported provider/i.test(message)) {
+        setErrorMessage(
+          'Google sign-in is not enabled for this site. Use an email address instead.'
+        );
+      } else {
+        setErrorMessage(message);
+      }
       setLoading(false);
     }
   };
@@ -105,7 +129,9 @@ function LoginForm() {
           isGuest: false,
         };
         saveUserProfile(prof);
-        setSuccessMessage('Account created. Check your email to verify it, then sign in.');
+        setSuccessMessage(
+          'Account created. We sent a confirmation link to that address. Open it, then sign in.'
+        );
       } else {
         const { user } = await signInWithEmail(email.trim(), password);
         persistAndRedirect({

@@ -206,7 +206,7 @@ describe('the landing page avoids clone boilerplate', () => {
 describe('the plan catalog sanity', () => {
   it('has the advertised tiers', () => {
     const plans = read('prisma', 'seed.mjs');
-    for (const slug of ['free', 'starter', 'pro', 'business', 'enterprise']) {
+    for (const slug of ['free', 'starter', 'pro', 'business', 'unlimited']) {
       expect(plans).toContain(`slug: '${slug}'`);
     }
   });

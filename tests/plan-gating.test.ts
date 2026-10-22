@@ -131,6 +131,12 @@ describe('the advertised price and the enforced ceiling cannot drift apart', () 
     const group = (value: number) => String(value).replace(/\B(?=(\d{3})+(?!\d))/g, '_');
 
     for (const plan of PLANS) {
+      if (plan.monthlyTokens === null) {
+        // The unlimited plan has no monthly cap, so there is no number to
+        // match.
+        expect(seed).toMatch(/monthlyTokens:\s*null/);
+        continue;
+      }
       expect(seed).toMatch(new RegExp(`monthlyTokens:\\s*${group(plan.monthlyTokens)}`));
     }
     // The request ceiling is gone from the seed as well as the schema.
@@ -153,7 +159,18 @@ describe('the advertised price and the enforced ceiling cannot drift apart', () 
       const current = PLANS[i];
 
       expect(current.price).toBeGreaterThan(previous.price);
-      expect(current.monthlyTokens).toBeGreaterThan(previous.monthlyTokens);
+
+      // The last plan has no monthly cap, so there is nothing to compare.
+      if (previous.monthlyTokens !== null && current.monthlyTokens !== null) {
+        expect(current.monthlyTokens).toBeGreaterThan(previous.monthlyTokens);
+      }
+    }
+  });
+
+  it('the rate limits rise with the plan', () => {
+    for (let i = 1; i < PLANS.length; i++) {
+      expect(PLANS[i].rateLimitPerMinute).toBeGreaterThan(PLANS[i - 1].rateLimitPerMinute);
+      expect(PLANS[i].tokensPerMinute).toBeGreaterThan(PLANS[i - 1].tokensPerMinute);
     }
   });
 
