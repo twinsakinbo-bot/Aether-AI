@@ -48,6 +48,30 @@ export function DashboardSessionProvider({ children }: { children: ReactNode }) 
     }
   }, []);
 
+  /**
+   * Checks that the server still accepts the token.
+   *
+   * A token the server rejects leaves the dashboard showing a wall of failed
+   * requests with no explanation. Checking once and signing out on a 401 turns
+   * that into the sign-in screen, which is what the situation actually calls
+   * for.
+   */
+  const validate = useCallback(async (token: string) => {
+    try {
+      const res = await fetch('/api/me', {
+        headers: { Authorization: `Bearer ${token}` },
+        cache: 'no-store',
+      });
+      if (res.status !== 401) return;
+
+      const client = getSupabase();
+      if (client) await client.auth.signOut();
+      setSession({ status: 'signed-out' });
+    } catch {
+      // A network failure is not the server rejecting the token.
+    }
+  }, []);
+
   useEffect(() => {
     const client = isSupabaseConfigured ? getSupabase() : null;
     if (!client) {
@@ -87,12 +111,13 @@ export function DashboardSessionProvider({ children }: { children: ReactNode }) 
     };
   }, []);
 
-  // Mirror the account once per session.
+  // Mirror the account once per session, and check the token is still good.
   useEffect(() => {
     if (session.status !== 'ready' || synced) return;
     setSynced(true);
     void sync(session.token);
-  }, [session, synced, sync]);
+    void validate(session.token);
+  }, [session, synced, sync, validate]);
 
   const value = useMemo(() => session, [session]);
 
