@@ -206,9 +206,9 @@ const KNOWN_MODELS: RuleEntry[] = [
       'OpenAI frontier deliberative reasoning model that performs internal chain-of-thought verification before answering complex coding, math, and scientific problems.',
   },
 
-  // Google Gemini 2.5 / 2.0 / 1.5
+  // Google Gemini & Gemma
   {
-    match: /gemini[-_.]?(2[-_.]?5|3)[-_.]?pro/i,
+    match: /gemini[-_.]?(2[-_.]?[0-9]|3[-_.]?[0-9]|4)[-_.]?pro/i,
     contextWindow: 1_048_576,
     maxOutputTokens: 65_536,
     inputPricePerMillion: 1.25,
@@ -219,7 +219,7 @@ const KNOWN_MODELS: RuleEntry[] = [
       'Google DeepMind flagship Gemini Pro thinking model with a 1M+ token context window for whole-repository code analysis, multimodal reasoning, and agentic tool use.',
   },
   {
-    match: /gemini[-_.]?(2[-_.]?5|2[-_.]?0|3)[-_.]?flash/i,
+    match: /gemini[-_.]?(2[-_.]?[0-9]|3[-_.]?[0-9]|4)[-_.]?flash/i,
     contextWindow: 1_048_576,
     maxOutputTokens: 65_536,
     inputPricePerMillion: 0.15,
@@ -228,6 +228,28 @@ const KNOWN_MODELS: RuleEntry[] = [
     capabilities: ['chat', 'vision', 'tools', 'reasoning'],
     description:
       'Google high-throughput multimodal Gemini Flash model featuring a 1M token context window, low time-to-first-token, configurable thinking budgets, and native tool calling.',
+  },
+  {
+    match: /gemma/i,
+    contextWindow: 131_072,
+    maxOutputTokens: 8192,
+    inputPricePerMillion: 0.05,
+    outputPricePerMillion: 0.1,
+    isPaidCommercial: false,
+    capabilities: ['chat', 'tools'],
+    description:
+      'Google lightweight open model family optimized for fast text generation, reasoning, and code assistance.',
+  },
+  {
+    match: /antigravity/i,
+    contextWindow: 262_144,
+    maxOutputTokens: 16_384,
+    inputPricePerMillion: 0.2,
+    outputPricePerMillion: 0.8,
+    isPaidCommercial: false,
+    capabilities: ['chat', 'tools', 'reasoning'],
+    description:
+      'Google agentic reasoning model tuned for advanced autonomous programming and multistep agent workflows.',
   },
   {
     match: /gemini/i,

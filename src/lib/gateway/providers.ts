@@ -172,6 +172,10 @@ export function chatCompletionsUrl(apiUrl: string | null | undefined): string | 
   const url = (apiUrl || '').trim().replace(/\/+$/, '');
   if (!url) return null;
   if (/\/chat\/completions$/.test(url)) return url;
+  if (url.includes('generativelanguage.googleapis.com')) {
+    if (url.endsWith('/openai')) return `${url}/chat/completions`;
+    if (!url.includes('/openai')) return `${url}/openai/chat/completions`;
+  }
   return `${url}/chat/completions`;
 }
 
@@ -184,6 +188,10 @@ export function chatCompletionsUrl(apiUrl: string | null | undefined): string | 
 export function modelsUrl(apiUrl: string | null | undefined): string | null {
   const url = (apiUrl || '').trim().replace(/\/+$/, '');
   if (!url) return null;
+  if (url.includes('generativelanguage.googleapis.com')) {
+    if (url.endsWith('/openai')) return `${url}/models`;
+    if (!url.includes('/openai')) return `${url}/openai/models`;
+  }
   if (/\/models$/.test(url)) return url;
   if (/\/chat\/completions$/.test(url)) {
     return url.replace(/\/chat\/completions$/, '/models');
@@ -244,6 +252,14 @@ const ENV_SEEDS: Array<{
     apiUrl: 'https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/run',
     model: 'cf/meta/llama-3.3-70b-instruct-sd',
     envKey: 'CLOUDFLARE_API_KEY',
+  },
+  {
+    name: 'google',
+    displayName: 'Google',
+    type: 'openai-compatible',
+    apiUrl: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',
+    model: 'gemini-3.5-flash',
+    envKey: 'GEMINI_API_KEY',
   },
 ];
 

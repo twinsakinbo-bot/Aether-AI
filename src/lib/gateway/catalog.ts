@@ -627,6 +627,10 @@ const FAMILY_NAMES: Record<string, string> = {
   o1: 'o1',
   o3: 'o3',
   hf: 'Hugging Face',
+  antigravity: 'Antigravity',
+  lyria: 'Lyria',
+  deep: 'Deep Research',
+  aqa: 'AQA',
 };
 
 /**
@@ -649,6 +653,12 @@ const FAMILY_VENDORS: Record<string, string> = {
   gemini: 'Google',
   gemma: 'Google',
   palm: 'Google',
+  banana: 'Google',
+  nano: 'Google',
+  lyria: 'Google',
+  antigravity: 'Google',
+  deep: 'Google',
+  aqa: 'Google',
   llama: 'Meta',
   codellama: 'Meta',
   mistral: 'Mistral',
@@ -695,7 +705,11 @@ export function deriveVendorAndGroup(upstreamModel: string): {
   vendor: string;
   group: string;
 } {
-  const id = (upstreamModel || '').toLowerCase();
+  let id = (upstreamModel || '').toLowerCase();
+  // Strip Google's API path prefix "models/" so vendor is not classified as "models"
+  if (id.startsWith('models/')) {
+    id = id.slice(7);
+  }
   const slash = id.indexOf('/');
   const rawVendor = slash > 0 ? id.slice(0, slash) : '';
   const modelPart = slash > 0 ? id.slice(slash + 1) : id;
@@ -888,6 +902,9 @@ function modelsEndpointFor(row: ProviderRecord): string | null {
 
   if (row.name === 'vercel' || url.includes('ai-gateway.vercel.sh')) {
     return 'https://ai-gateway.vercel.sh/v1/models';
+  }
+  if (row.name === 'google' || url.includes('generativelanguage.googleapis.com')) {
+    return 'https://generativelanguage.googleapis.com/v1beta/openai/models';
   }
   if (url.includes('/ai/run')) {
     return null; // Cloudflare's Workers AI has no OpenAI-shaped model list.
