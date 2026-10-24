@@ -17,6 +17,7 @@ import {
   CheckCircle2,
   AlertCircle,
 } from 'lucide-react';
+import { useDashboardSession } from './DashboardSessionProvider';
 import type { WalletState } from '@/lib/gateway/wallet';
 
 const TOPUP_PRESETS = [
@@ -40,6 +41,9 @@ function formatTokens(n: number): string {
 }
 
 export function WalletManager() {
+  const session = useDashboardSession();
+  const token = session.status === 'ready' ? session.token : null;
+
   const [state, setState] = useState<WalletState | null>(null);
   const [loading, setLoading] = useState(true);
   const [busyAction, setBusyAction] = useState<string | null>(null);
@@ -59,12 +63,18 @@ export function WalletManager() {
   const [verificationCode, setVerificationCode] = useState('');
 
   useEffect(() => {
-    let cancelled = false;
     if (typeof window !== 'undefined') {
       const pendingRef = localStorage.getItem('aether.pending_referral');
       if (pendingRef) setReferralInput(pendingRef);
     }
-    fetch('/api/wallet')
+    if (!token) return;
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    fetch('/api/wallet', {
+      headers: { Authorization: `Bearer ${token}` },
+      cache: 'no-store',
+    })
       .then((res) => res.json())
       .then((payload) => {
         if (cancelled) return;
@@ -84,13 +94,18 @@ export function WalletManager() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [token]);
 
   const copyText = (key: string, value: string) => {
     navigator.clipboard.writeText(value);
     setCopiedKey(key);
     setTimeout(() => setCopiedKey(null), 1800);
   };
+
+  const authHeaders = (): Record<string, string> => ({
+    'Content-Type': 'application/json',
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+  });
 
   const handleTopUp = async () => {
     setError(null);
@@ -99,7 +114,7 @@ export function WalletManager() {
     try {
       const res = await fetch('/api/wallet', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders(),
         body: JSON.stringify({
           action: 'topup',
           amountCents: selectedCents,
@@ -128,7 +143,7 @@ export function WalletManager() {
     try {
       const res = await fetch('/api/wallet', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders(),
         body: JSON.stringify({
           action: 'redeem_referral',
           referralCode: referralInput,
@@ -138,6 +153,9 @@ export function WalletManager() {
       if (!res.ok) throw new Error(payload.error || 'Could not redeem referral code.');
       setState(payload.data);
       setReferralInput('');
+      if (typeof window !== 'undefined') {
+        localStorage.removeItem('aether.pending_referral');
+      }
       setSuccess('Referral code redeemed! +5,000,000 bonus tokens added to your balance.');
     } catch (err: unknown) {
       setError((err as Error).message);
@@ -154,7 +172,7 @@ export function WalletManager() {
     try {
       const res = await fetch('/api/wallet', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders(),
         body: JSON.stringify({
           action: 'verify_telegram',
           telegramHandle,

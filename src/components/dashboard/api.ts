@@ -88,6 +88,8 @@ function parseQuota(value: unknown): QuotaSnapshot {
     periodStart: readString(raw.periodStart),
     periodEnd: readString(raw.periodEnd),
     dayStart: readString(raw.dayStart),
+    bonusTokens: readNumber(raw.bonusTokens),
+    walletBalanceCents: readNumber(raw.walletBalanceCents),
   };
 }
 
