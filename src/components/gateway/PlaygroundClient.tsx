@@ -2,18 +2,31 @@
 
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { Send, Square, Sparkles, RotateCcw, Code2, Copy, Check, AlertTriangle } from 'lucide-react';
+import {
+  AlertTriangle,
+  ArrowUp,
+  Check,
+  ChevronDown,
+  Code2,
+  Copy,
+  Image as ImageIcon,
+  MessageSquare,
+  PanelLeftOpen,
+  Pencil,
+  RotateCcw,
+  Sliders,
+  Sparkles,
+  Square,
+  Trash2,
+  Video,
+  Volume2,
+  Zap,
+} from 'lucide-react';
 import { getSession } from '@/lib/supabase/client';
 import { planCanUsePaidModels as planReachesPaidModels } from '@/lib/gateway/usage';
 import { PlaygroundSidebar, type ConversationSummary, type PresetSummary } from './PlaygroundSidebar';
-
-/**
- * The playground.
- *
- * It talks to `/api/playground`, which runs the same routing and failover as
- * the public gateway, so what the user sees here is what their own code will
- * get.
- */
+import { ModelSelectorModal } from './ModelSelectorModal';
+import { VendorMark } from './VendorMark';
 
 export interface PlaygroundModel {
   slug: string;
@@ -69,30 +82,15 @@ const GATEWAY_ENDPOINTS = [
   },
 ];
 
-function formatContextCompact(tokens?: number): string {
-  if (!tokens || tokens <= 0) return '32K';
-  if (tokens >= 1_000_000) return `${Number((tokens / 1_000_000).toFixed(1))}M`;
-  return `${Math.round(tokens / 1_000)}K`;
-}
+type Modality = 'chat' | 'audio' | 'image' | 'video';
 
-/**
- * The playground's sections.
- *
- * A gateway serves four kinds of work, and a tab that mixes them offers
- * requests the chosen model will refuse. Each tab lists only the models that
- * can answer it. Audio covers both directions, because a person looking for
- * speech does not think of speaking and transcribing as different sections.
- */
-type Modality = 'chat' | 'image' | 'audio' | 'video';
-
-const TABS: { id: Modality; label: string }[] = [
-  { id: 'chat', label: 'Chat' },
-  { id: 'image', label: 'Image' },
-  { id: 'audio', label: 'Audio' },
-  { id: 'video', label: 'Video' },
+const TABS: { id: Modality; label: string; icon: typeof MessageSquare }[] = [
+  { id: 'chat', label: 'Chat', icon: MessageSquare },
+  { id: 'audio', label: 'Speech', icon: Volume2 },
+  { id: 'image', label: 'Images', icon: ImageIcon },
+  { id: 'video', label: 'Video', icon: Video },
 ];
 
-/** Whether a model belongs in a tab. */
 function belongsTo(model: PlaygroundModel, tab: Modality): boolean {
   const kind = (model.kind || 'chat').toLowerCase();
   if (tab === 'chat') return kind === 'chat' || kind === 'other';
@@ -119,8 +117,11 @@ export function PlaygroundClient({ models: initialModels }: { models: Playground
   const [systemPrompt, setSystemPrompt] = useState('');
   const [temperature, setTemperature] = useState<number>(0.7);
   const [maxTokens, setMaxTokens] = useState<number>(4096);
+  const [showSystemDrawer, setShowSystemDrawer] = useState<boolean>(false);
   const [showEndpoints, setShowEndpoints] = useState<boolean>(false);
+  const [modelModalOpen, setModelModalOpen] = useState<boolean>(false);
   const [copiedSnippet, setCopiedSnippet] = useState<boolean>(false);
+  const [copiedTurnIdx, setCopiedTurnIdx] = useState<number | null>(null);
   const [thread, setThread] = useState<ChatTurn[]>([]);
   const [response, setResponse] = useState('');
   const [streaming, setStreaming] = useState(false);
@@ -138,7 +139,7 @@ export function PlaygroundClient({ models: initialModels }: { models: Playground
   const [totalTokens, setTotalTokens] = useState(0);
   const [sidebarOpen, setSidebarOpen] = useState(true);
 
-  // Modality and the media result the non-chat tabs show.
+  // Modality & non-chat media state
   const [modality, setModality] = useState<Modality>('chat');
   const [mediaBusy, setMediaBusy] = useState(false);
   const [mediaError, setMediaError] = useState<string | null>(null);
@@ -150,6 +151,15 @@ export function PlaygroundClient({ models: initialModels }: { models: Playground
 
   const modelsForTab = models.filter((m) => belongsTo(m, modality));
   const selectedMediaModel = modelsForTab.find((m) => m.slug === model) ?? modelsForTab[0];
+  const activeModelObj = models.find((m) => m.slug === model);
+  const activeModelDisplayName =
+    model === 'auto'
+      ? 'Auto (Smart Router)'
+      : activeModelObj?.displayName || model;
+  const activeVendorBadge =
+    model === 'auto'
+      ? 'AETHER'
+      : (activeModelObj?.vendor || 'MODEL').toUpperCase();
 
   const fetchConversations = useCallback(async () => {
     const session = await getSession();
@@ -162,7 +172,9 @@ export function PlaygroundClient({ models: initialModels }: { models: Playground
         const body = await res.json();
         setConversations(body.data?.conversations ?? []);
       }
-    } catch { /* The list is a nicety. */ }
+    } catch {
+      /* Optional list */
+    }
   }, []);
 
   const fetchPresets = useCallback(async () => {
@@ -176,7 +188,9 @@ export function PlaygroundClient({ models: initialModels }: { models: Playground
         const body = await res.json();
         setPresets(body.data?.presets ?? []);
       }
-    } catch { /* The list is a nicety. */ }
+    } catch {
+      /* Optional list */
+    }
   }, []);
 
   const openConversation = useCallback(async (id: string) => {
@@ -201,8 +215,6 @@ export function PlaygroundClient({ models: initialModels }: { models: Playground
             content: m.content,
           }));
         setThread(loadedTurns);
-        // The thread reads back as it was had, so a conversation can be
-        // continued rather than started again.
         setResponse(formatThread(loadedTurns));
         setTotalTokens(
           messages.reduce((sum, m) => sum + (typeof m.totalTokens === 'number' ? m.totalTokens : 0), 0)
@@ -212,19 +224,30 @@ export function PlaygroundClient({ models: initialModels }: { models: Playground
           setSystemPrompt(found.conversation.systemPrompt);
         }
       }
-    } catch { /* Will retry on next open. */ }
+    } catch {
+      /* Retry on next open */
+    }
   }, []);
 
   useEffect(() => {
+    try {
+      const prefModel = localStorage.getItem('aether.pref.model');
+      const prefTemp = localStorage.getItem('aether.pref.temperature');
+      if (!searchParams.get('model') && prefModel) setModel(prefModel);
+      if (prefTemp && Number.isFinite(parseFloat(prefTemp))) {
+        setTemperature(parseFloat(prefTemp));
+      }
+    } catch {
+      // Ignore storage errors
+    }
+
     getSession().then((session) => {
       setSignedIn(Boolean(session));
       if (!session?.access_token) return;
 
-      // Load conversations and presets
       fetchConversations();
       fetchPresets();
 
-      // The plan or wallet balance decides which models the account may call.
       fetch('/api/usage?days=1&limit=1', {
         headers: { Authorization: `Bearer ${session.access_token}` },
       })
@@ -238,30 +261,22 @@ export function PlaygroundClient({ models: initialModels }: { models: Playground
             const plan = body?.data?.quota?.planSlug;
             const walletBalance = body?.data?.quota?.walletBalanceCents ?? 0;
             if (plan && !planReachesPaidModels(plan) && walletBalance <= 0) {
-              setModels((current) => {
-                const freeList = current.filter((m) => m.isFree);
-                setModel((selected) => {
-                  if (selected === 'auto') return 'auto';
-                  return freeList.some((m) => m.slug === selected) ? selected : 'auto';
-                });
-                return freeList;
-              });
+              setModels((current) => current);
             }
           }
         )
         .catch(() => {
-          // The plan lookup is a nicety. If it fails the server enforces the
-          // rule anyway.
+          // Server enforces plan rules
         });
     });
-  }, [fetchConversations, fetchPresets]);
+  }, [fetchConversations, fetchPresets, searchParams]);
 
   useEffect(() => {
     outputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
-  }, [response]);
+  }, [response, thread.length]);
 
-  const run = async () => {
-    const text = prompt.trim();
+  const run = async (overrideText?: string) => {
+    const text = (overrideText ?? prompt).trim();
     if (!text || streaming) return;
 
     setError(null);
@@ -269,14 +284,14 @@ export function PlaygroundClient({ models: initialModels }: { models: Playground
 
     const session = await getSession();
     if (!session?.access_token) {
-      setError('Sign in to use the playground.');
+      setError('Sign in to use the chat workspace.');
       setStreaming(false);
       return;
     }
 
     const previousThread = thread;
     const nextMessages: ChatTurn[] = [...previousThread, { role: 'user', content: text }];
-    setPrompt('');
+    if (!overrideText) setPrompt('');
     setThread([...nextMessages, { role: 'assistant', content: '' }]);
     setResponse(formatThread(nextMessages));
 
@@ -304,9 +319,8 @@ export function PlaygroundClient({ models: initialModels }: { models: Playground
       if (!res.ok || !res.body) {
         const body = await res.json().catch(() => ({}));
         setError(body?.error || `The request failed with status ${res.status}.`);
-        setThread(previousThread);
-        setResponse(formatThread(previousThread));
-        setPrompt(text);
+        setThread(nextMessages);
+        setResponse(formatThread(nextMessages));
         setStreaming(false);
         return;
       }
@@ -370,9 +384,12 @@ export function PlaygroundClient({ models: initialModels }: { models: Playground
               fetchConversations();
             } else if (event.type === 'error') {
               setError(event.error);
+              if (!assistantReply && !reasoningReply) {
+                setThread(nextMessages);
+              }
             }
           } catch {
-            // A partial line. It is handled on the next chunk.
+            // Partial chunk
           }
         }
       }
@@ -400,7 +417,6 @@ export function PlaygroundClient({ models: initialModels }: { models: Playground
     setMeta({});
   };
 
-  /** Switches tab and points the model picker at something that tab serves. */
   const switchModality = (next: Modality) => {
     setModality(next);
     setMediaError(null);
@@ -483,505 +499,619 @@ export function PlaygroundClient({ models: initialModels }: { models: Playground
   };
 
   return (
-    <div className="flex flex-1 min-h-0">
-      {/* Conversation sidebar */}
+    <div className="flex flex-1 min-h-0 relative pb-12 md:pb-0">
+      {/* Two-Pane Model Selector Modal */}
+      <ModelSelectorModal
+        open={modelModalOpen}
+        models={modelsForTab}
+        selectedSlug={model}
+        allowAuto={modality === 'chat'}
+        onSelect={(slug) => setModel(slug)}
+        onClose={() => setModelModalOpen(false)}
+      />
+
+      {/* Conversations Sidebar (Desktop & Mobile Slide-Over) */}
       {sidebarOpen && signedIn && (
-        <PlaygroundSidebar
-          conversations={conversations}
-          activeId={activeConversationId}
-          presets={presets}
-          onOpen={openConversation}
-          onNew={() => {
-            setActiveConversationId(null);
-            reset();
-          }}
-          onDelete={async (id) => {
-            const session = await getSession();
-            if (!session?.access_token) return;
-            await fetch(`/api/playground/conversations/${id}`, {
-              method: 'DELETE',
-              headers: { Authorization: `Bearer ${session.access_token}` },
-            });
-            if (activeConversationId === id) {
+        <div className="hidden lg:flex h-full">
+          <PlaygroundSidebar
+            conversations={conversations}
+            activeId={activeConversationId}
+            presets={presets}
+            onOpen={openConversation}
+            onNew={() => {
               setActiveConversationId(null);
               reset();
-            }
-            fetchConversations();
-          }}
-          onUsePreset={(preset) => {
-            setModality('chat');
-            setSystemPrompt(preset.systemPrompt);
-          }}
-          onSavePreset={async () => {
-            const textToSave = systemPrompt.trim() || prompt.trim();
-            if (!textToSave) {
-              setError('Write a system prompt (or a message in the prompt box) before saving a preset.');
-              return;
-            }
-            const session = await getSession();
-            if (!session?.access_token) return;
-            const label = textToSave.replace(/\s+/g, ' ').slice(0, 32);
-            await fetch('/api/playground/presets', {
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/json',
-                Authorization: `Bearer ${session.access_token}`,
-              },
-              body: JSON.stringify({ name: label || 'My preset', systemPrompt: textToSave }),
-            });
-            fetchPresets();
-          }}
-          onDeletePreset={async (id) => {
-            const session = await getSession();
-            if (!session?.access_token) return;
-            await fetch(`/api/playground/presets?id=${encodeURIComponent(id)}`, {
-              method: 'DELETE',
-              headers: { Authorization: `Bearer ${session.access_token}` },
-            });
-            fetchPresets();
-          }}
-          onClose={() => setSidebarOpen(false)}
-        />
-      )}
-
-    <div className="flex-1 flex flex-col min-w-0 min-h-0">
-      {/* ------------------------------------------------------- tabs */}
-      <div
-        role="tablist"
-        aria-label="What to make"
-        className="flex items-center gap-1 px-4 sm:px-6 pt-4 border-b shrink-0"
-        style={{ borderColor: 'var(--border-color)' }}
-      >
-        {TABS.map((tab) => {
-          const active = modality === tab.id;
-          const count = models.filter((m) => belongsTo(m, tab.id)).length;
-          return (
-            <button
-              key={tab.id}
-              role="tab"
-              type="button"
-              aria-selected={active}
-              onClick={() => switchModality(tab.id)}
-              className="relative px-3 py-2 text-[13px] font-medium transition-colors rounded-t-lg"
-              style={{ color: active ? 'var(--text-primary)' : 'var(--text-muted)' }}
-            >
-              {tab.label}
-              <span className="ml-1.5 text-[10px] font-mono tabular-nums" style={{ color: 'var(--text-muted)' }}>
-                {count}
-              </span>
-              {active && (
-                <span
-                  className="absolute left-0 right-0 -bottom-px h-0.5 rounded-full"
-                  style={{ background: 'var(--accent)' }}
-                />
-              )}
-            </button>
-          );
-        })}
-
-        <div className="ml-auto flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setShowEndpoints((prev) => !prev)}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[12px] font-medium transition-colors"
-            style={{
-              borderColor: showEndpoints ? 'var(--accent)' : 'var(--border-color)',
-              background: showEndpoints ? 'var(--accent-subtle)' : 'var(--bg-surface)',
-              color: showEndpoints ? 'var(--text-primary)' : 'var(--text-secondary)',
             }}
-          >
-            <Code2 className="w-3.5 h-3.5" aria-hidden="true" />
-            Endpoints &amp; Code
-          </button>
-
-          {signedIn && (
-            <button
-              type="button"
-              onClick={() => setSidebarOpen((open) => !open)}
-              className="mr-1 px-2.5 py-1.5 rounded-lg text-[12px] transition-colors"
-              style={{ color: 'var(--text-muted)' }}
-            >
-              {sidebarOpen ? 'Hide chats' : 'Show chats'}
-            </button>
-          )}
-        </div>
-      </div>
-
-      {showEndpoints && (
-        <div
-          className="mx-4 sm:mx-6 mt-4 rounded-2xl border p-4 sm:p-5 space-y-4"
-          style={{ borderColor: 'var(--border-color)', background: 'var(--bg-surface)' }}
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h3 className="text-xs font-mono uppercase tracking-wider" style={{ color: 'var(--accent)' }}>
-                Gateway Endpoints &amp; Live Request Snippet
-              </h3>
-              <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
-                Explicitly chosen models never silently substitute a different model — if the model fails, the endpoint returns a clear error.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                const origin = typeof window !== 'undefined' ? window.location.origin : 'https://obasi-ai.vercel.app';
-                const snippet = `curl ${origin}/api/v1/chat/completions \\\n  -H "Authorization: Bearer aether_live_YOUR_KEY" \\\n  -H "Content-Type: application/json" \\\n  -d '${JSON.stringify({ model, temperature, max_tokens: maxTokens, messages: [{ role: 'user', content: prompt.trim() || 'Hello!' }] })}'`;
-                navigator.clipboard.writeText(snippet);
-                setCopiedSnippet(true);
-                setTimeout(() => setCopiedSnippet(false), 1800);
-              }}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-medium"
-              style={{ borderColor: 'var(--border-color)', color: 'var(--text-primary)' }}
-            >
-              {copiedSnippet ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-              {copiedSnippet ? 'Copied cURL' : `Copy cURL for ${model}`}
-            </button>
-          </div>
-
-          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2">
-            {GATEWAY_ENDPOINTS.map((ep) => (
-              <div
-                key={ep.path}
-                className="rounded-xl border px-3 py-2 text-xs"
-                style={{ borderColor: 'var(--border-color)', background: 'var(--bg-main)' }}
-              >
-                <div className="flex items-center gap-1.5 font-mono">
-                  <span
-                    className="px-1.5 py-0.5 rounded text-[10px] font-semibold"
-                    style={{ background: 'var(--accent-subtle)', color: 'var(--accent)' }}
-                  >
-                    {ep.method}
-                  </span>
-                  <span className="truncate font-semibold" style={{ color: 'var(--text-primary)' }}>
-                    {ep.path}
-                  </span>
-                </div>
-                <p className="mt-1 text-[11px] truncate" style={{ color: 'var(--text-muted)' }}>
-                  {ep.label}
-                </p>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      <div className="flex-1 min-h-0 grid lg:grid-cols-[280px_1fr] gap-6 p-4 sm:p-6 overflow-y-auto">
-      {/* ------------------------------------------------------- controls */}
-      <aside className="space-y-4">
-        <div
-          className="rounded-2xl border p-4"
-          style={{ borderColor: 'var(--border-color)', background: 'var(--bg-surface)' }}
-        >
-          <label
-            className="block text-[10px] font-mono uppercase tracking-wider mb-2"
-            style={{ color: 'var(--text-muted)' }}
-          >
-            Model
-          </label>
-          <select
-            value={model}
-            onChange={(e) => setModel(e.target.value)}
-            className="w-full bg-transparent border rounded-lg px-2.5 py-2 text-sm focus:outline-none"
-            style={{
-              borderColor: 'var(--border-color)',
-              color: 'var(--text-primary)',
-              background: 'var(--bg-main)',
+            onDelete={async (id) => {
+              const session = await getSession();
+              if (!session?.access_token) return;
+              await fetch(`/api/playground/conversations/${id}`, {
+                method: 'DELETE',
+                headers: { Authorization: `Bearer ${session.access_token}` },
+              });
+              if (activeConversationId === id) {
+                setActiveConversationId(null);
+                reset();
+              }
+              fetchConversations();
             }}
-          >
-            {modality === 'chat' && <option value="auto">Auto (gateway picks)</option>}
-            {modelsForTab.map((m) => (
-              <option key={m.slug} value={m.slug}>
-                {m.displayName} {m.isFree ? '· Free' : m.inputPricePerMillion ? `· $${m.inputPricePerMillion}/1M` : '· Pro'}
-              </option>
-            ))}
-          </select>
-          {(() => {
-            const activeModel = modelsForTab.find((m) => m.slug === model);
-            if (!activeModel) {
-              return (
-                <p className="text-[11px] mt-2.5 leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-                  {modelsForTab.length === 0
-                    ? `No ${modality} model is published yet.`
-                    : modality === 'chat'
-                      ? 'Auto lets the gateway choose a model based on the request.'
-                      : `Only ${modality} models are listed here.`}
-                </p>
-              );
-            }
-            return (
-              <div className="mt-3 space-y-2 border-t pt-2.5" style={{ borderColor: 'var(--border-subtle)' }}>
-                <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono">
-                  <span
-                    className="px-1.5 py-0.5 rounded"
-                    style={{ background: 'var(--bg-main)', color: 'var(--text-secondary)' }}
-                  >
-                    {formatContextCompact(activeModel.contextWindow)} context
-                  </span>
-                  <span
-                    className="px-1.5 py-0.5 rounded"
-                    style={{
-                      background: activeModel.isFree ? 'var(--accent-subtle)' : 'var(--bg-main)',
-                      color: activeModel.isFree ? 'var(--accent)' : 'var(--text-primary)',
-                    }}
-                  >
-                    {activeModel.isFree
-                      ? 'Free tier'
-                      : `$${activeModel.inputPricePerMillion ?? 3}/$${activeModel.outputPricePerMillion ?? 15} per 1M`}
-                  </span>
-                </div>
-                {activeModel.description && (
-                  <p className="text-[11px] leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-                    {activeModel.description}
-                  </p>
-                )}
-              </div>
-            );
-          })()}
-        </div>
-
-        {modality === 'chat' && (
-          <div
-            className="rounded-2xl border p-4 space-y-3"
-            style={{ borderColor: 'var(--border-color)', background: 'var(--bg-surface)' }}
-          >
-            <div>
-              <div className="flex items-center justify-between text-[10px] font-mono uppercase tracking-wider mb-1">
-                <span style={{ color: 'var(--text-muted)' }}>Temperature</span>
-                <span style={{ color: 'var(--text-primary)' }}>{temperature.toFixed(1)}</span>
-              </div>
-              <input
-                type="range"
-                min={0}
-                max={2}
-                step={0.1}
-                value={temperature}
-                onChange={(e) => setTemperature(parseFloat(e.target.value))}
-                className="w-full accent-[var(--accent)]"
-              />
-            </div>
-
-            <div>
-              <div className="flex items-center justify-between text-[10px] font-mono uppercase tracking-wider mb-1">
-                <span style={{ color: 'var(--text-muted)' }}>Max Output Tokens</span>
-                <span style={{ color: 'var(--text-primary)' }}>{maxTokens.toLocaleString()}</span>
-              </div>
-              <input
-                type="range"
-                min={256}
-                max={16384}
-                step={256}
-                value={maxTokens}
-                onChange={(e) => setMaxTokens(parseInt(e.target.value, 10))}
-                className="w-full accent-[var(--accent)]"
-              />
-            </div>
-          </div>
-        )}
-
-        {modality === 'chat' && (
-          <div
-            className="rounded-2xl border p-4"
-            style={{ borderColor: 'var(--border-color)', background: 'var(--bg-surface)' }}
-          >
-            <label
-              className="block text-[10px] font-mono uppercase tracking-wider mb-2"
-              style={{ color: 'var(--text-muted)' }}
-            >
-              System prompt
-            </label>
-            <textarea
-              value={systemPrompt}
-              onChange={(e) => setSystemPrompt(e.target.value)}
-              rows={3}
-              placeholder="Optional instructions for the assistant..."
-              className="w-full bg-transparent border rounded-lg px-2.5 py-2 text-xs resize-none focus:outline-none"
-              style={{
-                borderColor: 'var(--border-color)',
-                color: 'var(--text-primary)',
-                background: 'var(--bg-main)',
-              }}
-            />
-          </div>
-        )}
-
-        {signedIn === false && (
-          <div
-            className="rounded-2xl border p-4"
-            style={{
-              borderColor: 'color-mix(in srgb, var(--accent) 25%, var(--border-color))',
-              background: 'var(--accent-subtle)',
+            onUsePreset={(preset) => {
+              setModality('chat');
+              setSystemPrompt(preset.systemPrompt);
+              setShowSystemDrawer(true);
             }}
-          >
-            <p className="text-[13px] leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-              Sign in to use the playground. A free account comes with ten million tokens at
-              sign-up and a million tokens a day.
-            </p>
-            <a
-              href="/login?mode=signup"
-              className="inline-block mt-3 text-sm font-medium"
-              style={{ color: 'var(--accent)' }}
-            >
-              Create an account
-            </a>
-          </div>
-        )}
-      </aside>
-
-      {/* ---------------------------------------------------------- stage */}
-      <div className="min-w-0">
-        {modality !== 'chat' ? (
-          <MediaStage
-            modality={modality}
-            model={selectedMediaModel}
-            prompt={prompt}
-            onPrompt={setPrompt}
-            busy={mediaBusy}
-            error={mediaError}
-            images={images}
-            audioUrl={audioUrl}
-            transcript={transcript}
-            videoJob={videoJob}
-            audioFile={audioFile}
-            onAudioFile={setAudioFile}
-            onRun={runMedia}
-            signedIn={signedIn}
+            onSavePreset={async () => {
+              const textToSave = systemPrompt.trim() || prompt.trim();
+              if (!textToSave) {
+                setError('Write a system prompt before saving a preset.');
+                return;
+              }
+              const session = await getSession();
+              if (!session?.access_token) return;
+              const label = textToSave.replace(/\s+/g, ' ').slice(0, 32);
+              await fetch('/api/playground/presets', {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json',
+                  Authorization: `Bearer ${session.access_token}`,
+                },
+                body: JSON.stringify({ name: label || 'My preset', systemPrompt: textToSave }),
+              });
+              fetchPresets();
+            }}
+            onDeletePreset={async (id) => {
+              const session = await getSession();
+              if (!session?.access_token) return;
+              await fetch(`/api/playground/presets?id=${encodeURIComponent(id)}`, {
+                method: 'DELETE',
+                headers: { Authorization: `Bearer ${session.access_token}` },
+              });
+              fetchPresets();
+            }}
+            onClose={() => setSidebarOpen(false)}
           />
-        ) : (
+        </div>
+      )}
+
+      {/* Main Workspace Stage */}
+      <div className="flex-1 flex flex-col min-w-0 min-h-0">
+        {/* Top Toolbar: Model Picker Pill + Modality Pills + System Prompt & Endpoints */}
         <div
-          className="rounded-2xl border overflow-hidden"
-          style={{ borderColor: 'var(--border-color)', background: 'var(--bg-surface)' }}
+          className="flex flex-wrap items-center justify-between gap-2 px-3 sm:px-5 py-2.5 border-b shrink-0"
+          style={{ borderColor: 'var(--border-color)', background: 'var(--bg-sidebar)' }}
         >
-          {/* output */}
-          <div className="min-h-[320px] max-h-[54vh] overflow-y-auto p-5 sm:p-6">
-            {response === '' && !streaming && !error ? (
-              <div className="h-full min-h-[280px] flex flex-col items-center justify-center text-center">
-                <Sparkles
-                  className="w-7 h-7 mb-3"
-                  style={{ color: 'var(--text-muted)' }}
-                  aria-hidden="true"
-                />
-                <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
-                  Send a prompt to see the response.
-                </p>
-              </div>
-            ) : (
-              <div className="text-sm leading-relaxed whitespace-pre-wrap" ref={outputRef}>
-                {response}
-                {streaming && (
-                  <span
-                    className="inline-block w-2 h-4 ml-0.5 align-text-bottom animate-pulse"
-                    style={{ background: 'var(--accent)' }}
-                  />
-                )}
-              </div>
-            )}
-
-            {error && (
-              <div
-                role="alert"
-                className="mt-4 flex items-start gap-2.5 text-sm rounded-xl border px-3.5 py-3"
-                style={{
-                  borderColor: 'color-mix(in srgb, #ef4444 45%, var(--border-color))',
-                  background: 'rgba(239, 68, 68, 0.1)',
-                  color: 'var(--text-primary)',
-                }}
-              >
-                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-red-400" aria-hidden="true" />
-                <div>
-                  <div className="font-semibold text-xs uppercase tracking-wider text-red-400 mb-0.5">
-                    Model Error ({model})
-                  </div>
-                  <div>{error}</div>
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* meta bar */}
-          <div
-            className="flex items-center gap-3 px-5 h-9 border-t text-[11px] font-mono"
-            style={{ borderColor: 'var(--border-color)', background: 'var(--bg-sidebar)', color: 'var(--text-muted)' }}
-          >
-            {meta.model && <span className="truncate">{meta.model}</span>}
-            <span className="ml-auto shrink-0 tabular-nums">
-              {totalTokens.toLocaleString('en-US')} tokens in this chat
-            </span>
-          </div>
-
-          {/* composer */}
-          <div
-            className="border-t p-4"
-            style={{ borderColor: 'var(--border-color)', background: 'var(--bg-sidebar)' }}
-          >
-            <textarea
-              value={prompt}
-              onChange={(e) => setPrompt(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
-                  e.preventDefault();
-                  void run();
-                }
-              }}
-              rows={3}
-              placeholder="Ask something. Ctrl or Cmd plus Enter sends it."
-              className="w-full bg-transparent border rounded-lg px-3 py-2.5 text-sm resize-none focus:outline-none"
-              style={{ borderColor: 'var(--composer-border)', color: 'var(--text-primary)' }}
-            />
-            <div className="flex items-center gap-2 mt-3">
-              {streaming ? (
-                <button
-                  type="button"
-                  onClick={stop}
-                  className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-sm font-medium transition-opacity hover:opacity-90"
-                  style={{ background: 'var(--accent)', color: 'var(--accent-contrast)' }}
-                >
-                  <Square className="w-3.5 h-3.5" aria-hidden="true" />
-                  Stop
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={run}
-                  disabled={!prompt.trim()}
-                  className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-sm font-medium transition-all duration-200 hover:brightness-110 disabled:opacity-40 disabled:hover:brightness-100"
-                  style={{
-                    background: 'var(--accent)',
-                    color: 'var(--accent-contrast)',
-                    boxShadow: '0 8px 24px -8px rgba(0, 102, 255, 0.7)',
-                  }}
-                >
-                  <Send className="w-3.5 h-3.5" aria-hidden="true" />
-                  Send
-                </button>
-              )}
-
+          <div className="flex items-center gap-2 min-w-0">
+            {signedIn && !sidebarOpen && (
               <button
                 type="button"
-                onClick={reset}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm transition-colors"
-                style={{ color: 'var(--text-muted)' }}
+                onClick={() => setSidebarOpen(true)}
+                className="p-2 rounded-xl border transition-colors hover:bg-[var(--bg-surface)]"
+                style={{ borderColor: 'var(--border-color)', color: 'var(--text-muted)' }}
+                title="Open conversations"
+                aria-label="Open conversations"
               >
-                <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-                Clear
+                <PanelLeftOpen className="w-4 h-4" />
               </button>
+            )}
+
+            {/* Primary Model Trigger Pill */}
+            <button
+              type="button"
+              onClick={() => setModelModalOpen(true)}
+              className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-medium transition-colors hover:border-[#42cf8c]/50 max-w-[260px] sm:max-w-[320px]"
+              style={{
+                borderColor: 'var(--border-color)',
+                background: 'var(--bg-surface)',
+                color: 'var(--text-primary)',
+              }}
+            >
+              <span
+                className="px-1.5 py-0.5 rounded text-[9px] font-mono uppercase tracking-wider font-semibold shrink-0"
+                style={{
+                  background: 'rgba(245, 158, 11, 0.16)',
+                  color: '#fbbf24',
+                }}
+              >
+                {activeVendorBadge}
+              </span>
+              <span className="truncate font-semibold">{activeModelDisplayName}</span>
+              <ChevronDown className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--text-muted)' }} />
+            </button>
+          </div>
+
+          {/* Right Toolbar: Modality Switcher + System Prompt + API Code */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <div
+              role="tablist"
+              aria-label="Modality"
+              className="inline-flex items-center rounded-xl border p-0.5"
+              style={{ borderColor: 'var(--border-color)', background: 'var(--bg-main)' }}
+            >
+              {TABS.map((tab) => {
+                const active = modality === tab.id;
+                const Icon = tab.icon;
+                return (
+                  <button
+                    key={tab.id}
+                    role="tab"
+                    type="button"
+                    aria-selected={active}
+                    onClick={() => switchModality(tab.id)}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors"
+                    style={{
+                      background: active ? 'var(--bg-surface)' : 'transparent',
+                      color: active ? 'var(--text-primary)' : 'var(--text-muted)',
+                    }}
+                  >
+                    <Icon className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span className="hidden sm:inline">{tab.label}</span>
+                  </button>
+                );
+              })}
             </div>
+
+            {modality === 'chat' && (
+              <button
+                type="button"
+                onClick={() => setShowSystemDrawer((v) => !v)}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-medium transition-colors"
+                style={{
+                  borderColor: showSystemDrawer ? '#42cf8c' : 'var(--border-color)',
+                  background: showSystemDrawer ? 'rgba(66, 207, 140, 0.12)' : 'var(--bg-surface)',
+                  color: showSystemDrawer ? '#42cf8c' : 'var(--text-secondary)',
+                }}
+              >
+                <Sliders className="w-3.5 h-3.5" aria-hidden="true" />
+                <span className="hidden sm:inline">System prompt</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setShowEndpoints((v) => !v)}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-medium transition-colors"
+              style={{
+                borderColor: showEndpoints ? '#42cf8c' : 'var(--border-color)',
+                background: showEndpoints ? 'rgba(66, 207, 140, 0.12)' : 'var(--bg-surface)',
+                color: showEndpoints ? '#42cf8c' : 'var(--text-secondary)',
+              }}
+              title="API Endpoints & cURL"
+            >
+              <Code2 className="w-3.5 h-3.5" aria-hidden="true" />
+              <span className="hidden md:inline">Endpoints</span>
+            </button>
           </div>
         </div>
+
+        {/* Collapsible System Prompt & Generation Parameters Drawer */}
+        {showSystemDrawer && modality === 'chat' && (
+          <div
+            className="border-b px-4 sm:px-6 py-4 space-y-3"
+            style={{ borderColor: 'var(--border-color)', background: 'var(--bg-surface)' }}
+          >
+            <div className="grid grid-cols-1 lg:grid-cols-[1fr_280px] gap-4">
+              <div>
+                <label className="block text-[10px] font-mono uppercase tracking-wider mb-1.5" style={{ color: 'var(--text-muted)' }}>
+                  System Prompt Instructions
+                </label>
+                <textarea
+                  value={systemPrompt}
+                  onChange={(e) => setSystemPrompt(e.target.value)}
+                  rows={2}
+                  placeholder="You are a concise senior systems engineer..."
+                  className="w-full rounded-xl border px-3 py-2 text-xs resize-none focus:outline-none"
+                  style={{
+                    borderColor: 'var(--border-color)',
+                    background: 'var(--bg-main)',
+                    color: 'var(--text-primary)',
+                  }}
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div
+                  className="rounded-xl border p-2.5"
+                  style={{ borderColor: 'var(--border-color)', background: 'var(--bg-main)' }}
+                >
+                  <div className="flex items-center justify-between text-[10px] font-mono uppercase mb-1">
+                    <span style={{ color: 'var(--text-muted)' }}>Temperature</span>
+                    <span>{temperature.toFixed(1)}</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={2}
+                    step={0.1}
+                    value={temperature}
+                    onChange={(e) => setTemperature(parseFloat(e.target.value))}
+                    className="w-full accent-[#42cf8c]"
+                  />
+                </div>
+
+                <div
+                  className="rounded-xl border p-2.5"
+                  style={{ borderColor: 'var(--border-color)', background: 'var(--bg-main)' }}
+                >
+                  <div className="flex items-center justify-between text-[10px] font-mono uppercase mb-1">
+                    <span style={{ color: 'var(--text-muted)' }}>Max Tokens</span>
+                    <span>{maxTokens}</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={256}
+                    max={16384}
+                    step={256}
+                    value={maxTokens}
+                    onChange={(e) => setMaxTokens(parseInt(e.target.value, 10))}
+                    className="w-full accent-[#42cf8c]"
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Collapsible Endpoints & Code Drawer */}
+        {showEndpoints && (
+          <div
+            className="border-b px-4 sm:px-6 py-4 space-y-3"
+            style={{ borderColor: 'var(--border-color)', background: 'var(--bg-surface)' }}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-xs font-mono uppercase tracking-wider" style={{ color: '#42cf8c' }}>
+                Gateway Endpoints &amp; cURL Snippet ({model})
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  const origin = typeof window !== 'undefined' ? window.location.origin : 'https://obasi-ai.vercel.app';
+                  const snippet = `curl ${origin}/api/v1/chat/completions \\\n  -H "Authorization: Bearer aether_live_YOUR_KEY" \\\n  -H "Content-Type: application/json" \\\n  -d '${JSON.stringify({ model, temperature, max_tokens: maxTokens, messages: [{ role: 'user', content: prompt.trim() || 'Hello!' }] })}'`;
+                  navigator.clipboard.writeText(snippet);
+                  setCopiedSnippet(true);
+                  setTimeout(() => setCopiedSnippet(false), 1800);
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border text-xs font-medium"
+                style={{ borderColor: 'var(--border-color)', color: 'var(--text-primary)' }}
+              >
+                {copiedSnippet ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                {copiedSnippet ? 'Copied cURL' : `Copy cURL for ${model}`}
+              </button>
+            </div>
+
+            <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-2">
+              {GATEWAY_ENDPOINTS.map((ep) => (
+                <div
+                  key={ep.path}
+                  className="rounded-xl border px-3 py-2 text-xs"
+                  style={{ borderColor: 'var(--border-color)', background: 'var(--bg-main)' }}
+                >
+                  <div className="flex items-center gap-1.5 font-mono">
+                    <span
+                      className="px-1.5 py-0.5 rounded text-[9px] font-semibold"
+                      style={{ background: 'rgba(66, 207, 140, 0.14)', color: '#42cf8c' }}
+                    >
+                      {ep.method}
+                    </span>
+                    <span className="truncate font-semibold">{ep.path}</span>
+                  </div>
+                  <p className="mt-1 text-[10.5px] truncate" style={{ color: 'var(--text-muted)' }}>
+                    {ep.label}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Stage Content */}
+        {modality !== 'chat' ? (
+          <div className="flex-1 overflow-y-auto p-4 sm:p-6">
+            <MediaStage
+              modality={modality}
+              model={selectedMediaModel}
+              prompt={prompt}
+              onPrompt={setPrompt}
+              busy={mediaBusy}
+              error={mediaError}
+              images={images}
+              audioUrl={audioUrl}
+              transcript={transcript}
+              videoJob={videoJob}
+              audioFile={audioFile}
+              onAudioFile={setAudioFile}
+              onRun={runMedia}
+              signedIn={signedIn}
+            />
+          </div>
+        ) : (
+          <div className="flex-1 flex flex-col min-h-0">
+            {/* Scrollable Conversation Thread */}
+            <div className="flex-1 overflow-y-auto px-4 sm:px-8 py-6">
+              <div className="max-w-3xl mx-auto space-y-6">
+                {thread.length === 0 && !streaming && !error ? (
+                  <div className="min-h-[42vh] flex flex-col items-center justify-center text-center px-4">
+                    <div
+                      className="w-12 h-12 rounded-2xl border flex items-center justify-center mb-4"
+                      style={{
+                        borderColor: 'rgba(66, 207, 140, 0.25)',
+                        background: 'rgba(66, 207, 140, 0.1)',
+                      }}
+                    >
+                      {model === 'auto' ? (
+                        <Sparkles className="w-5 h-5" style={{ color: '#42cf8c' }} />
+                      ) : (
+                        <VendorMark vendor={activeModelObj?.vendor || 'Other'} size={24} />
+                      )}
+                    </div>
+                    <h2 className="font-display text-lg sm:text-xl font-semibold">
+                      Chat with {activeModelDisplayName}
+                    </h2>
+                    <p className="text-xs sm:text-sm mt-1.5 max-w-md" style={{ color: 'var(--text-muted)' }}>
+                      {activeModelObj?.description ||
+                        'Ask a coding, reasoning, or systems architecture question below, or click the model pill to inspect and switch models.'}
+                    </p>
+
+                    <div className="mt-6 flex flex-wrap justify-center gap-2">
+                      {[
+                        'Write a fast TypeScript token bucket rate limiter',
+                        'Explain how multi-provider failover works',
+                        'Build a responsive dark glass card in Tailwind CSS',
+                      ].map((starter) => (
+                        <button
+                          key={starter}
+                          type="button"
+                          onClick={() => void run(starter)}
+                          className="px-3 py-2 rounded-xl border text-xs transition-colors hover:border-[#42cf8c]/40"
+                          style={{
+                            borderColor: 'var(--border-color)',
+                            background: 'var(--bg-surface)',
+                            color: 'var(--text-secondary)',
+                          }}
+                        >
+                          {starter}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ) : (
+                  thread.map((turn, idx) => {
+                    if (turn.role === 'user') {
+                      return (
+                        <div key={idx} className="flex flex-col items-end gap-1.5">
+                          <div
+                            className="max-w-[85%] sm:max-w-[75%] rounded-2xl px-4 py-2.5 text-sm leading-relaxed whitespace-pre-wrap"
+                            style={{
+                              background: 'var(--bg-surface)',
+                              border: '1px solid var(--border-color)',
+                              color: 'var(--text-primary)',
+                            }}
+                          >
+                            {turn.content}
+                          </div>
+                          <div className="flex items-center gap-1 pr-1" style={{ color: 'var(--text-muted)' }}>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                navigator.clipboard.writeText(turn.content);
+                                setCopiedTurnIdx(idx);
+                                setTimeout(() => setCopiedTurnIdx(null), 1500);
+                              }}
+                              className="p-1 rounded-md hover:bg-[var(--bg-surface)] transition-colors"
+                              title="Copy message"
+                            >
+                              {copiedTurnIdx === idx ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setPrompt(turn.content)}
+                              className="p-1 rounded-md hover:bg-[var(--bg-surface)] transition-colors"
+                              title="Edit message"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const next = thread.filter((_, i) => i !== idx);
+                                setThread(next);
+                                setResponse(formatThread(next));
+                              }}
+                              className="p-1 rounded-md hover:bg-[var(--bg-surface)] transition-colors"
+                              title="Remove turn"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    }
+
+                    return (
+                      <div key={idx} className="flex items-start gap-3">
+                        <div
+                          className="w-8 h-8 rounded-xl border flex items-center justify-center shrink-0 mt-0.5"
+                          style={{
+                            borderColor: 'var(--border-color)',
+                            background: 'var(--bg-surface)',
+                          }}
+                        >
+                          {model === 'auto' ? (
+                            <Zap className="w-4 h-4" style={{ color: '#42cf8c' }} />
+                          ) : (
+                            <VendorMark vendor={activeModelObj?.vendor || 'Other'} size={18} />
+                          )}
+                        </div>
+                        <div className="min-w-0 flex-1 space-y-2">
+                          <div className="flex items-center gap-2 text-xs">
+                            <span className="font-semibold">{meta.model || activeModelDisplayName}</span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                navigator.clipboard.writeText(turn.content);
+                                setCopiedTurnIdx(idx);
+                                setTimeout(() => setCopiedTurnIdx(null), 1500);
+                              }}
+                              className="ml-auto inline-flex items-center gap-1 text-[11px]"
+                              style={{ color: 'var(--text-muted)' }}
+                            >
+                              {copiedTurnIdx === idx ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                              {copiedTurnIdx === idx ? 'Copied' : 'Copy'}
+                            </button>
+                          </div>
+                          <div className="text-sm leading-relaxed whitespace-pre-wrap">
+                            {turn.content}
+                            {streaming && idx === thread.length - 1 && (
+                              <span
+                                className="inline-block w-2 h-4 ml-1 align-text-bottom animate-pulse"
+                                style={{ background: '#42cf8c' }}
+                              />
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+
+                {/* Response Failed Alert Banner */}
+                {error && (
+                  <div
+                    role="alert"
+                    className="flex items-start gap-3 rounded-2xl border p-4"
+                    style={{
+                      borderColor: 'rgba(244, 63, 94, 0.3)',
+                      background: 'rgba(244, 63, 94, 0.08)',
+                    }}
+                  >
+                    <span
+                      className="w-8 h-8 rounded-full flex items-center justify-center shrink-0"
+                      style={{ background: 'rgba(244, 63, 94, 0.16)', color: '#fb7185' }}
+                    >
+                      <AlertTriangle className="w-4 h-4" aria-hidden="true" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold" style={{ color: '#fb7185' }}>
+                        Response failed
+                      </div>
+                      <p className="text-sm mt-0.5" style={{ color: 'var(--text-primary)' }}>
+                        {error}
+                      </p>
+                    </div>
+                  </div>
+                )}
+
+                <div ref={outputRef} />
+              </div>
+            </div>
+
+            {/* Bottom Floating Composer */}
+            <div className="px-3 sm:px-6 pb-3 pt-2 shrink-0">
+              <div className="max-w-3xl mx-auto">
+                <div
+                  className="rounded-2xl border p-3 shadow-xl"
+                  style={{
+                    borderColor: 'var(--border-color)',
+                    background: 'var(--bg-surface)',
+                  }}
+                >
+                  <textarea
+                    value={prompt}
+                    onChange={(e) => setPrompt(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && !e.shiftKey) {
+                        e.preventDefault();
+                        void run();
+                      }
+                    }}
+                    rows={2}
+                    placeholder="Message (Shift+Enter for new line)..."
+                    className="w-full bg-transparent text-sm resize-none focus:outline-none px-1"
+                    style={{ color: 'var(--text-primary)' }}
+                  />
+
+                  <div className="flex items-center justify-between gap-2 pt-2 mt-1 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={reset}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs transition-colors hover:bg-[var(--bg-main)]"
+                        style={{ color: 'var(--text-muted)' }}
+                        title="Clear conversation"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span className="hidden sm:inline">Clear</span>
+                      </button>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      {/* Bottom Composer Model Selector Trigger */}
+                      <button
+                        type="button"
+                        onClick={() => setModelModalOpen(true)}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium transition-colors hover:bg-[var(--bg-main)] max-w-[200px]"
+                        style={{ color: 'var(--text-secondary)' }}
+                      >
+                        {model === 'auto' ? (
+                          <Zap className="w-3.5 h-3.5 shrink-0" style={{ color: '#42cf8c' }} />
+                        ) : (
+                          <VendorMark vendor={activeModelObj?.vendor || 'Other'} size={14} />
+                        )}
+                        <span className="truncate font-semibold" style={{ color: 'var(--text-primary)' }}>
+                          {activeModelDisplayName}
+                        </span>
+                        <ChevronDown className="w-3 h-3 shrink-0" style={{ color: 'var(--text-muted)' }} />
+                      </button>
+
+                      {streaming ? (
+                        <button
+                          type="button"
+                          onClick={stop}
+                          className="w-8 h-8 rounded-full flex items-center justify-center transition-opacity hover:opacity-90"
+                          style={{ background: '#f43f5e', color: '#ffffff' }}
+                          aria-label="Stop generation"
+                        >
+                          <Square className="w-3.5 h-3.5" />
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => void run()}
+                          disabled={!prompt.trim()}
+                          className="w-8 h-8 rounded-full flex items-center justify-center transition-all disabled:opacity-35"
+                          style={{
+                            background: prompt.trim() ? '#42cf8c' : 'var(--bg-main)',
+                            color: prompt.trim() ? '#06120c' : 'var(--text-muted)',
+                          }}
+                          aria-label="Send message"
+                        >
+                          <ArrowUp className="w-4 h-4" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Footer Caption */}
+                <div
+                  className="mt-2 flex flex-wrap items-center justify-between gap-2 px-2 text-[11px]"
+                  style={{ color: 'var(--text-muted)' }}
+                >
+                  <span>
+                    {activeModelDisplayName} · AI can make mistakes. Check important information.
+                  </span>
+                  <span className="font-mono tabular-nums">
+                    {totalTokens.toLocaleString('en-US')} tokens in this chat
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
         )}
       </div>
-      </div>
-    </div>
     </div>
   );
 }
 
-/**
- * The stage for the image, audio, and video tabs.
- *
- * These tabs do not stream and they do not keep a conversation, because a
- * picture is not a reply. What they show is the thing that was made, plus the
- * one control that made it.
- */
 function MediaStage({
   modality,
   model,
@@ -1019,81 +1149,92 @@ function MediaStage({
 
   return (
     <div
-      className="rounded-2xl border overflow-hidden"
+      className="max-w-3xl mx-auto rounded-2xl border overflow-hidden"
       style={{ borderColor: 'var(--border-color)', background: 'var(--bg-surface)' }}
     >
-      <div className="min-h-[320px] max-h-[54vh] overflow-y-auto p-5 sm:p-6">
-        {!model ? (
-          <div className="min-h-[280px] flex items-center justify-center text-center text-sm" style={{ color: 'var(--text-secondary)' }}>
-            No model of this kind is published yet.
+      <div className="min-h-[320px] p-5 sm:p-6 flex flex-col justify-center">
+        {images.length === 0 && !audioUrl && transcript === null && !videoJob && !busy && !error ? (
+          <div className="text-center py-12">
+            <Sparkles
+              className="w-7 h-7 mb-3 mx-auto"
+              style={{ color: 'var(--text-muted)' }}
+              aria-hidden="true"
+            />
+            <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
+              { !model
+                ? `No ${modality} model is published yet.`
+                : transcribes
+                  ? 'Choose an audio file below to transcribe it.'
+                  : modality === 'audio'
+                    ? 'Enter the text you want read aloud.'
+                    : `Describe the ${modality} you want to generate.`}
+            </p>
           </div>
-        ) : modality === 'image' && images.length > 0 ? (
-          <div className="grid grid-cols-2 gap-3">
-            {images.map((b64, index) => (
+        ) : null}
+
+        {busy && (
+          <p className="text-sm text-center py-12" style={{ color: 'var(--text-secondary)' }}>
+            Generating with {model?.displayName}…
+          </p>
+        )}
+
+        {images.length > 0 && (
+          <div className="grid sm:grid-cols-2 gap-4">
+            {images.map((src, i) => (
               // eslint-disable-next-line @next/next/no-img-element
               <img
-                key={index}
-                src={b64.startsWith('data:') ? b64 : `data:image/png;base64,${b64}`}
-                alt={`Generated image ${index + 1}`}
+                key={i}
+                src={src}
+                alt={prompt}
                 className="w-full rounded-xl border"
                 style={{ borderColor: 'var(--border-color)' }}
               />
             ))}
           </div>
-        ) : modality === 'audio' && audioUrl ? (
-          <div className="space-y-3">
-            <audio controls src={audioUrl} className="w-full" />
-            <a
-              href={audioUrl}
-              download={`speech.${audioUrl.includes('audio/wav') ? 'wav' : 'mp3'}`}
-              className="text-sm font-medium"
-              style={{ color: 'var(--accent)' }}
-            >
-              Download the audio
-            </a>
+        )}
+
+        {audioUrl && (
+          <div className="py-8 flex flex-col items-center gap-3">
+            <audio controls src={audioUrl} className="w-full max-w-md" />
           </div>
-        ) : modality === 'audio' && transcript !== null ? (
-          <div className="text-sm leading-relaxed whitespace-pre-wrap">{transcript || 'No speech was found in that file.'}</div>
-        ) : modality === 'video' && videoJob ? (
-          <div className="space-y-2 text-sm">
+        )}
+
+        {transcript !== null && (
+          <p className="text-sm leading-relaxed whitespace-pre-wrap">{transcript}</p>
+        )}
+
+        {videoJob && (
+          <div
+            className="rounded-xl border p-4 text-sm space-y-1"
+            style={{ borderColor: 'var(--border-color)', background: 'var(--bg-main)' }}
+          >
+            <p className="font-mono text-xs" style={{ color: 'var(--text-muted)' }}>
+              Job {videoJob.id}
+            </p>
             <p style={{ color: 'var(--text-secondary)' }}>
-              The job was accepted. Video renders on the backend and is collected
-              by its id rather than returned in this response.
-            </p>
-            <p className="font-mono text-[12.5px]" style={{ color: 'var(--text-primary)' }}>
-              id: {videoJob.id}
-            </p>
-            <p className="font-mono text-[12.5px]" style={{ color: 'var(--text-muted)' }}>
-              status: {videoJob.status}
-            </p>
-          </div>
-        ) : (
-          <div className="min-h-[280px] flex flex-col items-center justify-center text-center">
-            <Sparkles className="w-7 h-7 mb-3" style={{ color: 'var(--text-muted)' }} aria-hidden="true" />
-            <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
-              {modality === 'image'
-                ? 'Describe the picture you want.'
-                : modality === 'video'
-                  ? 'Describe the scene you want filmed.'
-                  : transcribes
-                    ? 'Choose an audio file to transcribe.'
-                    : 'Type the words you want spoken.'}
+              Status: <span className="font-mono">{videoJob.status}</span>
             </p>
           </div>
         )}
 
         {error && (
-          <p
-            className="mt-4 text-sm rounded-lg px-3 py-2"
-            style={{ background: 'var(--accent-subtle)', color: 'var(--text-primary)' }}
+          <div
+            role="alert"
+            className="mt-4 flex items-start gap-2.5 rounded-xl border p-3.5 text-sm"
+            style={{
+              borderColor: 'rgba(244, 63, 94, 0.3)',
+              background: 'rgba(244, 63, 94, 0.08)',
+              color: 'var(--text-primary)',
+            }}
           >
-            {error}
-          </p>
+            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-rose-400" />
+            <span>{error}</span>
+          </div>
         )}
       </div>
 
       <div
-        className="border-t p-4"
+        className="border-t p-4 space-y-3"
         style={{ borderColor: 'var(--border-color)', background: 'var(--bg-sidebar)' }}
       >
         {transcribes ? (
@@ -1101,47 +1242,44 @@ function MediaStage({
             type="file"
             accept="audio/*"
             onChange={(e) => onAudioFile(e.target.files?.[0] ?? null)}
-            className="w-full text-sm rounded-lg border px-3 py-2.5"
-            style={{ borderColor: 'var(--composer-border)', color: 'var(--text-secondary)' }}
+            className="block w-full text-xs"
+            style={{ color: 'var(--text-secondary)' }}
           />
         ) : (
           <textarea
             value={prompt}
             onChange={(e) => onPrompt(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
-                e.preventDefault();
-                onRun();
-              }
-            }}
             rows={3}
             placeholder={
-              modality === 'image'
-                ? 'A brass telescope on a windowsill at dawn.'
-                : modality === 'video'
-                  ? 'Waves breaking over a black sand beach.'
-                  : 'Say this out loud.'
+              modality === 'audio'
+                ? 'The text to speak aloud.'
+                : `Describe the ${modality} you want.`
             }
-            className="w-full bg-transparent border rounded-lg px-3 py-2.5 text-sm resize-none focus:outline-none"
+            className="w-full bg-transparent border rounded-xl px-3 py-2.5 text-sm resize-none focus:outline-none"
             style={{ borderColor: 'var(--composer-border)', color: 'var(--text-primary)' }}
           />
         )}
 
-        <div className="flex items-center gap-2 mt-3">
+        <div className="flex items-center gap-3">
           <button
             type="button"
             onClick={onRun}
-            disabled={!canRun || busy || signedIn === false}
-            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-sm font-medium transition-all duration-200 hover:brightness-110 disabled:opacity-40 disabled:hover:brightness-100"
+            disabled={!canRun || busy || !model || signedIn === false}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition-all disabled:opacity-40"
             style={{
-              background: 'var(--accent)',
-              color: 'var(--accent-contrast)',
-              boxShadow: '0 8px 24px -8px rgba(0, 102, 255, 0.7)',
+              background: '#42cf8c',
+              color: '#06120c',
             }}
           >
-            <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
-            {busy ? 'Working' : modality === 'image' ? 'Generate' : modality === 'video' ? 'Start the job' : transcribes ? 'Transcribe' : 'Speak'}
+            <ArrowUp className="w-3.5 h-3.5" aria-hidden="true" />
+            {transcribes ? 'Transcribe' : modality === 'audio' ? 'Speak' : 'Generate'}
           </button>
+
+          {model && (
+            <span className="text-xs font-mono ml-auto" style={{ color: 'var(--text-muted)' }}>
+              {model.slug}
+            </span>
+          )}
         </div>
       </div>
     </div>

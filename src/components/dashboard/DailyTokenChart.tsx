@@ -1,26 +1,31 @@
+'use client';
+
+import { useState } from 'react';
 import { formatCompact, formatNumber, formatShortDay } from './format';
 import type { DailyUsagePoint } from './types';
 
 /**
- * The daily token chart.
- *
- * Plain inline SVG, no chart library. Every colour comes from a CSS variable
- * so the chart reads the same in light and dark themes.
+ * Interactive daily usage chart with Area / Bar modes, Metric selector
+ * (Tokens, Requests, Errors), 7D / 14D / 30D range switcher, and live hover
+ * inspection card.
  */
 
-const WIDTH = 760;
+const WIDTH = 780;
 const HEIGHT = 260;
-const PAD_LEFT = 54;
-const PAD_RIGHT = 16;
-const PAD_TOP = 18;
+const PAD_LEFT = 52;
+const PAD_RIGHT = 18;
+const PAD_TOP = 20;
 const PAD_BOTTOM = 34;
 
 const PLOT_WIDTH = WIDTH - PAD_LEFT - PAD_RIGHT;
 const PLOT_HEIGHT = HEIGHT - PAD_TOP - PAD_BOTTOM;
 
-/** Rounds a maximum up to a readable axis top: 1, 2, 5 then 10, 20, 50 ... */
+type ChartMetric = 'tokens' | 'requests' | 'errors';
+type ChartMode = 'area' | 'bars';
+type ChartRange = 7 | 14 | 30;
+
 function niceCeil(value: number): number {
-  if (!Number.isFinite(value) || value <= 0) return 1;
+  if (!Number.isFinite(value) || value <= 0) return 10;
   const magnitude = 10 ** Math.floor(Math.log10(value));
   const normalised = value / magnitude;
   const step = normalised <= 1 ? 1 : normalised <= 2 ? 2 : normalised <= 5 ? 5 : 10;
@@ -28,83 +33,231 @@ function niceCeil(value: number): number {
 }
 
 export function DailyTokenChart({ points }: { points: DailyUsagePoint[] }) {
-  const data = points.length > 0 ? points : [];
+  const [metric, setMetric] = useState<ChartMetric>('tokens');
+  const [mode, setMode] = useState<ChartMode>('area');
+  const [range, setRange] = useState<ChartRange>(30);
+  const [hoverIdx, setHoverIdx] = useState<number | null>(null);
 
-  const total = data.reduce((sum, point) => sum + point.tokens, 0);
-  const peak = data.reduce((best, point) => (point.tokens > best.tokens ? point : best), {
-    date: '',
-    tokens: 0,
-    requests: 0,
-    errors: 0,
-  });
-  const maxTokens = data.reduce((max, point) => Math.max(max, point.tokens), 0);
-  const axisMax = niceCeil(maxTokens);
+  const allData = points.length > 0 ? points : [];
+  const data = allData.slice(-range);
+
+  const valueOf = (p: DailyUsagePoint): number => {
+    if (metric === 'requests') return p.requests;
+    if (metric === 'errors') return p.errors;
+    return p.tokens;
+  };
+
+  const totalTokens = data.reduce((sum, p) => sum + p.tokens, 0);
+  const totalRequests = data.reduce((sum, p) => sum + p.requests, 0);
+  const totalErrors = data.reduce((sum, p) => sum + p.errors, 0);
+
+  const peak = data.reduce(
+    (best, point) => (point.tokens > best.tokens ? point : best),
+    { date: '', tokens: 0, requests: 0, errors: 0 }
+  );
+
+  const maxValue = data.reduce((max, p) => Math.max(max, valueOf(p)), 0);
+  const axisMax = niceCeil(maxValue);
 
   const count = data.length;
   const xFor = (index: number) =>
     count <= 1 ? PAD_LEFT + PLOT_WIDTH / 2 : PAD_LEFT + (index / (count - 1)) * PLOT_WIDTH;
   const yFor = (value: number) => PAD_TOP + PLOT_HEIGHT - (value / axisMax) * PLOT_HEIGHT;
 
-  const linePath = data
-    .map((point, index) => `${index === 0 ? 'M' : 'L'}${xFor(index).toFixed(2)},${yFor(point.tokens).toFixed(2)}`)
-    .join(' ');
-
   const baseline = PAD_TOP + PLOT_HEIGHT;
+
+  // Build smooth catmull-rom / cubic bezier path for area mode
+  const linePath = (() => {
+    if (data.length === 0) return '';
+    if (data.length === 1) {
+      const x = xFor(0);
+      const y = yFor(valueOf(data[0]));
+      return `M${x.toFixed(1)},${y.toFixed(1)}`;
+    }
+    const coords = data.map((p, i) => ({ x: xFor(i), y: yFor(valueOf(p)) }));
+    let d = `M${coords[0].x.toFixed(2)},${coords[0].y.toFixed(2)}`;
+    for (let i = 0; i < coords.length - 1; i++) {
+      const curr = coords[i];
+      const next = coords[i + 1];
+      const cpx1 = curr.x + (next.x - curr.x) * 0.42;
+      const cpy1 = curr.y;
+      const cpx2 = curr.x + (next.x - curr.x) * 0.58;
+      const cpy2 = next.y;
+      d += ` C${cpx1.toFixed(2)},${cpy1.toFixed(2)} ${cpx2.toFixed(2)},${cpy2.toFixed(2)} ${next.x.toFixed(2)},${next.y.toFixed(2)}`;
+    }
+    return d;
+  })();
+
   const areaPath =
-    data.length > 0
+    data.length > 1
       ? `${linePath} L${xFor(count - 1).toFixed(2)},${baseline} L${xFor(0).toFixed(2)},${baseline} Z`
       : '';
 
-  const gridValues = [0, 0.25, 0.5, 0.75, 1].map((fraction) => axisMax * fraction);
-
-  // Roughly six date labels, always including the first and the last day.
+  const gridValues = [0, 0.25, 0.5, 0.75, 1].map((f) => axisMax * f);
   const labelEvery = count > 0 ? Math.max(1, Math.round(count / 6)) : 1;
   const labelIndices = data
-    .map((_point, index) => index)
+    .map((_p, index) => index)
     .filter((index) => index % labelEvery === 0 || index === count - 1);
 
-  const columnWidth = count > 1 ? PLOT_WIDTH / (count - 1) : PLOT_WIDTH;
+  const columnWidth = count > 1 ? PLOT_WIDTH / count : 24;
+  const activePoint = hoverIdx !== null && data[hoverIdx] ? data[hoverIdx] : null;
+  const strokeColor = metric === 'errors' ? '#f43f5e' : metric === 'requests' ? '#60a5fa' : '#42cf8c';
 
   return (
-    <div>
-      <div className="flex flex-wrap items-baseline gap-x-6 gap-y-1 mb-3">
-        <div>
-          <span className="text-[10px] font-mono uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
-            Total
-          </span>
-          <span className="ml-2 text-sm tabular-nums">{formatNumber(total)} tokens</span>
+    <div className="space-y-4">
+      {/* Top Controls & Summary Strip */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-4 sm:gap-6">
+          <div>
+            <span className="text-[10px] font-mono uppercase tracking-wider block" style={{ color: 'var(--text-muted)' }}>
+              Total ({range}d)
+            </span>
+            <span className="text-sm sm:text-base font-semibold tabular-nums">
+              {formatNumber(totalTokens)} tokens
+            </span>
+          </div>
+          <div>
+            <span className="text-[10px] font-mono uppercase tracking-wider block" style={{ color: 'var(--text-muted)' }}>
+              Daily Average
+            </span>
+            <span className="text-sm sm:text-base font-semibold tabular-nums">
+              {formatNumber(count > 0 ? Math.round(totalTokens / count) : 0)} tokens
+            </span>
+          </div>
+          <div>
+            <span className="text-[10px] font-mono uppercase tracking-wider block" style={{ color: 'var(--text-muted)' }}>
+              Requests / Errors
+            </span>
+            <span className="text-sm sm:text-base font-semibold tabular-nums">
+              {formatNumber(totalRequests)} calls ·{' '}
+              <span style={{ color: totalErrors > 0 ? '#f43f5e' : '#42cf8c' }}>
+                {formatNumber(totalErrors)} errors
+              </span>
+            </span>
+          </div>
+          <div className="hidden xl:block">
+            <span className="text-[10px] font-mono uppercase tracking-wider block" style={{ color: 'var(--text-muted)' }}>
+              Peak Day
+            </span>
+            <span className="text-sm font-semibold tabular-nums">
+              {peak.date && peak.tokens > 0
+                ? `${formatCompact(peak.tokens)} on ${formatShortDay(peak.date)}`
+                : 'No traffic yet'}
+            </span>
+          </div>
         </div>
-        <div>
-          <span className="text-[10px] font-mono uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
-            Daily average
-          </span>
-          <span className="ml-2 text-sm tabular-nums">
-            {formatNumber(count > 0 ? Math.round(total / count) : 0)} tokens
-          </span>
-        </div>
-        <div>
-          <span className="text-[10px] font-mono uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
-            Busiest day
-          </span>
-          <span className="ml-2 text-sm tabular-nums">
-            {peak.date ? `${formatCompact(peak.tokens)} tokens on ${formatShortDay(peak.date)}` : 'No traffic yet'}
-          </span>
+
+        {/* Metric, Mode & Range Switchers */}
+        <div className="flex flex-wrap items-center gap-1.5">
+          <div
+            className="inline-flex rounded-lg border p-0.5 text-[11px]"
+            style={{ borderColor: 'var(--border-color)', background: 'var(--bg-main)' }}
+          >
+            {(['tokens', 'requests', 'errors'] as ChartMetric[]).map((m) => (
+              <button
+                key={m}
+                type="button"
+                onClick={() => setMetric(m)}
+                className="px-2.5 py-1 rounded-md capitalize font-medium transition-colors"
+                style={{
+                  background: metric === m ? 'rgba(66, 207, 140, 0.14)' : 'transparent',
+                  color: metric === m ? '#42cf8c' : 'var(--text-muted)',
+                }}
+              >
+                {m}
+              </button>
+            ))}
+          </div>
+
+          <div
+            className="inline-flex rounded-lg border p-0.5 text-[11px]"
+            style={{ borderColor: 'var(--border-color)', background: 'var(--bg-main)' }}
+          >
+            {(['area', 'bars'] as ChartMode[]).map((cm) => (
+              <button
+                key={cm}
+                type="button"
+                onClick={() => setMode(cm)}
+                className="px-2 py-1 rounded-md capitalize font-medium transition-colors"
+                style={{
+                  background: mode === cm ? 'var(--bg-surface)' : 'transparent',
+                  color: mode === cm ? 'var(--text-primary)' : 'var(--text-muted)',
+                }}
+              >
+                {cm}
+              </button>
+            ))}
+          </div>
+
+          <div
+            className="inline-flex rounded-lg border p-0.5 text-[11px] font-mono"
+            style={{ borderColor: 'var(--border-color)', background: 'var(--bg-main)' }}
+          >
+            {([7, 14, 30] as ChartRange[]).map((r) => (
+              <button
+                key={r}
+                type="button"
+                onClick={() => setRange(r)}
+                className="px-2 py-1 rounded-md font-medium transition-colors"
+                style={{
+                  background: range === r ? 'var(--bg-surface)' : 'transparent',
+                  color: range === r ? 'var(--text-primary)' : 'var(--text-muted)',
+                }}
+              >
+                {r}D
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 
-      <div className="overflow-x-auto">
+      {/* Live Hover Readout Banner */}
+      <div
+        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3.5 py-2 text-xs min-h-[38px]"
+        style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-main)' }}
+      >
+        {activePoint ? (
+          <>
+            <span className="font-mono font-semibold" style={{ color: strokeColor }}>
+              {formatShortDay(activePoint.date)} ({activePoint.date})
+            </span>
+            <div className="flex flex-wrap items-center gap-4 tabular-nums">
+              <span>
+                <strong style={{ color: 'var(--text-primary)' }}>{formatNumber(activePoint.tokens)}</strong> tokens
+              </span>
+              <span>
+                <strong style={{ color: 'var(--text-primary)' }}>{formatNumber(activePoint.requests)}</strong> requests
+              </span>
+              <span style={{ color: activePoint.errors > 0 ? '#f43f5e' : 'var(--text-muted)' }}>
+                <strong>{formatNumber(activePoint.errors)}</strong> errors
+              </span>
+            </div>
+          </>
+        ) : (
+          <span style={{ color: 'var(--text-muted)' }}>
+            Hover or tap any day on the chart to inspect exact token, request, and error counts.
+          </span>
+        )}
+      </div>
+
+      {/* Responsive SVG Chart */}
+      <div className="relative w-full">
         <svg
           viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
-          className="w-full min-w-[680px] h-auto"
+          className="w-full h-auto select-none"
           role="img"
-          aria-label={`Tokens used per day over the last ${count} days. Total ${formatNumber(total)} tokens.`}
+          aria-label={`Usage chart over the last ${count} days. Total ${formatNumber(totalTokens)} tokens.`}
+          onMouseLeave={() => setHoverIdx(null)}
         >
-          <style>{`
-            .chart-col .chart-guide { opacity: 0; transition: opacity 0.12s ease; }
-            .chart-col:hover .chart-guide { opacity: 1; }
-          `}</style>
+          <defs>
+            <linearGradient id="aetherChartGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor={strokeColor} stopOpacity="0.34" />
+              <stop offset="70%" stopColor={strokeColor} stopOpacity="0.06" />
+              <stop offset="100%" stopColor={strokeColor} stopOpacity="0" />
+            </linearGradient>
+          </defs>
 
-          {/* gridlines and y labels */}
+          {/* Horizontal Gridlines & Y Labels */}
           {gridValues.map((value) => {
             const y = yFor(value);
             return (
@@ -114,7 +267,9 @@ export function DailyTokenChart({ points }: { points: DailyUsagePoint[] }) {
                   x2={WIDTH - PAD_RIGHT}
                   y1={y}
                   y2={y}
-                  style={{ stroke: 'var(--border-color)', strokeWidth: 1 }}
+                  stroke="var(--border-subtle)"
+                  strokeDasharray={value === 0 ? undefined : '3 3'}
+                  strokeWidth={1}
                 />
                 <text
                   x={PAD_LEFT - 10}
@@ -129,12 +284,12 @@ export function DailyTokenChart({ points }: { points: DailyUsagePoint[] }) {
             );
           })}
 
-          {/* x labels */}
+          {/* X Axis Date Labels */}
           {labelIndices.map((index) => (
             <text
               key={`x-${index}`}
               x={xFor(index)}
-              y={HEIGHT - PAD_BOTTOM + 20}
+              y={HEIGHT - PAD_BOTTOM + 21}
               textAnchor="middle"
               fontSize={11}
               style={{ fill: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}
@@ -143,60 +298,90 @@ export function DailyTokenChart({ points }: { points: DailyUsagePoint[] }) {
             </text>
           ))}
 
-          {/* area and line */}
-          {areaPath && (
+          {/* Mode: Area or Bars */}
+          {mode === 'area' ? (
             <>
-              <path d={areaPath} style={{ fill: 'var(--accent)', fillOpacity: 0.12 }} />
-              <path
-                d={linePath}
-                style={{
-                  fill: 'none',
-                  stroke: 'var(--accent)',
-                  strokeWidth: 2,
-                  strokeLinejoin: 'round',
-                  strokeLinecap: 'round',
-                }}
-              />
+              {areaPath && <path d={areaPath} fill="url(#aetherChartGrad)" />}
+              {linePath && (
+                <path
+                  d={linePath}
+                  fill="none"
+                  stroke={strokeColor}
+                  strokeWidth={2.5}
+                  strokeLinejoin="round"
+                  strokeLinecap="round"
+                />
+              )}
             </>
+          ) : (
+            data.map((point, index) => {
+              const val = valueOf(point);
+              const x = xFor(index);
+              const y = yFor(val);
+              const h = Math.max(val > 0 ? 3 : 0, baseline - y);
+              const bw = Math.max(6, Math.min(22, columnWidth * 0.62));
+              const isHovered = hoverIdx === index;
+              return (
+                <rect
+                  key={`bar-${point.date}`}
+                  x={x - bw / 2}
+                  y={baseline - h}
+                  width={bw}
+                  height={h}
+                  rx={4}
+                  fill={strokeColor}
+                  fillOpacity={isHovered ? 1 : 0.72}
+                />
+              );
+            })
           )}
 
-          {/* one hoverable column per day */}
+          {/* Interactive Hover Columns & Data Points */}
           {data.map((point, index) => {
+            const val = valueOf(point);
             const x = xFor(index);
-            const y = yFor(point.tokens);
+            const y = yFor(val);
+            const isHovered = hoverIdx === index;
             return (
-              <g key={point.date} className="chart-col">
-                <title>
-                  {`${formatShortDay(point.date)}: ${formatNumber(point.tokens)} tokens, ${formatNumber(
-                    point.requests
-                  )} requests, ${formatNumber(point.errors)} errors`}
-                </title>
-                <line
-                  className="chart-guide"
-                  x1={x}
-                  x2={x}
-                  y1={PAD_TOP}
-                  y2={baseline}
-                  style={{ stroke: 'var(--accent)', strokeWidth: 1, strokeDasharray: '3 3' }}
-                />
+              <g
+                key={point.date}
+                onMouseEnter={() => setHoverIdx(index)}
+                onClick={() => setHoverIdx(index)}
+                className="cursor-pointer"
+              >
+                {isHovered && (
+                  <line
+                    x1={x}
+                    x2={x}
+                    y1={PAD_TOP}
+                    y2={baseline}
+                    stroke={strokeColor}
+                    strokeWidth={1.2}
+                    strokeDasharray="3 3"
+                  />
+                )}
                 <rect
                   x={x - columnWidth / 2}
                   y={PAD_TOP}
                   width={columnWidth}
                   height={PLOT_HEIGHT}
                   fill="transparent"
-                  pointerEvents="all"
                 />
-                <circle cx={x} cy={y} r={3} style={{ fill: 'var(--accent)' }} pointerEvents="none" />
+                {mode === 'area' && (
+                  <circle
+                    cx={x}
+                    cy={y}
+                    r={isHovered ? 5 : val > 0 ? 3.2 : 2}
+                    fill={isHovered ? '#ffffff' : strokeColor}
+                    stroke={strokeColor}
+                    strokeWidth={isHovered ? 2.5 : 0}
+                  />
+                )}
               </g>
             );
           })}
         </svg>
       </div>
-
-      <p className="text-[11px] mt-2" style={{ color: 'var(--text-muted)' }}>
-        Hover a day for its token, request, and error counts. The chart covers the last {count} days.
-      </p>
     </div>
   );
 }

@@ -1,5 +1,6 @@
 import { createHash } from 'crypto';
 import { prisma } from '@/lib/db/prisma';
+import { invalidateUserUsageCache } from './usage';
 
 /** 50,000,000 bonus tokens granted when a user verifies their Telegram account. */
 export const TELEGRAM_BONUS_TOKENS = 50_000_000;
@@ -175,6 +176,8 @@ export async function topUpWallet(
     }),
   ]);
 
+  invalidateUserUsageCache(userId);
+  invalidateUserUsageCache(userId);
   return getWalletState(userId);
 }
 
@@ -279,6 +282,9 @@ export async function redeemReferralCode(userId: string, rawCode: string): Promi
     }),
   ]);
 
+  invalidateUserUsageCache(userId);
+  invalidateUserUsageCache(referrer.id);
+  invalidateUserUsageCache(userId);
   return getWalletState(userId);
 }
 
@@ -338,5 +344,6 @@ export async function verifyTelegramReward(
     }),
   ]);
 
+  invalidateUserUsageCache(userId);
   return getWalletState(userId);
 }

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertCircle, ChevronLeft, ChevronRight, Loader2, RefreshCw, Search } from 'lucide-react';
-import { fetchUsage } from './api';
+import { fetchUsage, getCachedUsage } from './api';
 import {
   formatDay,
   formatLatency,
@@ -34,8 +34,9 @@ export function UsageExplorer() {
   const session = useDashboardSession();
   const token = session.status === 'ready' ? session.token : null;
 
-  const [data, setData] = useState<UsagePayload | null>(null);
-  const [loading, setLoading] = useState(true);
+  const cached = getCachedUsage();
+  const [data, setData] = useState<UsagePayload | null>(cached);
+  const [loading, setLoading] = useState(!cached);
   const [error, setError] = useState<string | null>(null);
 
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
@@ -48,7 +49,7 @@ export function UsageExplorer() {
     setLoading(true);
     setError(null);
     try {
-      const usage = await fetchUsage(token, 200);
+      const usage = await fetchUsage(token, 75);
       setData(usage);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Your usage could not be loaded.');

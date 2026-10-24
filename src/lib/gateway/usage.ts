@@ -153,9 +153,30 @@ interface CachedPlanRow {
 const PLAN_CACHE_TTL_MS = 60_000;
 const planCache = new Map<string, { row: CachedPlanRow | null; expiresAt: number }>();
 
+const USER_QUOTA_CACHE_TTL_MS = 8_000;
+const userQuotaCache = new Map<string, { quota: GatewayQuota; expiresAt: number }>();
+const userDailyCache = new Map<string, { daily: { date: string; tokens: number; requests: number; errors: number }[]; expiresAt: number }>();
+let supplierTermsCache: { terms: string[]; expiresAt: number } = { terms: [], expiresAt: 0 };
+
 /** Drops the cached plan limits so changes take effect immediately. */
 export function invalidatePlanCache(): void {
   planCache.clear();
+  userQuotaCache.clear();
+  userDailyCache.clear();
+}
+
+export function invalidateUserUsageCache(userId?: string | null): void {
+  if (!userId) {
+    userQuotaCache.clear();
+    userDailyCache.clear();
+    return;
+  }
+  for (const key of userQuotaCache.keys()) {
+    if (key.startsWith(`${userId}:`)) userQuotaCache.delete(key);
+  }
+  for (const key of userDailyCache.keys()) {
+    if (key.startsWith(`${userId}:`)) userDailyCache.delete(key);
+  }
 }
 
 async function fetchPlanRow(slug: string): Promise<CachedPlanRow | null> {
@@ -225,6 +246,15 @@ async function limitsFor(
 
 /** Current usage and remaining allowance for a user on a plan. */
 export async function getQuota(userId: string, planSlug: string): Promise<GatewayQuota> {
+  const isTest = Boolean(process.env.VITEST);
+  const cacheKey = `${userId}:${resolvePlanId(planSlug)}`;
+  if (!isTest) {
+    const cached = userQuotaCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.quota;
+    }
+  }
+
   const limits = await limitsFor(planSlug);
   const start = monthStart();
   const end = nextMonthStart();
@@ -288,7 +318,7 @@ export async function getQuota(userId: string, planSlug: string): Promise<Gatewa
   const effectiveSignup = limits.signup === null ? null : limits.signup + bonusTokens;
   const effectiveDaily = limits.daily === null ? null : limits.daily + bonusTokens;
 
-  return {
+  const result: GatewayQuota = {
     planSlug: resolvePlanId(planSlug),
     monthlyTokens: effectiveMonthly,
     usedTokens,
@@ -310,6 +340,11 @@ export async function getQuota(userId: string, planSlug: string): Promise<Gatewa
     bonusTokens,
     walletBalanceCents,
   };
+
+  if (!isTest) {
+    userQuotaCache.set(cacheKey, { quota: result, expiresAt: Date.now() + USER_QUOTA_CACHE_TTL_MS });
+  }
+  return result;
 }
 
 /** Which ceiling a request ran into. */
@@ -373,6 +408,7 @@ export interface RequestLogInput {
 
 /** Writes one request row. Failures here must never fail the request. */
 export async function recordRequest(input: RequestLogInput): Promise<void> {
+  invalidateUserUsageCache(input.userId);
   try {
     await prisma.gatewayRequest.create({
       data: {
@@ -425,6 +461,15 @@ export function estimateRequestTokens(messages: Array<{ content?: unknown }>): n
 
 /** Daily token totals for the current month, for the usage chart. */
 export async function getDailyUsage(userId: string, days = 30) {
+  const isTest = Boolean(process.env.VITEST);
+  const cacheKey = `${userId}:${days}`;
+  if (!isTest) {
+    const cached = userDailyCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.daily;
+    }
+  }
+
   const start = new Date();
   start.setUTCDate(start.getUTCDate() - days);
 
@@ -449,7 +494,11 @@ export async function getDailyUsage(userId: string, days = 30) {
     if (row.status === 'FAILURE') bucket.errors += 1;
   }
 
-  return [...buckets.entries()].map(([date, value]) => ({ date, ...value }));
+  const daily = [...buckets.entries()].map(([date, value]) => ({ date, ...value }));
+  if (!isTest) {
+    userDailyCache.set(cacheKey, { daily, expiresAt: Date.now() + USER_QUOTA_CACHE_TTL_MS });
+  }
+  return daily;
 }
 
 /**
@@ -508,6 +557,10 @@ export async function getRecentRequests(userId: string, limit = 50) {
  * be added at any time and the list has to keep up with it.
  */
 async function supplierTerms(): Promise<string[]> {
+  const isTest = Boolean(process.env.VITEST);
+  if (!isTest && supplierTermsCache.expiresAt > Date.now()) {
+    return supplierTermsCache.terms;
+  }
   try {
     const providers = await prisma.provider.findMany({
       select: { name: true, displayName: true, apiUrl: true },
@@ -526,7 +579,11 @@ async function supplierTerms(): Promise<string[]> {
     }
 
     // Anything short is too likely to be an ordinary word.
-    return [...terms].filter((term) => term.length > 4);
+    const list = [...terms].filter((term) => term.length > 4);
+    if (!isTest) {
+      supplierTermsCache = { terms: list, expiresAt: Date.now() + 300_000 };
+    }
+    return list;
   } catch {
     return [];
   }

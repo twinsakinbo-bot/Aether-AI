@@ -215,13 +215,22 @@ export async function revokeApiKey(token: string, id: string): Promise<void> {
   );
 }
 
+let lastUsagePayload: UsagePayload | null = null;
+
+/** Returns the most recently fetched usage payload for instant client navigation. */
+export function getCachedUsage(): UsagePayload | null {
+  return lastUsagePayload;
+}
+
 /** The allowance, the daily history, and the recent request log. */
-export async function fetchUsage(token: string, limit = 200): Promise<UsagePayload> {
+export async function fetchUsage(token: string, limit = 100): Promise<UsagePayload> {
   const data = await apiRequest<unknown>(`/api/usage?days=30&limit=${limit}`, token);
   const raw = isRecord(data) ? data : {};
-  return {
+  const parsed: UsagePayload = {
     quota: parseQuota(raw.quota),
     daily: Array.isArray(raw.daily) ? raw.daily.map(parseDailyPoint) : [],
     requests: Array.isArray(raw.requests) ? raw.requests.map(parseRequestEntry) : [],
   };
+  lastUsagePayload = parsed;
+  return parsed;
 }

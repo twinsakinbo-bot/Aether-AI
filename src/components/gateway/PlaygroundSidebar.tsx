@@ -1,22 +1,14 @@
 'use client';
 
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
-  MessageSquarePlus,
-  MessageSquare,
-  Trash2,
-  Sparkles,
   Bookmark,
   BookmarkPlus,
-  X,
+  MessageSquarePlus,
+  PanelLeftClose,
+  Search,
+  Trash2,
 } from 'lucide-react';
-
-/**
- * The playground's own sidebar.
- *
- * The conversations are the point of it. A playground that forgets the last
- * thing you tried is a prompt box, and a prompt box is not a place to work.
- */
 
 export interface ConversationSummary {
   id: string;
@@ -32,27 +24,6 @@ export interface PresetSummary {
   description: string | null;
   systemPrompt: string;
   icon: string | null;
-}
-
-/** "2 minutes ago", "yesterday", or the date. */
-function when(value: string): string {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return '';
-
-  const diff = Date.now() - date.getTime();
-  const minutes = Math.round(diff / 60000);
-  if (minutes < 1) return 'just now';
-  if (minutes < 60) return `${minutes}m ago`;
-  const hours = Math.round(minutes / 60);
-  if (hours < 24) return `${hours}h ago`;
-  const days = Math.round(hours / 24);
-  if (days < 7) return `${days}d ago`;
-
-  return new Intl.DateTimeFormat('en-US', {
-    day: 'numeric',
-    month: 'short',
-    timeZone: 'UTC',
-  }).format(date);
 }
 
 export function PlaygroundSidebar({
@@ -78,87 +49,94 @@ export function PlaygroundSidebar({
   onDeletePreset: (id: string) => void;
   onClose?: () => void;
 }) {
+  const [search, setSearch] = useState('');
   const [confirming, setConfirming] = useState<string | null>(null);
+
+  const filteredConversations = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return conversations;
+    return conversations.filter((c) => c.title.toLowerCase().includes(q));
+  }, [conversations, search]);
 
   return (
     <aside
-      className="w-64 shrink-0 flex flex-col border-r"
+      className="w-64 shrink-0 flex flex-col border-r h-full"
       style={{ borderColor: 'var(--border-color)', background: 'var(--bg-sidebar)' }}
       aria-label="Conversations"
     >
-      <div className="flex items-center gap-2 px-3 py-3">
-        <button
-          type="button"
-          onClick={onNew}
-          className="flex-1 inline-flex items-center gap-2 px-3 py-2 rounded-xl text-[13px] font-medium transition-colors"
-          style={{
-            background: 'var(--accent)',
-            color: 'var(--accent-contrast)',
-          }}
-        >
-          <MessageSquarePlus className="w-4 h-4" aria-hidden="true" />
-          New chat
-        </button>
+      {/* Header */}
+      <div className="flex items-center justify-between px-4 h-12 border-b" style={{ borderColor: 'var(--border-color)' }}>
+        <span className="text-xs font-semibold tracking-tight">Conversations</span>
         {onClose ? (
           <button
             type="button"
             onClick={onClose}
-            className="p-2 rounded-lg xl:hidden"
+            className="p-1.5 rounded-lg transition-colors hover:bg-[var(--bg-surface)]"
             style={{ color: 'var(--text-muted)' }}
             aria-label="Close the conversation list"
           >
-            <X className="w-4 h-4" aria-hidden="true" />
+            <PanelLeftClose className="w-4 h-4" aria-hidden="true" />
           </button>
         ) : null}
       </div>
 
-      <div className="flex-1 overflow-y-auto px-2 pb-4 space-y-5">
-        {/* conversations */}
-        <section>
-          <h2
-            className="text-[10px] font-mono uppercase tracking-wider px-2 mb-2"
-            style={{ color: 'var(--text-muted)' }}
-          >
-            Chats
-          </h2>
+      {/* New Chat & Search */}
+      <div className="p-3 space-y-2">
+        <button
+          type="button"
+          onClick={onNew}
+          className="w-full inline-flex items-center gap-2 px-3 py-2.5 rounded-xl border text-xs font-medium transition-colors hover:bg-[var(--bg-surface)]"
+          style={{
+            borderColor: 'var(--border-color)',
+            background: 'var(--bg-main)',
+            color: 'var(--text-primary)',
+          }}
+        >
+          <MessageSquarePlus className="w-3.5 h-3.5" style={{ color: 'var(--text-muted)' }} aria-hidden="true" />
+          <span>New chat</span>
+        </button>
 
-          {conversations.length === 0 ? (
-            <p className="px-2 text-[12px] leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-              Nothing yet. Send a prompt and it lands here.
+        <div
+          className="flex items-center gap-2 rounded-xl border px-3 py-2"
+          style={{ borderColor: 'var(--border-color)', background: 'var(--bg-main)' }}
+        >
+          <Search className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--text-muted)' }} aria-hidden="true" />
+          <input
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search chats..."
+            className="w-full bg-transparent text-xs outline-none"
+            style={{ color: 'var(--text-primary)' }}
+          />
+        </div>
+      </div>
+
+      {/* Conversation List & Presets */}
+      <div className="flex-1 overflow-y-auto px-3 pb-4 space-y-5">
+        <section>
+          {filteredConversations.length === 0 ? (
+            <p className="px-2 py-4 text-xs leading-relaxed" style={{ color: 'var(--text-muted)' }}>
+              {search ? 'No matching chats.' : 'No chats yet. Send a message to start a thread.'}
             </p>
           ) : (
-            <ul className="space-y-0.5">
-              {conversations.map((conversation) => {
+            <ul className="space-y-1">
+              {filteredConversations.map((conversation) => {
                 const active = conversation.id === activeId;
                 return (
                   <li key={conversation.id} className="group relative">
                     <button
                       type="button"
                       onClick={() => onOpen(conversation.id)}
-                      className="w-full flex items-start gap-2.5 px-2.5 py-2 rounded-lg text-left transition-colors"
+                      className="w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-left text-xs font-medium transition-colors"
                       style={{
-                        background: active ? 'var(--accent-subtle)' : 'transparent',
-                        color: active ? 'var(--text-primary)' : 'var(--text-secondary)',
+                        background: active ? 'rgba(66, 207, 140, 0.14)' : 'transparent',
+                        color: active ? '#42cf8c' : 'var(--text-secondary)',
+                        border: active ? '1px solid rgba(66, 207, 140, 0.28)' : '1px solid transparent',
                       }}
                       aria-current={active ? 'true' : undefined}
                     >
-                      <MessageSquare
-                        className="w-3.5 h-3.5 mt-0.5 shrink-0"
-                        style={{ color: active ? 'var(--accent)' : 'var(--text-muted)' }}
-                        aria-hidden="true"
-                      />
-                      <span className="min-w-0 flex-1">
-                        <span className="block text-[12.5px] truncate">{conversation.title}</span>
-                        <span
-                          className="block text-[10.5px] mt-0.5"
-                          style={{ color: 'var(--text-muted)' }}
-                        >
-                          {when(conversation.updatedAt)}
-                          {conversation.messageCount > 0
-                            ? ` · ${conversation.messageCount} message${conversation.messageCount === 1 ? '' : 's'}`
-                            : ''}
-                        </span>
-                      </span>
+                      <span className="truncate pr-6">{conversation.title || 'New chat'}</span>
                     </button>
 
                     <button
@@ -177,20 +155,14 @@ export function PlaygroundSidebar({
                           ? 'Click again to confirm deletion'
                           : 'Delete conversation'
                       }
-                      className={`absolute right-1.5 top-1.5 p-1 rounded-md transition-opacity ${
+                      className={`absolute right-2 top-2 p-1 rounded-md transition-opacity ${
                         confirming === conversation.id
                           ? 'opacity-100'
                           : 'opacity-0 group-hover:opacity-100 focus:opacity-100'
                       }`}
                       style={{
-                        color:
-                          confirming === conversation.id
-                            ? 'var(--accent)'
-                            : 'var(--text-muted)',
-                        background:
-                          confirming === conversation.id
-                            ? 'var(--accent-subtle)'
-                            : 'var(--bg-surface)',
+                        color: confirming === conversation.id ? '#f43f5e' : 'var(--text-muted)',
+                        background: 'var(--bg-surface)',
                       }}
                       aria-label={`Delete the conversation ${conversation.title}`}
                     >
@@ -203,14 +175,14 @@ export function PlaygroundSidebar({
           )}
         </section>
 
-        {/* presets */}
+        {/* Saved System Prompt Presets */}
         <section>
-          <div className="flex items-center justify-between px-2 mb-2">
+          <div className="flex items-center justify-between px-1 mb-1.5">
             <h2
               className="text-[10px] font-mono uppercase tracking-wider"
               style={{ color: 'var(--text-muted)' }}
             >
-              Presets
+              Saved Presets
             </h2>
             <button
               type="button"
@@ -225,34 +197,22 @@ export function PlaygroundSidebar({
           </div>
 
           {presets.length === 0 ? (
-            <p className="px-2 text-[12px] leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-              A saved system prompt you can start a chat from.
+            <p className="px-1 text-[11px] leading-relaxed" style={{ color: 'var(--text-muted)' }}>
+              Save a system prompt to reuse across chats.
             </p>
           ) : (
-            <ul className="space-y-0.5">
+            <ul className="space-y-1">
               {presets.map((preset) => (
                 <li key={preset.id} className="group relative">
                   <button
                     type="button"
                     onClick={() => onUsePreset(preset)}
-                    className="w-full flex items-start gap-2.5 px-2.5 py-2 rounded-lg text-left transition-colors hover:bg-[var(--bg-surface)]"
+                    className="w-full flex items-center gap-2 px-2.5 py-2 rounded-xl text-left text-xs transition-colors hover:bg-[var(--bg-surface)]"
                     style={{ color: 'var(--text-secondary)' }}
                     title={preset.systemPrompt}
                   >
-                    <span className="text-[13px] shrink-0" aria-hidden="true">
-                      {preset.icon || <Bookmark className="w-3.5 h-3.5" style={{ color: 'var(--text-muted)' }} />}
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block text-[12.5px] truncate">{preset.name}</span>
-                      {preset.description ? (
-                        <span
-                          className="block text-[10.5px] truncate mt-0.5"
-                          style={{ color: 'var(--text-muted)' }}
-                        >
-                          {preset.description}
-                        </span>
-                      ) : null}
-                    </span>
+                    <Bookmark className="w-3.5 h-3.5 shrink-0" style={{ color: '#42cf8c' }} />
+                    <span className="truncate pr-5">{preset.name}</span>
                   </button>
 
                   <button
@@ -271,15 +231,27 @@ export function PlaygroundSidebar({
         </section>
       </div>
 
-      <div
-        className="px-4 py-3 border-t text-[11px]"
-        style={{ borderColor: 'var(--border-color)', color: 'var(--text-muted)' }}
-      >
-        <span className="inline-flex items-center gap-1.5">
-          <Sparkles className="w-3 h-3" aria-hidden="true" />
-          Every message is metered against your plan
-        </span>
-      </div>
+      {/* Footer: Delete All Chats */}
+      {conversations.length > 0 && (
+        <div
+          className="px-3 py-2.5 border-t"
+          style={{ borderColor: 'var(--border-color)' }}
+        >
+          <button
+            type="button"
+            onClick={() => {
+              for (const c of conversations) {
+                onDelete(c.id);
+              }
+            }}
+            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs transition-colors hover:bg-[var(--bg-surface)]"
+            style={{ color: 'var(--text-muted)' }}
+          >
+            <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Delete all chats</span>
+          </button>
+        </div>
+      )}
     </aside>
   );
 }

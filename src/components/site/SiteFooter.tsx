@@ -9,7 +9,7 @@ const COLUMNS = [
       { label: 'Playground', href: '/playground' },
       { label: 'Pricing', href: '/pricing' },
       { label: 'Rankings', href: '/rankings' },
-      { label: 'Compare', href: '/compare' },
+      { label: 'Status', href: '/status' },
       { label: 'Changelog', href: '/changelog' },
     ],
   },

@@ -29,7 +29,18 @@ export interface GatewayStatus {
   healthy: boolean;
 }
 
+const STATUS_CACHE_TTL_MS = 20_000;
+const statusCache = new Map<number, { data: GatewayStatus; expiresAt: number }>();
+
 export async function readStatus(days = 7): Promise<GatewayStatus> {
+  const isTest = Boolean(process.env.VITEST);
+  if (!isTest) {
+    const cached = statusCache.get(days);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.data;
+    }
+  }
+
   const empty: GatewayStatus = {
     modelsPublished: 0,
     freeModels: 0,
@@ -103,7 +114,7 @@ export async function readStatus(days = 7): Promise<GatewayStatus> {
       return Math.round(list[index]);
     };
 
-    return {
+    const result: GatewayStatus = {
       modelsPublished: published,
       freeModels,
       requests24h: last24h.length,
@@ -114,6 +125,10 @@ export async function readStatus(days = 7): Promise<GatewayStatus> {
       daily,
       healthy: true,
     };
+    if (!isTest) {
+      statusCache.set(days, { data: result, expiresAt: Date.now() + STATUS_CACHE_TTL_MS });
+    }
+    return result;
   } catch {
     return empty;
   }

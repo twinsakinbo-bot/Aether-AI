@@ -16,10 +16,10 @@ import { Logo } from '@/components/ui/Logo';
 
 const NAV = [
   { label: 'Models', href: '/models' },
-  { label: 'Features', href: '/features' },
+  { label: 'Rankings', href: '/rankings' },
+  { label: 'Status', href: '/status' },
   { label: 'Docs', href: '/docs' },
   { label: 'Pricing', href: '/pricing' },
-  { label: 'Security', href: '/security' },
 ];
 
 export function SiteHeader() {
@@ -84,10 +84,6 @@ export function SiteHeader() {
             <span aria-hidden="true" style={{ color: 'var(--border-strong)' }}>·</span>
             <Link href="/rankings" className="transition-colors hover:text-[var(--text-primary)]">
               Rankings
-            </Link>
-            <span aria-hidden="true" style={{ color: 'var(--border-strong)' }}>·</span>
-            <Link href="/compare" className="transition-colors hover:text-[var(--text-primary)]">
-              Compare
             </Link>
           </div>
         </div>
@@ -205,11 +201,11 @@ export function SiteHeader() {
                 Rankings →
               </Link>
               <Link
-                href="/compare"
+                href="/status"
                 className="px-3 py-2 rounded-lg text-xs font-mono"
                 style={{ color: 'var(--text-muted)', background: 'rgba(255,255,255,0.03)' }}
               >
-                Compare →
+                Status →
               </Link>
             </div>
             <div className="h-px my-2" style={{ background: 'var(--border-color)' }} />
@@ -277,7 +273,8 @@ export function SiteHeader() {
 
           {[
             { label: 'Models', href: '/models' },
-            { label: 'Features', href: '/features' },
+            { label: 'Rankings', href: '/rankings' },
+            { label: 'Status', href: '/status' },
             { label: 'Pricing', href: '/pricing' },
             { label: 'Docs', href: '/docs' },
           ].map((item) => {

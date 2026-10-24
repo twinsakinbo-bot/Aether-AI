@@ -14,7 +14,14 @@ export interface ModelRanking {
   avgLatencyMs: number;
 }
 
+const RANKINGS_CACHE_TTL_MS = 30_000;
+let rankingsCache: { items: ModelRanking[]; expiresAt: number } = { items: [], expiresAt: 0 };
+
 export async function getModelRankings(limit = 50): Promise<ModelRanking[]> {
+  const isTest = Boolean(process.env.VITEST);
+  if (!isTest && rankingsCache.expiresAt > Date.now() && rankingsCache.items.length > 0) {
+    return rankingsCache.items.slice(0, limit);
+  }
   try {
     // Aggregate past 30 days of traffic
     const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
@@ -109,10 +116,14 @@ export async function getModelRankings(limit = 50): Promise<ModelRanking[]> {
       }
     }
 
-    return ranked.slice(0, limit).map((item, index) => ({
+    const result = ranked.slice(0, limit).map((item, index) => ({
       ...item,
       rank: index + 1,
     }));
+    if (!isTest && result.length > 0) {
+      rankingsCache = { items: result, expiresAt: Date.now() + RANKINGS_CACHE_TTL_MS };
+    }
+    return result;
   } catch (err: unknown) {
     console.warn('[Rankings] could not load rankings:', (err as Error).message);
     return [];

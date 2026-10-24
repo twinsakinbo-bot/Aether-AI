@@ -7,26 +7,27 @@ import { listCatalog } from '@/lib/gateway/catalog';
 export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
-  title: 'Chat',
-  description: 'Chat directly with any published language model on the gateway.',
+  title: 'AI Chat',
+  description: 'Chat directly with any published language model on the Aether gateway.',
 };
 
-/**
- * Full-screen chat workspace.
- *
- * Provides persistent multi-turn conversations, prompt presets, and live token
- * accounting against the user's plan.
- */
 export default async function ChatPage() {
   const models = await listCatalog();
 
   const options = models.map((model) => ({
     slug: model.slug,
     displayName: model.displayName,
+    description: model.description,
     vendor: model.vendor || 'Unknown',
     group: model.group || 'Other',
     tier: model.tier,
     isFree: model.isFree,
+    contextWindow: model.contextWindow,
+    maxOutputTokens: model.maxOutputTokens,
+    inputPricePerMillion: model.inputPricePerMillion,
+    outputPricePerMillion: model.outputPricePerMillion,
+    capabilities: (model.capabilities || '').split(',').filter(Boolean),
+    kind: model.kind,
   }));
 
   return (

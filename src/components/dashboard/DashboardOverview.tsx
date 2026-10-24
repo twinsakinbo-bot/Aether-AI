@@ -5,34 +5,28 @@ import Link from 'next/link';
 import {
   Activity,
   ArrowRight,
+  BookOpen,
   Check,
   Copy,
+  Gauge,
   KeyRound,
+  ShieldCheck,
   Sparkles,
   TrendingUp,
   Wallet,
   Zap,
 } from 'lucide-react';
+import { fetchUsage, getCachedUsage } from './api';
+import { formatLatency, formatNumber, formatTimestamp } from './format';
+import { FailoverBadge, StatusBadge } from './StatusBadge';
 import { useDashboardSession } from './DashboardSessionProvider';
-import { fetchUsage } from './api';
 import type { QuotaSnapshot, RequestLogEntry } from './types';
 
-/**
- * The dashboard overview.
- *
- * Two things, side by side. On the left, the setup guide, because a new
- * account has three things to do before the gateway is useful. On the right,
- * the state of the account: how much of the allowance is left, and what has
- * been happening.
- *
- * The guide checks what is actually true rather than always showing three
- * steps, so an account that has been set up does not keep being told to set
- * itself up.
- */
-
 interface AccountInfo {
+  id: string;
   email: string | null;
   name: string | null;
+  role: string;
   plan: string;
   isAdmin: boolean;
 }
@@ -42,33 +36,15 @@ const PLAN_NAMES: Record<string, string> = {
   starter: 'Starter',
   pro: 'Pro',
   business: 'Business',
-  unlimited: 'Unlimited',
+  scale: 'Scale',
+  enterprise: 'Enterprise',
 };
 
-function formatNumber(value: number): string {
-  return value.toLocaleString('en-US');
-}
-
-function formatTokens(value: number | null | undefined): string {
-  return formatAllowance(value);
-}
-
-/**
- * The fraction of the allowance that has been used, from 0 to 1.
- *
- * A null limit means the plan has no monthly cap, so there is no fraction.
- */
-function usedFraction(used: number, limit: number | null | undefined): number {
-  if (limit === null || limit === undefined || limit <= 0) return 0;
+function usedFraction(used: number, limit: number | null): number {
+  if (limit === null || limit <= 0) return 0;
   return Math.min(1, used / limit);
 }
 
-/**
- * The allowance, in a form a person can read.
- *
- * Undefined means the allowance is not known yet, which is not the same as
- * there being no limit.
- */
 function formatAllowance(value: number | null | undefined): string {
   if (value === undefined) return '—';
   if (value === null) return 'Unlimited';
@@ -81,8 +57,11 @@ export function DashboardOverview() {
   const session = useDashboardSession();
   const token = session.status === 'ready' ? session.token : null;
 
-  const [quota, setQuota] = useState<QuotaSnapshot | null>(null);
-  const [requests, setRequests] = useState<RequestLogEntry[]>([]);
+  const initialCached = getCachedUsage();
+  const [quota, setQuota] = useState<QuotaSnapshot | null>(initialCached?.quota ?? null);
+  const [requests, setRequests] = useState<RequestLogEntry[]>(
+    initialCached ? initialCached.requests.slice(0, 6) : []
+  );
   const [account, setAccount] = useState<AccountInfo | null>(null);
   const [keys, setKeys] = useState<{ total: number; active: number }>({ total: 0, active: 0 });
   const [copied, setCopied] = useState(false);
@@ -117,7 +96,7 @@ export function DashboardOverview() {
       }
 
       const [usage, me, keyList] = await Promise.all([
-        fetchUsage(token).catch(() => null),
+        fetchUsage(token, 30).catch(() => null),
         fetch('/api/me', { headers: { Authorization: `Bearer ${token}` } })
           .then((res) => (res.ok ? res.json() : null))
           .catch(() => null),
@@ -129,7 +108,7 @@ export function DashboardOverview() {
       if (cancelled) return;
       if (usage) {
         setQuota(usage.quota);
-        setRequests(usage.requests.slice(0, 5));
+        setRequests(usage.requests.slice(0, 6));
       }
       if (me?.data) setAccount(me.data as AccountInfo);
       if (keyList?.data) {
@@ -149,17 +128,24 @@ export function DashboardOverview() {
   }, [token]);
 
   const usedTokens = quota?.usedTokens ?? 0;
-  // Three states, not two. `undefined` means there is no quota to show, which
-  // is what a failed fetch looks like. `null` means the plan genuinely has no
-  // monthly cap. A number is the allowance. Collapsing the first two made a
-  // failed fetch report an unlimited allowance.
   const remainingTokens = quota ? quota.remainingTokens : undefined;
   const monthlyTokens = quota ? quota.monthlyTokens : undefined;
+  const bonusTokens = quota?.bonusTokens ?? 0;
+  const walletDollars = ((quota?.walletBalanceCents ?? 0) / 100).toFixed(2);
   const fraction = usedFraction(usedTokens, monthlyTokens ?? null);
   const planName = PLAN_NAMES[quota?.planSlug ?? 'free'] ?? 'Free';
 
+  const displayName =
+    account?.name?.trim() ||
+    (account?.email ? account.email.split('@')[0] : 'Developer');
+
+  const dayOfMonth = Math.max(1, new Date().getUTCDate());
+  const avgDailyTokens = Math.round(usedTokens / dayOfMonth);
+
   const siteUrl =
-    typeof window !== 'undefined' ? window.location.origin : process.env.NEXT_PUBLIC_SITE_URL || 'https://obasi-ai.vercel.app';
+    typeof window !== 'undefined'
+      ? window.location.origin
+      : process.env.NEXT_PUBLIC_SITE_URL || 'https://obasi-ai.vercel.app';
 
   const curl = `curl ${siteUrl}/api/v1/chat/completions \\
   -H "Authorization: Bearer aether_live_..." \\
@@ -168,446 +154,400 @@ export function DashboardOverview() {
 
   const copy = async () => {
     try {
-      if (navigator.clipboard && window.isSecureContext) {
-        await navigator.clipboard.writeText(curl);
-      } else {
-        const area = document.createElement('textarea');
-        area.value = curl;
-        area.setAttribute('readonly', '');
-        area.style.position = 'fixed';
-        area.style.opacity = '0';
-        document.body.appendChild(area);
-        area.select();
-        document.execCommand('copy');
-        document.body.removeChild(area);
-      }
+      await navigator.clipboard.writeText(curl);
       setCopied(true);
       setTimeout(() => setCopied(false), 1800);
     } catch {
-      // A blocked clipboard is not worth an error. The code is on screen.
+      // Ignore clipboard failure
     }
   };
 
-  const steps = [
-    {
-      title: 'Create an API key',
-      body: 'A key for your app or your service. It is shown once.',
-      done: keys.active > 0,
-      href: '/dashboard/api-keys',
-      icon: KeyRound,
-    },
-    {
-      title: 'Send your first request',
-      body: 'Point any OpenAI client at the base URL and your key.',
-      done: requests.length > 0,
-      href: '/playground',
-      icon: Zap,
-    },
-    {
-      title: 'Check your usage',
-      body: 'Every call is logged with its latency and its token cost.',
-      done: false,
-      href: '/dashboard/usage',
-      icon: Activity,
-    },
-  ];
-
-  const actions = [
-    {
-      title: 'API keys',
-      body: 'Create a key for your app or service.',
-      href: '/dashboard/api-keys',
-      icon: KeyRound,
-    },
-    {
-      title: 'Wallet & Rewards',
-      body: 'Top up your wallet, invite friends (+5M), or verify Telegram (+50M tokens).',
-      href: '/dashboard/wallet',
-      icon: Wallet,
-    },
-    {
-      title: 'Usage logs',
-      body: 'Inspect requests, errors, and token spend.',
-      href: '/dashboard/usage',
-      icon: Activity,
-    },
-  ];
-
-  const barColor =
-    fraction >= 1 ? '#f43f5e' : fraction >= 0.85 ? '#f59e0b' : 'var(--accent)';
-
   return (
-    <div className="space-y-6">
-      <header>
-        <h1 className="font-display text-2xl sm:text-3xl font-semibold tracking-tight">
-          Overview
-        </h1>
-        <p className="text-sm mt-2 max-w-2xl leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-          Your keys, your balance, and what your last requests did.
-        </p>
-      </header>
+    <div className="space-y-7 pb-16">
+      {/* Greeting Header */}
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="font-display text-2xl sm:text-3xl font-semibold tracking-tight">
+            Hello, {displayName} <span aria-hidden="true">👋</span>
+          </h1>
+          <p className="text-sm mt-1" style={{ color: 'var(--text-secondary)' }}>
+            Here&apos;s an overview of your Aether account today.
+          </p>
+        </div>
 
-      {/* ------------------------------------------------- get started */}
-      <section
-        className="rounded-2xl border overflow-hidden"
-        style={{ borderColor: 'var(--border-color)', background: 'var(--bg-surface)' }}
-        aria-labelledby="get-started-heading"
-      >
-        <div className="grid lg:grid-cols-[1fr_1.15fr]">
-          {/* the guide */}
-          <div className="p-6 sm:p-7">
-            <p
-              className="text-[10px] font-mono uppercase tracking-wider mb-3"
-              style={{ color: 'var(--text-muted)' }}
-            >
-              Get started
-            </p>
-            <h2
-              id="get-started-heading"
-              className="font-display text-xl sm:text-2xl font-semibold tracking-tight mb-3"
-            >
-              Build on your gateway in minutes
-            </h2>
-            <p
-              className="text-[13.5px] leading-relaxed mb-5 max-w-[46ch]"
-              style={{ color: 'var(--text-secondary)' }}
-            >
-              Three things, in order. The first request takes about two minutes from
-              here.
-            </p>
-
-            <ol className="space-y-2">
-              {steps.map((step, index) => {
-                const Icon = step.icon;
-                return (
-                  <li key={step.title}>
-                    <Link
-                      href={step.href}
-                      className="flex items-center gap-3 p-3 rounded-xl border transition-colors"
-                      style={{ borderColor: 'var(--border-color)', background: 'var(--bg-main)' }}
-                    >
-                      <span
-                        className="shrink-0 w-6 h-6 rounded-lg flex items-center justify-center"
-                        style={{
-                          background: step.done ? 'rgba(34, 197, 94, 0.14)' : 'var(--accent-subtle)',
-                          color: step.done ? '#22c55e' : 'var(--accent)',
-                        }}
-                      >
-                        {step.done ? (
-                          <Check className="w-3.5 h-3.5" aria-hidden="true" />
-                        ) : (
-                          <Icon className="w-3.5 h-3.5" aria-hidden="true" />
-                        )}
-                      </span>
-                      <span className="flex-1 min-w-0">
-                        <span className="block text-[13px] font-medium">
-                          {index + 1}. {step.title}
-                        </span>
-                        <span
-                          className="block text-[11.5px] truncate"
-                          style={{ color: 'var(--text-muted)' }}
-                        >
-                          {step.body}
-                        </span>
-                      </span>
-                      <ArrowRight
-                        className="w-3.5 h-3.5 shrink-0"
-                        style={{ color: 'var(--text-muted)' }}
-                        aria-hidden="true"
-                      />
-                    </Link>
-                  </li>
-                );
-              })}
-            </ol>
-          </div>
-
-          {/* the first request */}
-          <div
-            className="p-6 sm:p-7 border-t lg:border-t-0 lg:border-l flex flex-col"
-            style={{ borderColor: 'var(--border-color)' }}
+        <div className="flex items-center gap-2.5">
+          <Link
+            href="/chat"
+            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border text-xs font-medium transition-colors hover:bg-[var(--bg-surface)]"
+            style={{ borderColor: 'var(--border-color)', color: 'var(--text-primary)' }}
           >
-            <div className="flex items-center justify-between gap-3 mb-4">
-              <h3 className="font-display text-[15px] font-semibold">First API request</h3>
-              <button
-                type="button"
-                onClick={() => void copy()}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-medium transition-colors"
+            <Zap className="w-3.5 h-3.5" style={{ color: '#42cf8c' }} aria-hidden="true" />
+            AI Chat
+          </Link>
+          <Link
+            href="/docs"
+            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border text-xs font-semibold transition-colors hover:opacity-90"
+            style={{
+              borderColor: 'rgba(66, 207, 140, 0.35)',
+              background: 'rgba(66, 207, 140, 0.1)',
+              color: '#42cf8c',
+            }}
+          >
+            <BookOpen className="w-3.5 h-3.5" aria-hidden="true" />
+            Docs
+          </Link>
+        </div>
+      </div>
+
+      {/* 4 Top Stat Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        {/* Card 1: Wallet & Bonus */}
+        <div
+          className="rounded-2xl border p-5 flex flex-col justify-between"
+          style={{ borderColor: 'var(--border-color)', background: 'var(--bg-surface)' }}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
+              Wallet &amp; Bonus Pool
+            </span>
+            <span
+              className="w-8 h-8 rounded-xl flex items-center justify-center"
+              style={{ background: 'rgba(66, 207, 140, 0.12)', color: '#42cf8c' }}
+            >
+              <Wallet className="w-4 h-4" aria-hidden="true" />
+            </span>
+          </div>
+          <div className="my-3">
+            <div className="font-display text-2xl sm:text-3xl font-semibold tabular-nums">
+              +{formatAllowance(bonusTokens)}
+            </div>
+            <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>
+              Wallet: ${walletDollars} · Added to quota
+            </p>
+          </div>
+          <Link
+            href="/dashboard/wallet"
+            className="inline-flex items-center gap-1 text-xs font-semibold transition-opacity hover:opacity-85"
+            style={{ color: '#42cf8c' }}
+          >
+            Claim +50M / Top up <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+          </Link>
+        </div>
+
+        {/* Card 2: Tokens Remaining */}
+        <div
+          className="rounded-2xl border p-5 flex flex-col justify-between"
+          style={{ borderColor: 'var(--border-color)', background: 'var(--bg-surface)' }}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
+              Tokens remaining
+            </span>
+            <span
+              className="w-8 h-8 rounded-xl flex items-center justify-center"
+              style={{ background: 'rgba(59, 130, 246, 0.12)', color: '#60a5fa' }}
+            >
+              <TrendingUp className="w-4 h-4" aria-hidden="true" />
+            </span>
+          </div>
+          <div className="my-3">
+            <div className="font-display text-2xl sm:text-3xl font-semibold tabular-nums">
+              {formatAllowance(remainingTokens)}
+            </div>
+            <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>
+              of {formatAllowance(monthlyTokens)} total pool
+            </p>
+          </div>
+          <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
+            Plan + Wallet combined
+          </span>
+        </div>
+
+        {/* Card 3: Requests · 30 days */}
+        <div
+          className="rounded-2xl border p-5 flex flex-col justify-between"
+          style={{ borderColor: 'var(--border-color)', background: 'var(--bg-surface)' }}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
+              Requests · 30 days
+            </span>
+            <span
+              className="w-8 h-8 rounded-xl flex items-center justify-center"
+              style={{ background: 'rgba(66, 207, 140, 0.12)', color: '#42cf8c' }}
+            >
+              <Activity className="w-4 h-4" aria-hidden="true" />
+            </span>
+          </div>
+          <div className="my-3">
+            <div className="font-display text-2xl sm:text-3xl font-semibold tabular-nums">
+              {formatNumber(quota?.usedRequests ?? 0)}
+            </div>
+            <p className="text-xs mt-1 tabular-nums" style={{ color: 'var(--text-muted)' }}>
+              {formatNumber(usedTokens)} tokens consumed
+            </p>
+          </div>
+          <Link
+            href="/dashboard/usage"
+            className="inline-flex items-center gap-1 text-xs font-medium transition-opacity hover:opacity-80"
+            style={{ color: 'var(--text-secondary)' }}
+          >
+            ↗ View usage chart
+          </Link>
+        </div>
+
+        {/* Card 4: Avg Daily Tokens */}
+        <div
+          className="rounded-2xl border p-5 flex flex-col justify-between"
+          style={{ borderColor: 'var(--border-color)', background: 'var(--bg-surface)' }}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
+              Avg tokens / day
+            </span>
+            <span
+              className="w-8 h-8 rounded-xl flex items-center justify-center"
+              style={{ background: 'rgba(66, 207, 140, 0.12)', color: '#42cf8c' }}
+            >
+              <Gauge className="w-4 h-4" aria-hidden="true" />
+            </span>
+          </div>
+          <div className="my-3">
+            <div className="font-display text-2xl sm:text-3xl font-semibold tabular-nums">
+              {formatAllowance(avgDailyTokens)}
+            </div>
+            <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>
+              {keys.active} active API {keys.active === 1 ? 'key' : 'keys'}
+            </p>
+          </div>
+          <Link
+            href="/dashboard/api-keys"
+            className="inline-flex items-center gap-1 text-xs font-medium transition-opacity hover:opacity-80"
+            style={{ color: 'var(--text-secondary)' }}
+          >
+            Manage keys →
+          </Link>
+        </div>
+      </div>
+
+      {/* 2-Column Main Split: Usage Allowance + Unlock Rewards/Pro */}
+      <div className="grid grid-cols-1 lg:grid-cols-[1.2fr_1fr] gap-5">
+        {/* Usage Allowance Card */}
+        <div
+          className="rounded-2xl border p-5 sm:p-6 flex flex-col justify-between space-y-5"
+          style={{ borderColor: 'var(--border-color)', background: 'var(--bg-surface)' }}
+        >
+          <div className="space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <h2 className="font-display text-base font-semibold">Usage allowance</h2>
+              </div>
+              <span
+                className="text-[10px] font-mono uppercase tracking-wider px-2.5 py-0.5 rounded-md font-semibold"
                 style={{
-                  border: '1px solid var(--border-color)',
-                  color: copied ? 'var(--accent)' : 'var(--text-secondary)',
+                  background: 'rgba(66, 207, 140, 0.14)',
+                  color: '#42cf8c',
+                  border: '1px solid rgba(66, 207, 140, 0.28)',
                 }}
               >
-                {copied ? (
-                  <Check className="w-3 h-3" aria-hidden="true" />
-                ) : (
-                  <Copy className="w-3 h-3" aria-hidden="true" />
-                )}
-                {copied ? 'Copied' : 'Copy'}
-              </button>
-            </div>
-
-            <pre
-              className="text-[11.5px] leading-relaxed overflow-x-auto p-3.5 rounded-xl font-mono flex-1"
-              style={{
-                background: 'var(--bg-main)',
-                border: '1px solid var(--border-color)',
-                color: 'var(--text-primary)',
-              }}
-            >
-              <code>{curl}</code>
-            </pre>
-
-            <dl className="mt-4 space-y-2 text-[12.5px]">
-              <StatusRow
-                label="Key"
-                value={keys.active > 0 ? `${keys.active} active` : 'None yet'}
-                ok={keys.active > 0}
-              />
-              <StatusRow
-                label="Routing"
-                value="Automatic failover on"
-                ok
-              />
-              <StatusRow
-                label="Plan"
-                value={planName}
-                ok
-              />
-            </dl>
-          </div>
-        </div>
-      </section>
-
-      {/* ---------------------------------------------- usage at a glance */}
-      <section
-        className="rounded-2xl border overflow-hidden"
-        style={{ borderColor: 'var(--border-color)', background: 'var(--bg-surface)' }}
-        aria-labelledby="usage-heading"
-      >
-        <div className="grid lg:grid-cols-[1fr_300px]">
-          <div className="p-6 sm:p-7">
-            <h2 id="usage-heading" className="font-display text-[17px] font-semibold tracking-tight">
-              Usage at a glance
-            </h2>
-            <p className="text-[13px] mt-1 mb-5" style={{ color: 'var(--text-secondary)' }}>
-              Monitor your balance, your token spend, and your request volume.
-            </p>
-
-            <div className="grid sm:grid-cols-3 gap-3">
-              <MetricCard
-                icon={Activity}
-                label="Tokens used"
-                value={formatTokens(usedTokens)}
-                caption={`of ${formatTokens(monthlyTokens)} this month`}
-                color={barColor}
-                fraction={fraction}
-              />
-              <MetricCard
-                icon={Sparkles}
-                label="Calls made"
-                value={formatNumber(quota?.usedRequests ?? 0)}
-                caption="requests this period"
-                color="var(--accent)"
-              />
-              <MetricCard
-                icon={TrendingUp}
-                label="Recent latency"
-                value={
-                  requests.length > 0
-                    ? `${Math.round(requests.reduce((sum, r) => sum + r.latencyMs, 0) / requests.length)}ms`
-                    : '—'
-                }
-                caption="average of your last calls"
-                color="#22c55e"
-              />
-            </div>
-          </div>
-
-          {/* the balance */}
-          <div
-            className="p-6 sm:p-7 border-t lg:border-t-0 lg:border-l flex flex-col"
-            style={{ borderColor: 'var(--border-color)' }}
-          >
-            <div className="flex items-center justify-between gap-3 mb-3">
-              <h3 className="text-[13px] font-medium">Tokens remaining</h3>
-              <span className="inline-flex items-center gap-1.5 text-[11px]">
-                <span
-                  className="w-1.5 h-1.5 rounded-full"
-                  style={{ background: fraction >= 1 ? '#f43f5e' : '#22c55e' }}
-                />
-                {fraction >= 1 ? 'Used up' : 'Healthy'}
+                {planName} PLAN
               </span>
             </div>
 
-            <p className="font-display text-4xl font-semibold tabular-nums leading-none mb-1">
-              {formatTokens(remainingTokens)}
-            </p>
-            <p className="text-[12px] mb-6" style={{ color: 'var(--text-secondary)' }}>
-              on the {planName} plan
-              {quota?.bonusTokens
-                ? ` (includes +${formatTokens(quota.bonusTokens)} wallet & bonus)`
-                : ''}
-            </p>
-
-            <div
-              className="h-2 w-full rounded-full overflow-hidden mb-6"
-              style={{ background: 'var(--border-subtle)' }}
-              role="progressbar"
-              aria-valuenow={Math.round(fraction * 100)}
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-label="Monthly token allowance used"
-            >
+            <div>
+              <div className="flex items-center justify-between text-xs mb-2">
+                <span className="font-medium">Combined Plan + Wallet Token Pool</span>
+                <span style={{ color: 'var(--text-muted)' }}>resets daily at 00:00 UTC</span>
+              </div>
               <div
-                className="h-full rounded-full transition-all duration-500"
-                style={{ width: `${Math.round(fraction * 100)}%`, background: barColor }}
-              />
+                className="h-2.5 w-full rounded-full overflow-hidden"
+                style={{ background: 'var(--border-subtle)' }}
+              >
+                <div
+                  className="h-full rounded-full transition-all duration-500"
+                  style={{
+                    width: `${Math.min(100, Math.max(fraction > 0 ? 2 : 0, Math.round(fraction * 100)))}%`,
+                    background: '#42cf8c',
+                  }}
+                />
+              </div>
+              <div className="flex items-center justify-between text-xs mt-2 tabular-nums" style={{ color: 'var(--text-muted)' }}>
+                <span>
+                  {formatNumber(usedTokens)} / {formatAllowance(monthlyTokens)}
+                </span>
+                <span>{Math.round(fraction * 100)}%</span>
+              </div>
+            </div>
+          </div>
+
+          <div className="pt-4 border-t space-y-1.5" style={{ borderColor: 'var(--border-subtle)' }}>
+            <div className="flex items-center justify-between text-sm">
+              <span className="font-medium">Wallet &amp; Bonus Tokens Added</span>
+              <span className="font-mono font-semibold tabular-nums" style={{ color: '#42cf8c' }}>
+                +{formatNumber(bonusTokens)} tokens
+              </span>
+            </div>
+            <div className="flex items-center justify-between text-xs" style={{ color: 'var(--text-muted)' }}>
+              <span>Telegram (+50M), Referrals (+5M), and Vouchers</span>
+              <span>Wallet: ${walletDollars}</span>
+            </div>
+          </div>
+        </div>
+
+        {/* Unlock Rewards / Pro Card */}
+        <div
+          className="rounded-2xl border p-5 sm:p-6 flex flex-col justify-between space-y-5"
+          style={{
+            borderColor: 'rgba(66, 207, 140, 0.32)',
+            background: 'linear-gradient(145deg, rgba(66, 207, 140, 0.11), rgba(14, 14, 18, 0.94))',
+          }}
+        >
+          <div className="space-y-3">
+            <div className="flex items-center gap-2.5">
+              <span
+                className="w-8 h-8 rounded-xl flex items-center justify-center"
+                style={{ background: 'rgba(66, 207, 140, 0.18)', color: '#42cf8c' }}
+              >
+                <Sparkles className="w-4 h-4" aria-hidden="true" />
+              </span>
+              <h2 className="font-display text-base font-semibold">
+                Claim +55M Free Tokens &amp; Pro Access
+              </h2>
             </div>
 
+            <p className="text-xs leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+              Higher token ceilings, every frontier model, and smart multi-provider routing — added directly into your usage quota.
+            </p>
+
+            <ul className="space-y-2 text-xs pt-1">
+              <li className="flex items-center gap-2">
+                <Check className="w-3.5 h-3.5 shrink-0" style={{ color: '#42cf8c' }} />
+                <span>+50,000,000 free tokens via Telegram Verification</span>
+              </li>
+              <li className="flex items-center gap-2">
+                <Check className="w-3.5 h-3.5 shrink-0" style={{ color: '#42cf8c' }} />
+                <span>+5,000,000 bonus tokens for every friend you refer</span>
+              </li>
+              <li className="flex items-center gap-2">
+                <Check className="w-3.5 h-3.5 shrink-0" style={{ color: '#42cf8c' }} />
+                <span>Strict model error reporting &amp; smart auto-routing</span>
+              </li>
+            </ul>
+          </div>
+
+          <div className="flex items-center justify-between gap-3 pt-2">
+            <div>
+              <span className="text-xs" style={{ color: 'var(--text-muted)' }}>Instant credit</span>
+              <div className="font-display text-lg font-semibold">+50M Tokens</div>
+            </div>
             <Link
-              href="/billing"
-              className="mt-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-[13px] font-medium transition-all duration-200 hover:brightness-110"
-              style={{ background: 'var(--accent)', color: 'var(--accent-contrast)' }}
+              href="/dashboard/wallet"
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-semibold transition-opacity hover:opacity-90"
+              style={{ background: '#42cf8c', color: '#06120c' }}
             >
-              Manage plan
+              Open Wallet &amp; Referrals
               <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
             </Link>
           </div>
         </div>
-      </section>
-
-      {/* ------------------------------------------ wallet & 50M bonus banner */}
-      <section
-        className="rounded-2xl border p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4"
-        style={{
-          borderColor: 'var(--border-strong)',
-          background: 'linear-gradient(135deg, var(--accent-subtle), var(--bg-surface))',
-        }}
-        aria-label="Wallet and rewards"
-      >
-        <div>
-          <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider mb-1.5" style={{ color: 'var(--accent)' }}>
-            <Sparkles className="w-3.5 h-3.5" />
-            Reserve &amp; Bonus Tokens
-          </div>
-          <h2 className="font-display text-lg font-semibold tracking-tight">
-            Unlock +50,000,000 tokens with Telegram Verification
-          </h2>
-          <p className="text-[13px] mt-1 max-w-2xl" style={{ color: 'var(--text-secondary)' }}>
-            Verify your Telegram account for 50M free-tier tokens, invite friends for +5M tokens each, or top up your pay-as-you-go wallet so requests keep running when plan tokens finish.
-            {quota?.bonusTokens ? ` Current reserve: ${formatTokens(quota.bonusTokens)} bonus tokens.` : ''}
-          </p>
-        </div>
-        <Link
-          href="/dashboard/wallet"
-          className="shrink-0 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-[13px] font-medium transition-all duration-200 hover:brightness-110"
-          style={{ background: 'var(--accent)', color: 'var(--accent-contrast)' }}
-        >
-          Open Wallet &amp; Rewards
-          <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
-        </Link>
-      </section>
-
-      {/* ------------------------------------------ recommended actions */}
-      <section aria-labelledby="actions-heading">
-        <h2 id="actions-heading" className="font-display text-[17px] font-semibold tracking-tight mb-3">
-          Recommended actions
-        </h2>
-        <div className="grid sm:grid-cols-3 gap-3">
-          {actions.map((action) => {
-            const Icon = action.icon;
-            return (
-              <Link
-                key={action.title}
-                href={action.href}
-                className="rounded-2xl border p-4 flex items-start gap-3 transition-colors"
-                style={{ borderColor: 'var(--border-color)', background: 'var(--bg-surface)' }}
-              >
-                <span
-                  className="shrink-0 w-8 h-8 rounded-lg flex items-center justify-center"
-                  style={{ background: 'var(--accent-subtle)', color: 'var(--accent)' }}
-                >
-                  <Icon className="w-4 h-4" aria-hidden="true" />
-                </span>
-                <span className="min-w-0">
-                  <span className="block text-[13px] font-medium">{action.title}</span>
-                  <span
-                    className="block text-[12px] mt-0.5 leading-relaxed"
-                    style={{ color: 'var(--text-secondary)' }}
-                  >
-                    {action.body}
-                  </span>
-                </span>
-              </Link>
-            );
-          })}
-        </div>
-      </section>
-    </div>
-  );
-}
-
-function StatusRow({ label, value, ok }: { label: string; value: string; ok: boolean }) {
-  return (
-    <div className="flex items-center justify-between gap-3">
-      <dt className="text-[12px]" style={{ color: 'var(--text-secondary)' }}>
-        {label}
-      </dt>
-      <dd className="flex items-center gap-1.5 text-[12px] font-medium">
-        <span
-          className="w-1.5 h-1.5 rounded-full"
-          style={{ background: ok ? '#22c55e' : 'var(--text-muted)' }}
-        />
-        {value}
-      </dd>
-    </div>
-  );
-}
-
-function MetricCard({
-  icon: Icon,
-  label,
-  value,
-  caption,
-  color,
-  fraction,
-}: {
-  icon: typeof Activity;
-  label: string;
-  value: string;
-  caption: string;
-  color: string;
-  fraction?: number;
-}) {
-  return (
-    <div
-      className="rounded-xl border p-4"
-      style={{ borderColor: 'var(--border-color)', background: 'var(--bg-main)' }}
-    >
-      <div className="flex items-center gap-2 mb-3">
-        <Icon className="w-3.5 h-3.5" style={{ color }} aria-hidden="true" />
-        <span className="text-[11.5px]" style={{ color: 'var(--text-secondary)' }}>
-          {label}
-        </span>
       </div>
-      <p className="font-display text-2xl font-semibold tabular-nums leading-none mb-1.5">
-        {value}
-      </p>
-      <p className="text-[11px] mb-3" style={{ color: 'var(--text-muted)' }}>
-        {caption}
-      </p>
-      {fraction !== undefined && (
+
+      {/* Quick Start cURL + Recent Requests */}
+      <div className="grid grid-cols-1 lg:grid-cols-[1fr_1.2fr] gap-5">
         <div
-          className="h-1 w-full rounded-full overflow-hidden"
-          style={{ background: 'var(--border-subtle)' }}
+          className="rounded-2xl border p-5 sm:p-6 flex flex-col justify-between space-y-4"
+          style={{ borderColor: 'var(--border-color)', background: 'var(--bg-surface)' }}
         >
-          <div
-            className="h-full rounded-full"
-            style={{ width: `${Math.round(fraction * 100)}%`, background: color }}
-          />
+          <div>
+            <div className="flex items-center justify-between gap-2 mb-3">
+              <div className="flex items-center gap-2">
+                <KeyRound className="w-4 h-4" style={{ color: '#42cf8c' }} />
+                <h2 className="font-display text-sm font-semibold">First API request</h2>
+              </div>
+              <button
+                type="button"
+                onClick={copy}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-medium"
+                style={{ borderColor: 'var(--border-color)', color: 'var(--text-secondary)' }}
+              >
+                {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                {copied ? 'Copied' : 'Copy'}
+              </button>
+            </div>
+            <pre
+              className="rounded-xl border p-3.5 text-[11.5px] font-mono overflow-x-auto leading-relaxed"
+              style={{ borderColor: 'var(--border-color)', background: 'var(--bg-main)', color: 'var(--text-secondary)' }}
+            >
+              <code>{curl}</code>
+            </pre>
+          </div>
+
+          <div className="flex items-center justify-between text-xs pt-2 border-t" style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-muted)' }}>
+            <span className="inline-flex items-center gap-1.5">
+              <ShieldCheck className="w-3.5 h-3.5" style={{ color: '#42cf8c' }} />
+              OpenAI &amp; Anthropic SDK compatible
+            </span>
+            <Link href="/playground" className="font-semibold" style={{ color: '#42cf8c' }}>
+              Try in Playground →
+            </Link>
+          </div>
         </div>
-      )}
+
+        {/* Recent Requests */}
+        <div
+          className="rounded-2xl border p-5 sm:p-6 flex flex-col justify-between"
+          style={{ borderColor: 'var(--border-color)', background: 'var(--bg-surface)' }}
+        >
+          <div>
+            <div className="flex items-center justify-between gap-2 mb-3">
+              <h2 className="font-display text-sm font-semibold">Recent requests</h2>
+              <Link href="/dashboard/usage" className="text-xs font-medium" style={{ color: '#42cf8c' }}>
+                Full log →
+              </Link>
+            </div>
+
+            {requests.length === 0 ? (
+              <div className="py-10 text-center text-xs" style={{ color: 'var(--text-muted)' }}>
+                No requests recorded yet. Send a message in Chat or Playground to see live telemetry.
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr style={{ color: 'var(--text-muted)' }}>
+                      <th className="text-left font-mono uppercase text-[10px] pb-2">Model</th>
+                      <th className="text-left font-mono uppercase text-[10px] pb-2">Status</th>
+                      <th className="text-right font-mono uppercase text-[10px] pb-2">Tokens</th>
+                      <th className="text-right font-mono uppercase text-[10px] pb-2">Latency</th>
+                      <th className="text-right font-mono uppercase text-[10px] pb-2">Time</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {requests.map((r) => (
+                      <tr key={r.id} style={{ borderTop: '1px solid var(--border-subtle)' }}>
+                        <td className="py-2 pr-2 font-mono truncate max-w-[160px]">{r.modelSlug}</td>
+                        <td className="py-2 pr-2">
+                          <span className="inline-flex items-center gap-1">
+                            <StatusBadge status={r.status} />
+                            {r.fallbackTriggered && <FailoverBadge />}
+                          </span>
+                        </td>
+                        <td className="py-2 pr-2 text-right tabular-nums">{formatNumber(r.totalTokens)}</td>
+                        <td className="py-2 pr-2 text-right tabular-nums" style={{ color: 'var(--text-muted)' }}>
+                          {formatLatency(r.latencyMs)}
+                        </td>
+                        <td className="py-2 text-right whitespace-nowrap" style={{ color: 'var(--text-muted)' }}>
+                          {formatTimestamp(r.createdAt)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
     </div>
   );
 }
