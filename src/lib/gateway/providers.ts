@@ -182,7 +182,14 @@ export function isKeylessProvider(nameOrUrl: string | null | undefined): boolean
 export function chatCompletionsUrl(apiUrl: string | null | undefined): string | null {
   let url = (apiUrl || '').trim().replace(/\/+$/, '');
   if (!url) return null;
-  if (url.includes('pollinations.ai')) {
+  if (url.includes('gen.pollinations.ai')) {
+    url = url.replace(/\/vi\b/i, '/v1');
+    if (!url.includes('/v1')) url = `${url}/v1`;
+    if (url.endsWith('/v1')) return `${url}/chat/completions`;
+    if (/\/chat\/completions$/.test(url)) return url;
+    return `${url}/chat/completions`;
+  }
+  if (url.includes('text.pollinations.ai') || url.includes('pollinations.ai')) {
     return 'https://text.pollinations.ai/openai/chat/completions';
   }
   if (url.includes('huggingface.co')) {
@@ -209,7 +216,14 @@ export function chatCompletionsUrl(apiUrl: string | null | undefined): string | 
 export function modelsUrl(apiUrl: string | null | undefined): string | null {
   let url = (apiUrl || '').trim().replace(/\/+$/, '');
   if (!url) return null;
-  if (url.includes('pollinations.ai')) {
+  if (url.includes('gen.pollinations.ai')) {
+    url = url.replace(/\/vi\b/i, '/v1');
+    if (!url.includes('/v1')) url = `${url}/v1`;
+    if (url.endsWith('/v1')) return `${url}/models`;
+    if (/\/models$/.test(url)) return url;
+    return `${url}/models`;
+  }
+  if (url.includes('text.pollinations.ai') || url.includes('pollinations.ai')) {
     return 'https://text.pollinations.ai/openai/models';
   }
   if (url.includes('huggingface.co')) {
@@ -336,8 +350,8 @@ const ENV_SEEDS: Array<{
     name: 'pollinations',
     displayName: 'Pollinations AI',
     type: 'openai-compatible',
-    apiUrl: 'https://text.pollinations.ai/openai/chat/completions',
-    model: 'openai-fast',
+    apiUrl: 'https://gen.pollinations.ai/v1/chat/completions',
+    model: 'openai/gpt-5.4-nano',
     envKey: 'POLLINATIONS_API_KEY',
   },
 ];

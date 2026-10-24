@@ -22,20 +22,28 @@ const NAME_PATTERN = /^[a-z0-9][a-z0-9_-]{1,48}[a-z0-9]$/;
 
 const PROVIDER_TEMPLATES = [
   {
+    name: 'pollinations',
+    displayName: 'Pollinations GenAI',
+    apiUrl: 'https://gen.pollinations.ai/v1',
+    model: 'openai/gpt-5.4-nano',
+    hint: 'Key from enter.pollinations.ai or free PollenQuest models',
+    keyless: true,
+  },
+  {
+    name: 'pollinations-free',
+    displayName: 'Pollinations Free Text',
+    apiUrl: 'https://text.pollinations.ai/openai',
+    model: 'openai-fast',
+    hint: 'Free anonymous keyless inference',
+    keyless: true,
+  },
+  {
     name: 'huggingface',
     displayName: 'Hugging Face',
     apiUrl: 'https://router.huggingface.co/v1',
     model: 'meta-llama/Llama-3.1-8B-Instruct',
-    hint: 'Get your free token at huggingface.co/settings/tokens',
+    hint: 'Free token at huggingface.co/settings/tokens',
     keyless: false,
-  },
-  {
-    name: 'pollinations',
-    displayName: 'Pollinations AI',
-    apiUrl: 'https://text.pollinations.ai/openai',
-    model: 'openai-fast',
-    hint: 'Free & keyless inference',
-    keyless: true,
   },
   {
     name: 'sambanova',
