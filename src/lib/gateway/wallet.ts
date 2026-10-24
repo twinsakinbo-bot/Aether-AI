@@ -476,3 +476,139 @@ export async function verifyTelegramByBotWebhook(input: {
     message: `✅ Verified! Your Telegram account (${handle}) is now linked to Aether AI Gateway.\n\n🎁 +50,000,000 bonus tokens have been added to your usage allowance!\n\n👉 Return to your dashboard: https://obasi-ai.vercel.app/dashboard/wallet`,
   };
 }
+
+export const NOWPAYMENTS_API_KEY =
+  process.env.NOWPAYMENTS_API_KEY || 'K5MAMMZ-ZGGMR20-PR428V0-FVGXN9M';
+
+/**
+ * Creates a NOWPayments hosted checkout invoice for a user to top up their wallet with crypto.
+ */
+export async function createCryptoTopupInvoice(
+  userId: string,
+  amountDollars: number,
+  originUrl?: string
+): Promise<{ invoiceUrl: string; invoiceId: string }> {
+  const amount = Number(amountDollars);
+  if (!Number.isFinite(amount) || amount < 1 || amount > 1000) {
+    throw new Error('Top-up amount must be between $1.00 and $1,000.00.');
+  }
+
+  const base = (
+    originUrl ||
+    process.env.NEXT_PUBLIC_SITE_URL ||
+    'https://obasi-ai.vercel.app'
+  ).replace(/\/$/, '');
+
+  const orderId = `aether_${userId.slice(0, 8)}_${Date.now()}`;
+  const response = await fetch('https://api.nowpayments.io/v1/invoice', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-api-key': NOWPAYMENTS_API_KEY,
+    },
+    body: JSON.stringify({
+      price_amount: amount,
+      price_currency: 'usd',
+      order_id: orderId,
+      order_description: `Aether Gateway Balance Top-up ($${amount.toFixed(2)}) - ${userId}`,
+      ipn_callback_url: `${base}/api/wallet/nowpayments/webhook`,
+      success_url: `${base}/dashboard/wallet?payment=success`,
+      cancel_url: `${base}/dashboard/wallet?payment=cancel`,
+    }),
+  });
+
+  if (!response.ok) {
+    const errorText = await response.text();
+    throw new Error(`Failed to create crypto invoice: ${errorText}`);
+  }
+
+  const data = (await response.json()) as { invoice_url?: string; id?: string | number };
+  if (!data.invoice_url) {
+    throw new Error('NOWPayments did not return an invoice URL.');
+  }
+
+  return {
+    invoiceUrl: data.invoice_url,
+    invoiceId: String(data.id),
+  };
+}
+
+/**
+ * Processes a verified NOWPayments IPN callback and credits the user's wallet.
+ */
+export async function processCryptoPaymentWebhook(payload: Record<string, unknown>): Promise<{
+  credited: boolean;
+  userId?: string;
+  amountCents?: number;
+}> {
+  const status = String(payload.payment_status || '').toLowerCase();
+  const paymentId = String(payload.payment_id || payload.invoice_id || '');
+  const orderDescription = String(payload.order_description || '');
+  const orderId = String(payload.order_id || '');
+
+  // Only credit on terminal success states: 'finished' or 'confirmed'
+  if (status !== 'finished' && status !== 'confirmed') {
+    return { credited: false };
+  }
+
+  // Extract userId from order_description or order_id
+  let userId = '';
+  const descMatch = orderDescription.match(/-\s*([a-f0-9-]+)$/i);
+  if (descMatch) {
+    userId = descMatch[1].trim();
+  }
+
+  if (!userId && orderId.startsWith('aether_')) {
+    const prefix = orderId.replace(/^aether_/, '').split('_')[0];
+    const userMatch = await prisma.user.findFirst({
+      where: {
+        id: { startsWith: prefix },
+      },
+      select: { id: true },
+    });
+    if (userMatch) userId = userMatch.id;
+  }
+
+  if (!userId) {
+    console.error('[NOWPayments Webhook] Could not match userId for order:', orderId, orderDescription);
+    return { credited: false };
+  }
+
+  // Idempotency: verify this payment has not already been credited
+  const refKey = `crypto_${paymentId || orderId}`;
+  const existing = await prisma.walletTransaction.findFirst({
+    where: { reference: refKey },
+  });
+  if (existing) {
+    return { credited: true, userId, amountCents: existing.amountCents };
+  }
+
+  const priceAmount = Number(payload.price_amount) || 0;
+  const cents = Math.max(100, Math.round(priceAmount * 100));
+  const tokensGranted = cents === 300 ? 30_000_000 : cents * TOKENS_PER_CENT;
+  const dollars = (cents / 100).toFixed(2);
+  const payCurrency = String(payload.pay_currency || 'crypto').toUpperCase();
+
+  await prisma.$transaction([
+    prisma.user.update({
+      where: { id: userId },
+      data: {
+        walletBalanceCents: { increment: cents },
+        bonusTokens: { increment: tokensGranted },
+      },
+    }),
+    prisma.walletTransaction.create({
+      data: {
+        userId,
+        type: 'TOPUP',
+        amountCents: cents,
+        tokensGranted,
+        description: `Crypto Payment ($${dollars} via ${payCurrency})`,
+        reference: refKey,
+      },
+    }),
+  ]);
+
+  invalidateUserUsageCache(userId);
+  return { credited: true, userId, amountCents: cents };
+}

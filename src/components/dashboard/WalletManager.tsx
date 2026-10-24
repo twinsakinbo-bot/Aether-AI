@@ -16,6 +16,7 @@ import {
   Clock,
   CheckCircle2,
   AlertCircle,
+  Zap,
 } from 'lucide-react';
 import { useDashboardSession } from './DashboardSessionProvider';
 import type { WalletState } from '@/lib/gateway/wallet';
@@ -192,6 +193,33 @@ export function WalletManager() {
     }
   };
 
+  const handleCryptoCheckout = async (dollars: number) => {
+    setError(null);
+    setSuccess(null);
+    setBusyAction('crypto');
+    try {
+      const res = await fetch('/api/wallet', {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify({
+          action: 'create_crypto_invoice',
+          amountDollars: dollars,
+        }),
+      });
+      const payload = await res.json();
+      if (!res.ok) throw new Error(payload.error || 'Could not create crypto invoice.');
+      if (payload.data?.invoiceUrl) {
+        window.location.href = payload.data.invoiceUrl;
+      } else {
+        throw new Error('No checkout URL received.');
+      }
+    } catch (err: unknown) {
+      setError((err as Error).message);
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
   const handleRedeemReferral = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -313,22 +341,22 @@ export function WalletManager() {
 
       {/* 3-Column Feature Grid: Top-Up, Telegram 50M Verification, Referral System */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-        {/* 1. Top-Up Wallet Card (Card Checkout Closed, Voucher Only) */}
+        {/* 1. Top-Up Wallet Card (Instant Crypto & Vouchers) */}
         <div className="flex flex-col justify-between rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6">
           <div>
             <div className="flex items-center justify-between">
               <div className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent)]">
                 <Wallet className="h-5 w-5" />
               </div>
-              <span className="rounded-full border border-[var(--warning)]/40 bg-[var(--warning)]/10 px-2.5 py-0.5 text-[11px] font-medium text-[var(--warning)]">
-                Card Checkout Closed
+              <span className="rounded-full border border-[var(--success)]/40 bg-[var(--success)]/10 px-2.5 py-0.5 text-[11px] font-medium text-[var(--success)] flex items-center gap-1.5">
+                <span className="h-1.5 w-1.5 rounded-full bg-[var(--success)] animate-pulse" />
+                Crypto Payments Live
               </span>
             </div>
 
-            <h2 className="mt-4 text-lg font-semibold text-[var(--fg)]">Verified Wallet Top-Up</h2>
+            <h2 className="mt-4 text-lg font-semibold text-[var(--fg)]">Instant Crypto Top-Up</h2>
             <p className="mt-1 text-xs leading-relaxed text-[var(--fg-muted)]">
-              Self-service card payments are closed. Wallet tokens are added directly to your{' '}
-              <strong className="text-[var(--fg)]">Usage Quota</strong> and unlock metered models.
+              Fund your wallet with <strong className="text-[var(--fg)]">USDT, Bitcoin, ETH, SOL, or TON</strong>. Balance is credited automatically and unlocks metered models.
             </p>
 
             <div className="mt-5 grid grid-cols-2 gap-2.5">
@@ -361,40 +389,54 @@ export function WalletManager() {
 
             <div className="mt-4 space-y-2">
               <label className="block text-[11px] font-medium uppercase tracking-wider text-[var(--fg-subtle)]">
-                Admin / Telegram Voucher Code
+                Admin / Telegram Voucher Code (Optional)
               </label>
               <input
                 type="password"
-                placeholder="Enter verified top-up voucher..."
+                placeholder="Enter voucher code if you have one..."
                 value={voucherCode}
                 onChange={(e) => setVoucherCode(e.target.value)}
                 className="w-full rounded-xl border border-[var(--border)] bg-[var(--surface-raised)] px-3 py-2 font-mono text-xs text-[var(--fg)] placeholder:text-[var(--fg-subtle)] focus:border-[var(--accent)] focus:outline-none"
               />
               <div className="flex items-center justify-between text-[11px] text-[var(--fg-subtle)]">
-                <span>Need a verified credit voucher?</span>
+                <span>Free bonus tokens?</span>
                 <a
                   href="https://t.me/Aether_AI_Gateway_Bot"
                   target="_blank"
                   rel="noreferrer"
                   className="inline-flex items-center gap-1 font-medium text-[var(--accent)] hover:underline"
                 >
-                  Message @Aether_AI_Gateway_Bot <ArrowUpRight className="h-3 w-3" />
+                  Verify on Telegram (+50M) <ArrowUpRight className="h-3 w-3" />
                 </a>
               </div>
             </div>
           </div>
 
-          <button
-            type="button"
-            disabled={busyAction === 'topup'}
-            onClick={handleTopUp}
-            className="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-xl border border-[var(--border-strong)] bg-[var(--surface-raised)] px-4 py-2.5 text-sm font-medium text-[var(--fg)] transition-colors hover:bg-[var(--accent-soft)] disabled:opacity-50"
-          >
-            <CreditCard className="h-4 w-4 text-[var(--accent)]" />
-            {busyAction === 'topup'
-              ? 'Verifying voucher...'
-              : `Redeem $${(selectedCents / 100).toFixed(2)} Voucher (+${formatTokens(selectedCents === 300 ? 30_000_000 : selectedCents * 50_000)})`}
-          </button>
+          <div className="mt-6 space-y-2">
+            <button
+              type="button"
+              disabled={busyAction === 'crypto'}
+              onClick={() => handleCryptoCheckout(selectedCents / 100)}
+              className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent)] px-4 py-2.5 text-sm font-semibold text-[var(--accent-contrast)] transition-transform hover:scale-[1.01] active:scale-[0.98] disabled:opacity-50 shadow-sm"
+            >
+              <Zap className="h-4 w-4" />
+              {busyAction === 'crypto'
+                ? 'Opening checkout...'
+                : `Pay $${(selectedCents / 100).toFixed(2)} with Crypto (USDT / BTC / ETH)`}
+            </button>
+
+            {voucherCode.trim() ? (
+              <button
+                type="button"
+                disabled={busyAction === 'topup'}
+                onClick={handleTopUp}
+                className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-[var(--border-strong)] bg-[var(--surface-raised)] px-4 py-2 text-xs font-medium text-[var(--fg)] transition-colors hover:bg-[var(--accent-soft)] disabled:opacity-50"
+              >
+                <CreditCard className="h-3.5 w-3.5 text-[var(--accent)]" />
+                {busyAction === 'topup' ? 'Verifying voucher...' : 'Redeem Voucher Code'}
+              </button>
+            ) : null}
+          </div>
         </div>
 
         {/* 2. Telegram Verification Card (+50,000,000 Tokens) */}

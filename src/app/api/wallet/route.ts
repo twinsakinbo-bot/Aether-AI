@@ -6,6 +6,7 @@ import {
   topUpWallet,
   redeemReferralCode,
   verifyTelegramReward,
+  createCryptoTopupInvoice,
 } from '@/lib/gateway/wallet';
 
 export const runtime = 'nodejs';
@@ -45,6 +46,7 @@ export async function POST(req: NextRequest) {
   let body: {
     action?: string;
     amountCents?: number;
+    amountDollars?: number;
     paymentMethod?: string;
     reference?: string;
     referralCode?: string;
@@ -67,6 +69,15 @@ export async function POST(req: NextRequest) {
           body.reference
         );
         return NextResponse.json({ data: state });
+      }
+      case 'create_crypto_invoice': {
+        const origin = req.headers.get('origin') || undefined;
+        const result = await createCryptoTopupInvoice(
+          session.userId,
+          Number(body.amountDollars || 3.0),
+          origin
+        );
+        return NextResponse.json({ data: result });
       }
       case 'redeem_referral': {
         const state = await redeemReferralCode(session.userId, body.referralCode || '');
