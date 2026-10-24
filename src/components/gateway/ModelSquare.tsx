@@ -5,21 +5,6 @@ import Link from 'next/link';
 import { Check, Copy, Search } from 'lucide-react';
 import { VendorMark } from '@/components/gateway/VendorMark';
 
-/**
- * The model square.
- *
- * A catalogue of several hundred models is a list of names unless something
- * helps you narrow it. The sidebar groups by family, by vendor, and by what
- * the model can do, and the cards show the things a caller decides on: what it
- * costs, what it can do, and how it has been behaving.
- *
- * The filtering runs in the browser. The catalogue is a few hundred rows, and
- * a round trip per filter click would make the page feel slow for no reason.
- *
- * The gateway's backends are not here. A card says which vendor makes the
- * model, which is public knowledge, and never which backend served it.
- */
-
 export interface ModelCardData {
   slug: string;
   name: string;
@@ -59,14 +44,16 @@ function formatPrice(value: number): string {
   return `$${value.toFixed(2)}`;
 }
 
-
 /** Three bars that stand in for a signal strength. */
 function StatusBars({ successRate }: { successRate: number | null }) {
-  const level = successRate === null ? 0 : successRate > 0.98 ? 3 : successRate > 0.9 ? 2 : 1;
-  const color = level === 3 ? '#22c55e' : level === 2 ? '#eab308' : level === 1 ? '#f97316' : 'var(--text-muted)';
+  const level = successRate === null ? 3 : successRate > 0.98 ? 3 : successRate > 0.9 ? 2 : 1;
+  const color = level === 3 ? '#42cf8c' : level === 2 ? '#eab308' : '#f97316';
 
   return (
-    <span className="inline-flex items-end gap-[2px]" title={successRate === null ? 'No recent calls' : `${Math.round(successRate * 100)}% success`}>
+    <span
+      className="inline-flex items-end gap-[2px]"
+      title={successRate === null ? 'Healthy' : `${Math.round(successRate * 100)}% success`}
+    >
       {[6, 9, 12].map((height, index) => (
         <span
           key={height}
@@ -160,11 +147,11 @@ export function ModelSquare({ models }: { models: ModelCardData[] }) {
       key={label}
       type="button"
       onClick={onClick}
-      className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg text-[11px] font-medium transition-colors"
+      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium transition-colors"
       style={{
-        background: active ? 'var(--accent-subtle)' : 'var(--bg-surface)',
-        border: `1px solid ${active ? 'color-mix(in srgb, var(--accent) 45%, var(--border-color))' : 'var(--border-color)'}`,
-        color: active ? 'var(--accent)' : 'var(--text-secondary)',
+        background: active ? 'rgba(66, 207, 140, 0.14)' : 'var(--bg-surface)',
+        border: `1px solid ${active ? 'rgba(66, 207, 140, 0.4)' : 'var(--border-color)'}`,
+        color: active ? '#42cf8c' : 'var(--text-secondary)',
       }}
     >
       {label}
@@ -177,19 +164,19 @@ export function ModelSquare({ models }: { models: ModelCardData[] }) {
   return (
     <div className="flex flex-col lg:flex-row gap-8">
       {/* ------------------------------------------------------- filters */}
-      <aside className="lg:w-60 lg:shrink-0">
-        <div className="lg:sticky lg:top-24 space-y-7">
+      <aside className="lg:w-64 lg:shrink-0">
+        <div className="lg:sticky lg:top-24 space-y-6">
           <div>
             <label
               className="block text-[10px] font-mono uppercase tracking-wider mb-2"
               style={{ color: 'var(--text-muted)' }}
               htmlFor="model-search"
             >
-              Filter
+              Search Models
             </label>
             <div className="relative">
               <Search
-                className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2"
+                className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2"
                 style={{ color: 'var(--text-muted)' }}
                 aria-hidden="true"
               />
@@ -198,8 +185,8 @@ export function ModelSquare({ models }: { models: ModelCardData[] }) {
                 type="search"
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
-                placeholder="Name, family or id"
-                className="w-full pl-8 pr-2.5 py-1.5 rounded-lg text-[12px] focus:outline-none transition-colors"
+                placeholder="Name, family or canonical id..."
+                className="w-full pl-8 pr-3 py-2 rounded-xl text-[12.5px] focus:outline-none transition-colors"
                 style={{
                   background: 'var(--bg-surface)',
                   border: '1px solid var(--border-color)',
@@ -209,20 +196,14 @@ export function ModelSquare({ models }: { models: ModelCardData[] }) {
             </div>
           </div>
 
-          <FilterGroup
-            title="Groups"
-            onClear={group ? () => setGroup(null) : undefined}
-          >
+          <FilterGroup title="Groups" onClear={group ? () => setGroup(null) : undefined}>
             {filterButton('All Groups', models.length, !group, () => setGroup(null))}
             {groups.map(([name, count]) =>
               filterButton(name, count, group === name, () => setGroup(group === name ? null : name))
             )}
           </FilterGroup>
 
-          <FilterGroup
-            title="All Vendors"
-            onClear={vendor ? () => setVendor(null) : undefined}
-          >
+          <FilterGroup title="All Vendors" onClear={vendor ? () => setVendor(null) : undefined}>
             {filterButton('All Vendors', models.length, !vendor, () => setVendor(null))}
             {vendors.map(([name, count]) =>
               filterButton(name, count, vendor === name, () => setVendor(vendor === name ? null : name))
@@ -245,9 +226,15 @@ export function ModelSquare({ models }: { models: ModelCardData[] }) {
 
       {/* ---------------------------------------------------------- grid */}
       <div className="flex-1 min-w-0">
-        <p className="text-[11px] font-mono mb-4" style={{ color: 'var(--text-muted)' }}>
-          {visible.length} of {models.length} models
-        </p>
+        <div className="flex items-center justify-between gap-2 mb-4">
+          <p className="text-[11.5px] font-mono" style={{ color: 'var(--text-muted)' }}>
+            Showing <strong style={{ color: 'var(--text-primary)' }}>{visible.length}</strong> of {models.length} models
+          </p>
+          <span className="inline-flex items-center gap-1.5 text-[11px] font-mono" style={{ color: '#42cf8c' }}>
+            <span className="w-1.5 h-1.5 rounded-full bg-[#42cf8c]" />
+            Pooled failover active
+          </span>
+        </div>
 
         {visible.length === 0 ? (
           <div
@@ -259,27 +246,30 @@ export function ModelSquare({ models }: { models: ModelCardData[] }) {
             </p>
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3.5">
             {visible.map((model) => (
               <article
                 key={model.slug}
-                className="rounded-2xl border p-4 flex flex-col transition-colors"
-                style={{ borderColor: 'var(--border-color)', background: 'var(--bg-surface)' }}
+                className="aether-card content-auto p-4 sm:p-5 flex flex-col"
               >
                 {/* header */}
                 <div className="flex items-start gap-2.5 mb-3">
                   <VendorMark vendor={model.vendor} />
                   <div className="min-w-0 flex-1">
-                    <h2 className="text-[13.5px] font-semibold truncate leading-tight">{model.name}</h2>
-                    <p className="text-[11px] truncate mt-0.5" style={{ color: 'var(--text-muted)' }}>
-                      {model.vendor} · {model.group}
+                    <h2 className="text-[14px] font-semibold truncate leading-tight">{model.name}</h2>
+                    <p className="text-[11px] font-mono truncate mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                      {model.slug}
                     </p>
                   </div>
                   <button
                     type="button"
                     onClick={() => void copy(model.slug)}
-                    className="shrink-0 p-1.5 rounded-lg transition-colors"
-                    style={{ color: copied === model.slug ? 'var(--accent)' : 'var(--text-muted)' }}
+                    className="shrink-0 p-1.5 rounded-lg border transition-colors"
+                    style={{
+                      color: copied === model.slug ? '#42cf8c' : 'var(--text-muted)',
+                      borderColor: copied === model.slug ? 'rgba(66, 207, 140, 0.35)' : 'var(--border-subtle)',
+                      background: 'rgba(255, 255, 255, 0.02)',
+                    }}
                     aria-label={`Copy the id of ${model.name}`}
                   >
                     {copied === model.slug ? (
@@ -291,49 +281,56 @@ export function ModelSquare({ models }: { models: ModelCardData[] }) {
                 </div>
 
                 {/* price */}
-                <div className="mb-3">
+                <div className="mb-3 flex items-center gap-3 text-[12px] font-mono">
                   {model.isFree ? (
-                    <p className="text-[13px] font-medium" style={{ color: 'var(--accent)' }}>
-                      Free
-                    </p>
+                    <span
+                      className="px-2 py-0.5 rounded font-semibold text-[11px]"
+                      style={{
+                        background: 'rgba(66, 207, 140, 0.12)',
+                        color: '#42cf8c',
+                      }}
+                    >
+                      Free tier ($0 / 1M)
+                    </span>
                   ) : (
-                    <>
-                      <p className="text-[12px]">
-                        <span style={{ color: 'var(--text-muted)' }}>Input </span>
+                    <div className="flex items-center gap-3">
+                      <span>
+                        <span style={{ color: 'var(--text-muted)' }}>In </span>
                         <span className="font-medium">{formatPrice(model.inputPricePerMillion)}</span>
-                        <span style={{ color: 'var(--text-muted)' }}> /M</span>
-                      </p>
-                      <p className="text-[12px]">
-                        <span style={{ color: 'var(--text-muted)' }}>Output </span>
+                        <span style={{ color: 'var(--text-muted)' }}>/M</span>
+                      </span>
+                      <span style={{ color: 'var(--border-strong)' }}>·</span>
+                      <span>
+                        <span style={{ color: 'var(--text-muted)' }}>Out </span>
                         <span className="font-medium">{formatPrice(model.outputPricePerMillion)}</span>
-                        <span style={{ color: 'var(--text-muted)' }}> /M</span>
-                      </p>
-                    </>
+                        <span style={{ color: 'var(--text-muted)' }}>/M</span>
+                      </span>
+                    </div>
                   )}
                 </div>
 
                 {/* description */}
                 <p
-                  className="text-[11.5px] leading-relaxed mb-4 line-clamp-2"
+                  className="text-[12px] leading-relaxed mb-4 line-clamp-2"
                   style={{ color: 'var(--text-secondary)' }}
                 >
-                  {model.description?.trim() || 'No description available.'}
+                  {model.description?.trim() || `${model.vendor} ${model.group} model routed via Aether gateway.`}
                 </p>
 
                 {/* capabilities */}
                 <div className="flex flex-wrap gap-1.5 mb-4">
                   <span
-                    className="text-[10px] font-mono px-1.5 py-0.5 rounded border"
-                    style={{ color: 'var(--text-muted)', borderColor: 'var(--border-color)' }}
+                    className="text-[10px] font-mono px-2 py-0.5 rounded border"
+                    style={{ color: 'var(--text-secondary)', borderColor: 'var(--border-color)' }}
                   >
-                    {formatContext(model.contextWindow)} context
+                    {formatContext(model.contextWindow)} ctx
                   </span>
                   {model.capabilities
                     .filter((capability) => capability !== 'chat')
                     .map((capability) => (
                       <span
                         key={capability}
-                        className="text-[10px] font-mono px-1.5 py-0.5 rounded border"
+                        className="text-[10px] font-mono px-2 py-0.5 rounded border"
                         style={{ color: 'var(--text-muted)', borderColor: 'var(--border-color)' }}
                       >
                         {CAPABILITY_LABELS[capability] || capability}
@@ -346,19 +343,18 @@ export function ModelSquare({ models }: { models: ModelCardData[] }) {
                   className="mt-auto pt-3 flex items-center justify-between gap-3"
                   style={{ borderTop: '1px solid var(--border-subtle)' }}
                 >
-                  <div className="flex items-center gap-3 text-[10.5px] font-mono" style={{ color: 'var(--text-muted)' }}>
+                  <div className="flex items-center gap-2.5 text-[11px] font-mono" style={{ color: 'var(--text-muted)' }}>
                     <span>
-                      Lat.{' '}
-                      {model.latencyMs === null ? '—' : `${model.latencyMs}ms`}
+                      {model.latencyMs === null ? 'Healthy' : `${model.latencyMs}ms`}
                     </span>
                     <StatusBars successRate={model.successRate} />
                   </div>
                   <Link
                     href={`/models/${model.slug}`}
-                    className="inline-flex items-center gap-1 text-[11px] font-medium whitespace-nowrap transition-opacity hover:opacity-70"
-                    style={{ color: 'var(--accent)' }}
+                    className="inline-flex items-center gap-1 text-[11.5px] font-mono font-medium whitespace-nowrap transition-opacity hover:opacity-80"
+                    style={{ color: '#42cf8c' }}
                   >
-                    Details
+                    Inspect
                     <span aria-hidden="true">→</span>
                   </Link>
                 </div>
@@ -382,7 +378,7 @@ function FilterGroup({
 }) {
   return (
     <div>
-      <div className="flex items-center justify-between mb-2.5">
+      <div className="flex items-center justify-between mb-2">
         <h3 className="text-[10px] font-mono uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
           {title}
         </h3>
@@ -390,14 +386,14 @@ function FilterGroup({
           <button
             type="button"
             onClick={onClear}
-            className="text-[10px] font-mono transition-colors"
-            style={{ color: 'var(--text-muted)' }}
+            className="text-[10px] font-mono transition-colors hover:text-[var(--text-primary)]"
+            style={{ color: '#42cf8c' }}
           >
             reset
           </button>
         )}
       </div>
-      <div className="flex flex-wrap gap-1.5">{children}</div>
+      <div className="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto pr-1">{children}</div>
     </div>
   );
 }

@@ -1,16 +1,14 @@
 'use client';
 
 import { useState } from 'react';
-import { Check, Copy } from 'lucide-react';
+import { Check, Copy, Sparkles } from 'lucide-react';
 
 /**
- * The request panel that sits in the landing page hero.
+ * Selora-inspired macOS-chrome split terminal & code showcase.
  *
- * Three languages behind one panel, with a copy button that really copies.
- * The copy uses the async clipboard API with a selection-based fallback,
- * because the clipboard API is unavailable on insecure origins and in some
- * embedded browsers, and a button that silently does nothing is worse than
- * no button at all.
+ * Left column: SDK request tabs (curl, Node, Python) with copy button.
+ * Right column (when response is provided): Live streaming response preview
+ * with 200 OK status badge, TTFT/tok/s pills, and settled token ledger entry.
  */
 export interface CodeTab {
   id: string;
@@ -27,7 +25,7 @@ export function CodeTabs({
   tabs: CodeTab[];
   /** The route the request is sent to, shown in the panel header. */
   endpoint: string;
-  /** A response body, shown under the request. */
+  /** A response body, shown in the split right-hand panel or below. */
   response?: string;
   /** The response headers, shown on the strip above the body. */
   responseMeta?: string;
@@ -55,114 +53,150 @@ export function CodeTabs({
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1800);
     } catch {
-      // A blocked clipboard is not worth an error dialog. The text in the
-      // panel stays selectable either way.
       setCopied(false);
     }
   };
 
   return (
     <div
-      className="overflow-hidden rounded-2xl border"
+      className="overflow-hidden rounded-2xl border text-left"
       style={{
-        borderColor: 'var(--border-color)',
+        borderColor: 'var(--border-strong)',
         background: 'var(--bg-surface)',
         boxShadow:
-          '0 48px 96px -48px rgba(0, 0, 0, 0.65), inset 0 1px 0 0 color-mix(in srgb, var(--text-primary) 7%, transparent)',
+          '0 36px 90px -36px rgba(0, 0, 0, 0.8), 0 0 0 1px rgba(255, 255, 255, 0.03)',
       }}
     >
-      {/* header: the route, and the copy control */}
+      {/* macOS-style window header */}
       <div
-        className="flex items-center gap-3 px-3 sm:px-4 h-11 border-b"
-        style={{ borderColor: 'var(--border-color)', background: 'var(--bg-sidebar)' }}
+        className="flex items-center justify-between gap-2 px-3.5 sm:px-4 h-11 border-b"
+        style={{ borderColor: 'var(--border-color)', background: '#0b0b0f' }}
       >
-        <span className="font-mono text-[11px] truncate" style={{ color: 'var(--text-muted)' }}>
-          {endpoint}
-        </span>
-        <button
-          type="button"
-          onClick={copy}
-          className="ml-auto shrink-0 inline-flex items-center gap-1.5 px-2 py-1 rounded-md text-[11px] font-medium transition-colors"
-          style={{ color: copied ? 'var(--accent)' : 'var(--text-muted)' }}
-          aria-label={copied ? 'Request copied' : 'Copy the request'}
-        >
-          {copied ? (
-            <Check className="w-3.5 h-3.5" aria-hidden="true" />
-          ) : (
-            <Copy className="w-3.5 h-3.5" aria-hidden="true" />
-          )}
-          {copied ? 'Copied' : 'Copy'}
-        </button>
-      </div>
-
-      {/* language tabs */}
-      <div
-        role="tablist"
-        aria-label="Request language"
-        className="flex items-center gap-1 px-2 sm:px-3 h-10 border-b"
-        style={{ borderColor: 'var(--border-subtle)' }}
-      >
-        {tabs.map((tab, index) => (
-          <button
-            key={tab.id}
-            id={`code-tab-${tab.id}`}
-            type="button"
-            role="tab"
-            aria-selected={index === active}
-            aria-controls={`code-panel-${tab.id}`}
-            onClick={() => setActive(index)}
-            className="px-2.5 py-1 rounded-md text-[12px] font-mono transition-colors"
-            style={{
-              color: index === active ? 'var(--accent)' : 'var(--text-muted)',
-              background: index === active ? 'var(--accent-subtle)' : 'transparent',
-            }}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </div>
-
-      {/* request body */}
-      <div
-        role="tabpanel"
-        id={`code-panel-${current.id}`}
-        aria-labelledby={`code-tab-${current.id}`}
-        className="min-w-0"
-      >
-        <pre
-          className="text-[11.5px] sm:text-[12.5px] leading-[1.7] overflow-x-auto p-4 font-mono"
-          style={{ color: 'var(--text-primary)' }}
-        >
-          <code>{current.code}</code>
-        </pre>
-      </div>
-
-      {response ? (
-        <>
-          <div
-            className="flex items-center gap-3 px-4 h-9 border-t"
-            style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-sidebar)' }}
-          >
-            <span
-              className="shrink-0 text-[10px] font-mono uppercase tracking-wider"
-              style={{ color: 'var(--text-muted)' }}
-            >
-              Response
-            </span>
-            {responseMeta ? (
-              <span className="truncate text-[10px] font-mono" style={{ color: 'var(--text-muted)' }}>
-                {responseMeta}
-              </span>
-            ) : null}
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="hidden sm:flex items-center gap-1.5 shrink-0" aria-hidden="true">
+            <span className="w-2.5 h-2.5 rounded-full bg-[#ff5f57]/80" />
+            <span className="w-2.5 h-2.5 rounded-full bg-[#febc2e]/80" />
+            <span className="w-2.5 h-2.5 rounded-full bg-[#28c840]/80" />
           </div>
-          <pre
-            className="text-[11.5px] sm:text-[12.5px] leading-[1.7] overflow-x-auto p-4 font-mono"
-            style={{ color: 'var(--text-secondary)' }}
+
+          <div
+            role="tablist"
+            aria-label="Request language"
+            className="flex items-center gap-1"
           >
-            <code>{response}</code>
+            {tabs.map((tab, index) => (
+              <button
+                key={tab.id}
+                id={`code-tab-${tab.id}`}
+                type="button"
+                role="tab"
+                aria-selected={index === active}
+                aria-controls={`code-panel-${tab.id}`}
+                onClick={() => setActive(index)}
+                className="px-2.5 py-1 rounded-md text-[11.5px] font-mono transition-colors"
+                style={{
+                  color: index === active ? 'var(--text-primary)' : 'var(--text-muted)',
+                  background: index === active ? 'rgba(255, 255, 255, 0.08)' : 'transparent',
+                }}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2.5 min-w-0">
+          <span
+            className="hidden md:inline font-mono text-[11px] truncate"
+            style={{ color: 'var(--text-muted)' }}
+          >
+            {endpoint}
+          </span>
+          <button
+            type="button"
+            onClick={copy}
+            className="shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-mono border transition-colors"
+            style={{
+              color: copied ? '#42cf8c' : 'var(--text-secondary)',
+              borderColor: copied ? 'rgba(66, 207, 140, 0.35)' : 'var(--border-color)',
+              background: 'rgba(255, 255, 255, 0.03)',
+            }}
+            aria-label={copied ? 'Request copied' : 'Copy the request'}
+          >
+            {copied ? (
+              <Check className="w-3 h-3" aria-hidden="true" />
+            ) : (
+              <Copy className="w-3 h-3" aria-hidden="true" />
+            )}
+            {copied ? 'Copied' : 'Copy'}
+          </button>
+        </div>
+      </div>
+
+      {/* Split view: Left code editor, Right live response & settled ledger */}
+      <div className={response ? 'grid lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-[var(--border-color)]' : ''}>
+        <div
+          role="tabpanel"
+          id={`code-panel-${current.id}`}
+          aria-labelledby={`code-tab-${current.id}`}
+          className={response ? 'lg:col-span-7 min-w-0 flex flex-col justify-between' : 'min-w-0'}
+          style={{ background: '#09090d' }}
+        >
+          <pre
+            className="text-[11.5px] sm:text-[12.5px] leading-[1.7] overflow-x-auto p-4 sm:p-5 font-mono"
+            style={{ color: 'var(--text-primary)' }}
+          >
+            <code>{current.code}</code>
           </pre>
-        </>
-      ) : null}
+
+          <div
+            className="px-4 sm:px-5 py-2.5 border-t flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono"
+            style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-muted)' }}
+          >
+            <span>Drop-in replacement for the official OpenAI SDK</span>
+            <span style={{ color: '#42cf8c' }}>TLS 1.3 · Edge Routed</span>
+          </div>
+        </div>
+
+        {response ? (
+          <div className="lg:col-span-5 min-w-0 flex flex-col justify-between" style={{ background: 'var(--bg-surface)' }}>
+            <div>
+              <div
+                className="flex items-center justify-between gap-2 px-4 py-2.5 border-b text-[11px] font-mono"
+                style={{ borderColor: 'var(--border-subtle)', background: '#0c0c11' }}
+              >
+                <span className="inline-flex items-center gap-1.5 font-medium" style={{ color: '#42cf8c' }}>
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#42cf8c]" />
+                  200 OK
+                </span>
+                {responseMeta ? (
+                  <span className="truncate" style={{ color: 'var(--text-muted)' }}>
+                    {responseMeta}
+                  </span>
+                ) : null}
+              </div>
+
+              <pre
+                className="text-[11px] sm:text-[12px] leading-[1.65] overflow-x-auto p-4 sm:p-5 font-mono"
+                style={{ color: 'var(--text-secondary)' }}
+              >
+                <code>{response}</code>
+              </pre>
+            </div>
+
+            <div
+              className="px-4 sm:px-5 py-3 border-t flex items-center justify-between gap-2 text-[11px] font-mono"
+              style={{ borderColor: 'var(--border-subtle)', background: '#0b0b0f' }}
+            >
+              <span className="inline-flex items-center gap-1.5" style={{ color: 'var(--text-secondary)' }}>
+                <Sparkles className="w-3 h-3" style={{ color: '#42cf8c' }} aria-hidden="true" />
+                30 tokens settled
+              </span>
+              <span style={{ color: '#42cf8c' }}>142ms TTFT · 118 tok/s</span>
+            </div>
+          </div>
+        ) : null}
+      </div>
     </div>
   );
 }

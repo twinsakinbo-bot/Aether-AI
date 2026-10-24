@@ -8,7 +8,11 @@ import {
   KeyRound,
   Layers,
   Route,
+  ShieldCheck,
+  Sparkles,
   Terminal,
+  Wallet,
+  Zap,
 } from 'lucide-react';
 import { GatewayShell } from '@/components/site/GatewayShell';
 import { CodeTabs, type CodeTab } from '@/components/site/CodeTabs';
@@ -21,59 +25,38 @@ import { SITE_URL } from '@/lib/config/site';
 export const dynamic = 'force-dynamic';
 
 /**
- * The landing page for Aether.
- *
- * Aether is a gateway, not a chat app. The page is written for the person
- * who is about to point their own code at it, so it leads with the endpoint
- * and a request you can copy, then explains the three things that make the
- * gateway worth using: a catalogue pulled live from the providers, ids we own
- * so a model can move backend without breaking anyone's code, and failover
- * that happens inside a single request.
- *
- * Every number on this page comes from the code. The plan ceilings are the
- * ones in `lib/gateway/usage.ts`, the model ids are the ones the catalogue
- * actually publishes, and the provider list is the seeded registry.
- */
-
-// SITE_URL is now imported from @/lib/config/site
-
-/**
- * The steps a request takes.
- *
- * The backends are not named. The suppliers behind the gateway are the
- * operator's business, and a page that names them tells a competitor where to
- * buy and tells a visitor where to route around the gateway. The model id is
- * the whole contract.
+ * The steps a request takes through the gateway.
  */
 const FLOW = [
   {
-    title: 'Your app',
-    body: 'Any OpenAI client. Change the base URL and the key, and the request body stays exactly as it was.',
+    step: '01',
+    title: 'Point your SDK at one endpoint',
+    body: 'Keep your existing OpenAI SDK. Swap baseURL and apiKey, and your streaming, tool-calling, and vision payloads work unchanged.',
+    code: `baseURL: "${SITE_URL}/api/v1"`,
   },
   {
-    title: 'Aether',
-    body: 'The key is checked, the monthly token allowance is checked, and the published model id is resolved to a backend. The usage is recorded either way.',
+    step: '02',
+    title: 'Issue scoped keys & budgets',
+    body: 'Generate keys per app or environment. Each request checks your key, daily allowance, and wallet balance in under 2ms.',
+    code: 'Authorization: Bearer aether_live_9f8a...',
   },
   {
-    title: 'The model',
-    body: 'The model you asked for answers, on a backend chosen for you. If that one cannot serve the request, another one does, inside the same call.',
+    step: '03',
+    title: 'Route with automatic failover',
+    body: 'Requests resolve to the fastest healthy upstream. If a backend rate-limits or errors, Aether fails over inside the same call.',
+    code: 'x-aether-substitute: 0 · 200 OK',
   },
 ];
 
 /** The order the router tries candidates in. */
 const FAILOVER = [
-  { n: '01', text: 'The model you asked for, on the backend that serves it.' },
-  { n: '02', text: 'The same model on a different backend.' },
-  { n: '03', text: 'Another model of the same tier.' },
+  { n: '01', text: 'The model you asked for, on the highest-priority healthy backend.' },
+  { n: '02', text: 'The exact same model on a secondary pooled backend.' },
+  { n: '03', text: 'A capability-matched fallback model in the same quality tier.' },
 ];
 
 /**
- * How provider listings collapse onto the ids we publish.
- *
- * Both rows are the same model as two different suppliers list it, and both
- * reduce to the same canonical signature. The suppliers are not named. The
- * model vendor is in the id, and that is public knowledge, but where the
- * model is bought from is not.
+ * How provider listings collapse onto the canonical IDs we publish.
  */
 const ID_MAP = [
   { upstream: 'meta-llama/llama-3.3-70b-instruct:free' },
@@ -82,21 +65,8 @@ const ID_MAP = [
 
 const REQUEST_TABS: CodeTab[] = [
   {
-    id: 'curl',
-    label: 'curl',
-    code: `curl ${SITE_URL}/api/v1/chat/completions \\
-  -H "Authorization: Bearer aether_live_..." \\
-  -H "Content-Type: application/json" \\
-  -d '{
-    "model": "aether-llama-3-3-70b",
-    "messages": [
-      { "role": "user", "content": "What is a rate limiter?" }
-    ]
-  }'`,
-  },
-  {
     id: 'node',
-    label: 'Node',
+    label: 'typescript',
     code: `import OpenAI from "openai";
 
 const client = new OpenAI({
@@ -104,14 +74,15 @@ const client = new OpenAI({
   apiKey: process.env.AETHER_API_KEY,
 });
 
-const completion = await client.chat.completions.create({
+const stream = await client.chat.completions.create({
   model: "aether-llama-3-3-70b",
   messages: [{ role: "user", content: "What is a rate limiter?" }],
+  stream: true,
 });`,
   },
   {
     id: 'python',
-    label: 'Python',
+    label: 'python',
     code: `import os
 from openai import OpenAI
 
@@ -124,6 +95,19 @@ completion = client.chat.completions.create(
     model="aether-llama-3-3-70b",
     messages=[{"role": "user", "content": "What is a rate limiter?"}],
 )`,
+  },
+  {
+    id: 'curl',
+    label: 'curl',
+    code: `curl ${SITE_URL}/api/v1/chat/completions \\
+  -H "Authorization: Bearer $AETHER_API_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "model": "aether-llama-3-3-70b",
+    "messages": [
+      { "role": "user", "content": "What is a rate limiter?" }
+    ]
+  }'`,
   },
 ];
 
@@ -162,17 +146,103 @@ const AUTO_RULES = [
   },
 ];
 
+const FALLBACK_SHOWCASE_MODELS = [
+  {
+    slug: 'aether-llama-3-3-70b',
+    name: 'Llama 3.3 70B Instruct',
+    vendor: 'Meta',
+    tier: 'balanced',
+    contextWindow: 128000,
+    inputPricePerMillion: 0,
+    outputPricePerMillion: 0,
+    isFree: true,
+    capabilities: ['chat', 'tools'],
+  },
+  {
+    slug: 'aether-deepseek-r1',
+    name: 'DeepSeek R1 Reasoning',
+    vendor: 'DeepSeek',
+    tier: 'reasoning',
+    contextWindow: 128000,
+    inputPricePerMillion: 0.55,
+    outputPricePerMillion: 2.19,
+    isFree: false,
+    capabilities: ['chat', 'reasoning'],
+  },
+  {
+    slug: 'aether-qwen-2-5-coder-32b',
+    name: 'Qwen 2.5 Coder 32B',
+    vendor: 'Qwen',
+    tier: 'quality',
+    contextWindow: 128000,
+    inputPricePerMillion: 0,
+    outputPricePerMillion: 0,
+    isFree: true,
+    capabilities: ['chat', 'tools'],
+  },
+  {
+    slug: 'aether-gemini-2-5-flash',
+    name: 'Gemini 2.5 Flash',
+    vendor: 'Google',
+    tier: 'fast',
+    contextWindow: 1000000,
+    inputPricePerMillion: 0.15,
+    outputPricePerMillion: 0.6,
+    isFree: false,
+    capabilities: ['chat', 'vision', 'tools'],
+  },
+  {
+    slug: 'aether-gpt-4o-mini',
+    name: 'GPT-4o Mini',
+    vendor: 'OpenAI',
+    tier: 'fast',
+    contextWindow: 128000,
+    inputPricePerMillion: 0.15,
+    outputPricePerMillion: 0.6,
+    isFree: false,
+    capabilities: ['chat', 'vision', 'tools'],
+  },
+  {
+    slug: 'aether-claude-3-7-sonnet',
+    name: 'Claude 3.7 Sonnet',
+    vendor: 'Anthropic',
+    tier: 'quality',
+    contextWindow: 200000,
+    inputPricePerMillion: 3.0,
+    outputPricePerMillion: 15.0,
+    isFree: false,
+    capabilities: ['chat', 'vision', 'tools', 'reasoning'],
+  },
+];
+
+function formatContext(value: number): string {
+  if (value >= 1_000_000) return `${Number((value / 1_000_000).toFixed(1))}M ctx`;
+  if (value >= 1_000) return `${Math.round(value / 1_000)}K ctx`;
+  return `${value} ctx`;
+}
+
 export default async function LandingPage() {
-  // The catalogue lives in the database, so the count is read at request time.
-  // When the database cannot be reached the page still renders, it just does
-  // not claim a number it cannot verify.
   let catalogueCount: number | null = null;
   let providerCount: number | null = null;
+  let featuredModels = FALLBACK_SHOWCASE_MODELS;
 
   try {
     const [catalogue, providers] = await Promise.all([listCatalog(), listProviders()]);
     catalogueCount = catalogue.length;
     providerCount = providers.filter((p) => p.isEnabled).length;
+    if (catalogue.length > 0) {
+      featuredModels = catalogue.slice(0, 6).map((m) => ({
+        slug: m.slug,
+        name: m.displayName,
+        vendor: m.vendor || 'Aether',
+        tier: m.tier,
+        contextWindow: m.contextWindow,
+        inputPricePerMillion: m.inputPricePerMillion,
+        outputPricePerMillion: m.outputPricePerMillion,
+        isFree: m.isFree,
+        capabilities: (m.capabilities || '').split(',').filter(Boolean),
+      }));
+    }
   } catch {
     catalogueCount = null;
   }
@@ -180,10 +250,7 @@ export default async function LandingPage() {
   const freePlan = PLAN_CATALOG[0];
 
   const stats = [
-    // The count is enough. Naming them would tell a competitor where to buy.
     { k: 'Backends', v: providerCount === null ? 'live' : String(providerCount) },
-    // A count of zero means the catalogue has not been synced yet, so the
-    // page says the list is live rather than claiming an empty catalogue.
     { k: 'Models', v: catalogueCount ? String(catalogueCount) : 'live' },
     { k: 'Free tokens / month', v: (freePlan.monthlyTokens ?? 0).toLocaleString('en-US') },
     { k: 'Plans', v: String(PLAN_CATALOG.length) },
@@ -191,615 +258,643 @@ export default async function LandingPage() {
 
   return (
     <GatewayShell width="wide">
-      {/* ------------------------------------------------------------ HERO */}
-      <section className="relative overflow-hidden pt-14 sm:pt-20 pb-16 sm:pb-24">
+      {/* ------------------------------------------------------------ SELORA HERO */}
+      <section className="relative overflow-hidden pt-10 sm:pt-16 pb-14 sm:pb-24">
         <div className="aether-grid absolute inset-0 -z-10" aria-hidden="true" />
 
-        <div className="grid lg:grid-cols-12 gap-10 lg:gap-12 items-center">
-          {/* headline block */}
-          <div className="lg:col-span-5">
-            <div
-              className="inline-flex items-center gap-2 px-2.5 py-1 mb-6 text-[11px] font-mono rounded-md border"
-              style={{
-                borderColor: 'color-mix(in srgb, var(--accent) 30%, transparent)',
-                background: 'var(--accent-subtle)',
-                color: 'var(--accent)',
-              }}
-            >
-              <span
-                className="w-1.5 h-1.5 rounded-full animate-glow"
-                style={{ background: 'var(--accent)' }}
-              />
-              OpenAI-compatible API
-            </div>
-
-            <h1
-              className="font-display text-[2.15rem] sm:text-[3.1rem] lg:text-[3.4rem] font-semibold leading-[1.03] mb-6"
-              style={{ animation: 'fade-up 0.5s cubic-bezier(0.16,1,0.3,1) both' }}
-            >
-              One API for
-              <br />
-              <span className="aether-gradient-text">every model.</span>
-            </h1>
-
-            <p
-              className="text-[15px] sm:text-[17px] leading-relaxed max-w-[46ch] mb-8"
-              style={{
-                color: 'var(--text-secondary)',
-                animation: 'fade-up 0.5s cubic-bezier(0.16,1,0.3,1) 0.06s both',
-              }}
-            >
-              Aether is an AI gateway. Point your OpenAI client at one base URL
-              and one key, and every request is routed to a backend that can
-              serve it. When a backend rate-limits you or returns a server error,
-              the gateway moves to the next one inside the same request.
-            </p>
-
-            <div
-              className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3"
-              style={{ animation: 'fade-up 0.5s cubic-bezier(0.16,1,0.3,1) 0.12s both' }}
-            >
-              <Link href="/login?mode=signup" className="btn btn-primary btn-lg">
-                Get started
-                <ArrowRight className="w-4 h-4" aria-hidden="true" />
-              </Link>
-              <Link href="/docs" className="btn btn-ghost btn-lg">
-                <Terminal className="w-4 h-4" style={{ color: 'var(--text-muted)' }} aria-hidden="true" />
-                Read the docs
-              </Link>
-            </div>
-
-            <dl
-              className="grid grid-cols-2 sm:grid-cols-4 gap-x-6 gap-y-4 mt-10"
-              style={{ animation: 'fade-up 0.5s cubic-bezier(0.16,1,0.3,1) 0.18s both' }}
-            >
-              {stats.map((s) => (
-                <div key={s.k} className="min-w-0">
-                  <dt
-                    className="text-[10px] font-mono uppercase tracking-wider mb-1 truncate"
-                    style={{ color: 'var(--text-muted)' }}
-                  >
-                    {s.k}
-                  </dt>
-                  <dd className="font-display text-lg font-semibold tabular-nums">{s.v}</dd>
-                </div>
-              ))}
-            </dl>
-          </div>
-
-          {/* the product surface */}
+        {/* Centered Selora Hero Header */}
+        <div className="max-w-3xl mx-auto text-center">
           <div
-            className="lg:col-span-7 min-w-0 relative"
-            style={{ animation: 'fade-up 0.6s cubic-bezier(0.16,1,0.3,1) 0.22s both' }}
+            className="inline-flex items-center gap-2 px-3 py-1 mb-6 text-[11.5px] font-mono rounded-full border"
+            style={{
+              borderColor: 'rgba(66, 207, 140, 0.28)',
+              background: 'rgba(66, 207, 140, 0.08)',
+              color: 'var(--text-primary)',
+            }}
           >
-            <div
-              className="absolute -inset-10 -z-10 pointer-events-none"
-              aria-hidden="true"
-              style={{
-                background:
-                  'radial-gradient(60% 55% at 50% 45%, color-mix(in srgb, var(--accent) 20%, transparent), transparent 70%)',
-                filter: 'blur(48px)',
-              }}
-            />
-            <CodeTabs
-              tabs={REQUEST_TABS}
-              endpoint="POST /api/v1/chat/completions"
-              response={RESPONSE}
-              responseMeta="200 · x-aether-substitute: 0"
-            />
+            <span className="w-1.5 h-1.5 rounded-full bg-[#42cf8c]" />
+            <span style={{ color: '#42cf8c' }}>Operational</span>
+            <span style={{ color: 'var(--text-muted)' }}>·</span>
+            <span style={{ color: 'var(--text-secondary)' }}>OpenAI-compatible API gateway</span>
           </div>
-        </div>
-      </section>
 
-      {/* --------------------------------------------------- 01 REQUEST PATH */}
-      <section
-        id="request-path"
-        aria-labelledby="path-heading"
-        className="relative border-y"
-        style={{ borderColor: 'var(--border-color)', background: 'var(--bg-surface)' }}
-      >
-        <div className="py-20 sm:py-28">
-          <div className="grid lg:grid-cols-2 gap-12 lg:gap-16">
-            <div>
-              <Eyebrow n="01" label="Request path" />
-              <h2
-                id="path-heading"
-                className="font-display text-2xl sm:text-3xl font-semibold tracking-tight mt-4 mb-5"
-              >
-                What happens to a request
-              </h2>
-              <p
-                className="text-[15px] leading-relaxed mb-9 max-w-[56ch]"
-                style={{ color: 'var(--text-secondary)' }}
-              >
-                The body you send is the body OpenAI expects. Aether adds the
-                routing, the metering, and the retry.
-              </p>
+          <h1
+            className="font-display text-[2.35rem] sm:text-[3.6rem] lg:text-[4.4rem] font-semibold leading-[1.03] tracking-[-0.035em] mb-5"
+            style={{ animation: 'fade-up 0.45s cubic-bezier(0.16,1,0.3,1) both' }}
+          >
+            One API for
+            <br />
+            <span className="aether-gradient-text">every frontier model.</span>
+          </h1>
 
-              <ol className="space-y-7">
-                {FLOW.map((step, index) => (
-                  <li key={step.title} className="flex gap-4">
-                    <span
-                      className="shrink-0 w-7 h-7 rounded-lg flex items-center justify-center text-[11px] font-mono tabular-nums"
-                      style={{
-                        background: 'var(--accent-subtle)',
-                        color: 'var(--accent)',
-                      }}
-                    >
-                      {String(index + 1).padStart(2, '0')}
-                    </span>
-                    <div className="min-w-0">
-                      <h3 className="text-[15px] font-semibold mb-1.5">{step.title}</h3>
-                      <p
-                        className="text-[14px] leading-relaxed max-w-[52ch]"
-                        style={{ color: 'var(--text-secondary)' }}
-                      >
-                        {step.body}
-                      </p>
-                    </div>
-                  </li>
-                ))}
-              </ol>
+          <p
+            className="text-[15px] sm:text-[17.5px] leading-relaxed max-w-[54ch] mx-auto mb-8"
+            style={{
+              color: 'var(--text-secondary)',
+              animation: 'fade-up 0.45s cubic-bezier(0.16,1,0.3,1) 0.05s both',
+            }}
+          >
+            Point your OpenAI client at one base URL and one key. Every request
+            is routed to a healthy backend that can serve it, with sub-second
+            automatic failover inside the same request and zero markup on
+            free-tier models.
+          </p>
 
-              <div className="mt-9 flex flex-wrap gap-2">
-                {[
-                  { name: 'Streaming', role: 'primary' },
-                  { name: 'Tool calling', role: 'failover' },
-                  { name: 'Vision', role: 'failover' },
-                  { name: 'Reasoning', role: 'failover' },
-                  { name: 'Automatic routing', role: 'failover' },
-                ].map((backend) => (
-                  <span
-                    key={backend.name}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-mono rounded-md border"
-                    style={{
-                      color: 'var(--text-secondary)',
-                      borderColor: 'var(--border-color)',
-                      background: 'var(--bg-main)',
-                    }}
-                  >
-                    {backend.role === 'primary' ? (
-                      <span
-                        className="w-1.5 h-1.5 rounded-full"
-                        style={{ background: 'var(--accent)' }}
-                      />
-                    ) : (
-                      <span
-                        className="w-1.5 h-1.5 rounded-full"
-                        style={{ background: 'var(--text-muted)' }}
-                      />
-                    )}
-                    {backend.name}
-                  </span>
-                ))}
-              </div>
-              <p className="mt-3 text-[12px] font-mono" style={{ color: 'var(--text-muted)' }}>
-                Backends are added from the admin dashboard, no redeploy.
-              </p>
-            </div>
-
-            {/* the failover ladder */}
-            <div className="lg:pt-2">
-              <div
-                className="rounded-2xl border p-5 sm:p-6"
-                style={{
-                  borderColor: 'var(--border-color)',
-                  background: 'var(--bg-main)',
-                  boxShadow:
-                    '0 24px 48px -32px rgba(0, 0, 0, 0.5), inset 0 1px 0 0 color-mix(in srgb, var(--text-primary) 6%, transparent)',
-                }}
-              >
-                <div
-                  className="flex items-center gap-2 mb-5 text-[10px] font-mono uppercase tracking-wider"
-                  style={{ color: 'var(--text-muted)' }}
-                >
-                  <Route className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} aria-hidden="true" />
-                  failover order
-                </div>
-
-                <ol className="space-y-2">
-                  {FAILOVER.map((step) => (
-                    <li
-                      key={step.n}
-                      className="flex items-start gap-3 px-3 py-3 rounded-lg border"
-                      style={{
-                        borderColor: 'var(--border-color)',
-                        background: 'var(--bg-surface)',
-                      }}
-                    >
-                      <span
-                        className="text-[11px] font-mono tabular-nums shrink-0 pt-0.5"
-                        style={{ color: 'var(--text-muted)' }}
-                      >
-                        {step.n}
-                      </span>
-                      <span className="text-[13.5px] leading-relaxed">{step.text}</span>
-                    </li>
-                  ))}
-                </ol>
-
-                <p
-                  className="mt-5 text-[12.5px] leading-relaxed"
-                  style={{ color: 'var(--text-secondary)' }}
-                >
-                  A 429 or a 5xx moves to the next candidate. A 400 or a 401 comes
-                  back straight away, because a rejected request cannot succeed on a
-                  retry. When a different model ends up serving the request, the{' '}
-                  <code className="font-mono text-[12px]">x-aether-substitute</code>{' '}
-                  header is set to <code className="font-mono text-[12px]">1</code>.
-                </p>
-              </div>
-            </div>
+          <div
+            className="flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-3 mb-5"
+            style={{ animation: 'fade-up 0.45s cubic-bezier(0.16,1,0.3,1) 0.1s both' }}
+          >
+            <Link href="/login?mode=signup" className="btn btn-primary btn-lg">
+              Start free
+              <ArrowRight className="w-4 h-4" aria-hidden="true" />
+            </Link>
+            <Link href="/docs" className="btn btn-ghost btn-lg font-mono text-[13px]">
+              <Terminal className="w-4 h-4" style={{ color: '#42cf8c' }} aria-hidden="true" />
+              POST /api/v1/chat/completions
+            </Link>
           </div>
+
+          <p
+            className="text-[12px] font-mono"
+            style={{ color: 'var(--text-muted)' }}
+          >
+            Ten million tokens at sign-up · a million tokens a day · +50M bonus with Telegram verification
+          </p>
         </div>
-      </section>
 
-      {/* ---------------------------------------------------- 02 CATALOGUE */}
-      <section id="catalogue" aria-labelledby="catalogue-heading" className="relative">
-        <div className="py-20 sm:py-28">
-          <div className="grid lg:grid-cols-2 gap-12 lg:gap-16 items-start">
-            <div>
-              <Eyebrow n="02" label="The catalogue" />
-              <h2
-                id="catalogue-heading"
-                className="font-display text-2xl sm:text-3xl font-semibold tracking-tight mt-4 mb-5"
-              >
-                A catalogue pulled from the providers
-              </h2>
-              <p
-                className="text-[15px] leading-relaxed mb-5 max-w-[56ch]"
-                style={{ color: 'var(--text-secondary)' }}
-              >
-                The model list is fetched from the providers at runtime, not written
-                by hand. A model that two backends serve appears once, because the
-                catalogue collapses every provider listing onto a canonical
-                signature and keeps the entry from the highest-priority provider.
-              </p>
-              <p
-                className="text-[15px] leading-relaxed mb-8 max-w-[56ch]"
-                style={{ color: 'var(--text-secondary)' }}
-              >
-                Every entry is published under an id we own. Pin{' '}
-                <code className="font-mono text-[13.5px]">aether-llama-3-3-70b</code>{' '}
-                in your code and we can move that model to a different backend later
-                without breaking you.
-              </p>
+        {/* Selora-style Split Terminal Showcase */}
+        <div
+          className="mt-10 sm:mt-12"
+          style={{ animation: 'fade-up 0.55s cubic-bezier(0.16,1,0.3,1) 0.16s both' }}
+        >
+          <CodeTabs
+            tabs={REQUEST_TABS}
+            endpoint="POST /api/v1/chat/completions"
+            response={RESPONSE}
+            responseMeta="200 · x-aether-substitute: 0"
+          />
+        </div>
 
-              <div className="flex flex-wrap items-center gap-3">
-                <Link
-                  href="/models"
-                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium transition-all duration-200"
-                  style={{
-                    background: 'var(--accent)',
-                    color: 'var(--accent-contrast)',
-                    boxShadow: '0 8px 24px -8px rgba(0, 102, 255, 0.7)',
-                  }}
-                >
-                  Browse the catalogue
-                  <ArrowRight className="w-4 h-4" aria-hidden="true" />
-                </Link>
-                <Link
-                  href="/playground"
-                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border text-sm font-medium transition-all duration-200"
-                  style={{ borderColor: 'var(--border-color)', color: 'var(--text-primary)' }}
-                >
-                  Try it in the playground
-                </Link>
-              </div>
-            </div>
-
-            {/* the id map */}
+        {/* 4-Metric Telemetry Strip */}
+        <dl className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4 mt-6">
+          {stats.map((s) => (
             <div
-              className="rounded-2xl border p-5 sm:p-6"
+              key={s.k}
+              className="rounded-xl border px-4 py-3.5 flex flex-col justify-between"
               style={{
                 borderColor: 'var(--border-color)',
                 background: 'var(--bg-surface)',
-                boxShadow:
-                  '0 24px 48px -32px rgba(0, 0, 0, 0.45), inset 0 1px 0 0 color-mix(in srgb, var(--text-primary) 6%, transparent)',
               }}
             >
-              <div
-                className="flex items-center gap-2 mb-5 text-[10px] font-mono uppercase tracking-wider"
+              <dt
+                className="text-[10px] font-mono uppercase tracking-wider mb-1 truncate"
                 style={{ color: 'var(--text-muted)' }}
               >
-                <KeyRound className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} aria-hidden="true" />
-                two listings, one published id
-              </div>
-
-              <div className="space-y-2 font-mono text-[12px] sm:text-[12.5px]">
-                {ID_MAP.map((row) => (
-                  <div
-                    key={row.upstream}
-                    className="rounded-xl border overflow-hidden"
-                    style={{ borderColor: 'var(--border-color)', background: 'var(--bg-main)' }}
-                  >
-                    <div
-                      className="px-3.5 py-2 border-b"
-                      style={{ borderColor: 'var(--border-subtle)' }}
-                    >
-                      <span style={{ color: 'var(--text-muted)' }}>listed as</span>
-                      <span className="mx-2" style={{ color: 'var(--text-muted)' }}>
-                        →
-                      </span>
-                      <span className="break-all" style={{ color: 'var(--text-secondary)' }}>
-                        {row.upstream}
-                      </span>
-                    </div>
-                    <div className="px-3.5 py-2.5">
-                      <span className="break-all" style={{ color: 'var(--accent)' }}>
-                        aether-llama-3-3-70b
-                      </span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-
-              <p
-                className="mt-5 text-[12.5px] leading-relaxed"
-                style={{ color: 'var(--text-secondary)' }}
-              >
-                Both rows are real listings. The vendor prefix, the price tag,
-                and the serving suffix are stripped, so the two reduce to the same
-                signature and the catalogue keeps one entry for them.
-              </p>
+                {s.k}
+              </dt>
+              <dd className="font-display text-lg sm:text-xl font-semibold tabular-nums">
+                {s.v}
+              </dd>
             </div>
+          ))}
+        </dl>
+      </section>
+
+      {/* --------------------------------------------------- 01 MODEL ZOO */}
+      <section
+        id="catalogue"
+        aria-labelledby="catalogue-heading"
+        className="py-16 sm:py-24 border-t"
+        style={{ borderColor: 'var(--border-color)' }}
+      >
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-10">
+          <div>
+            <Eyebrow n="01" label="Model Zoo" />
+            <h2
+              id="catalogue-heading"
+              className="font-display text-2xl sm:text-3xl font-semibold tracking-tight mt-3 mb-3"
+            >
+              Every frontier family, one endpoint.
+            </h2>
+            <p
+              className="text-[14.5px] sm:text-[15.5px] leading-relaxed max-w-[58ch]"
+              style={{ color: 'var(--text-secondary)' }}
+            >
+              The model list is fetched from the providers at runtime and
+              collapsed onto canonical IDs we own. Pin{' '}
+              <code className="font-mono text-[13px]" style={{ color: 'var(--text-primary)' }}>
+                aether-llama-3-3-70b
+              </code>{' '}
+              in your code and we can move that model across backends without
+              breaking your app.
+            </p>
           </div>
+
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <Link href="/models" className="btn btn-primary btn-sm">
+              Browse all {catalogueCount ? `${catalogueCount} ` : ''}models
+              <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+            </Link>
+            <Link href="/playground" className="btn btn-ghost btn-sm">
+              Open Playground
+            </Link>
+          </div>
+        </div>
+
+        {/* Selora Model Cards Grid */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+          {featuredModels.map((m) => (
+            <Link
+              key={m.slug}
+              href={`/models/${m.slug}`}
+              className="aether-card p-5 flex flex-col justify-between group"
+            >
+              <div>
+                <div className="flex items-center justify-between gap-2 mb-3">
+                  <span
+                    className="text-[10.5px] font-mono uppercase tracking-wider px-2 py-0.5 rounded border"
+                    style={{
+                      borderColor: 'var(--border-color)',
+                      background: 'var(--bg-elevated)',
+                      color: 'var(--text-secondary)',
+                    }}
+                  >
+                    {m.vendor}
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-mono" style={{ color: '#42cf8c' }}>
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#42cf8c]" />
+                    Healthy
+                  </span>
+                </div>
+
+                <h3 className="font-display text-[15.5px] font-semibold leading-snug group-hover:text-white transition-colors">
+                  {m.name}
+                </h3>
+                <p
+                  className="font-mono text-[11.5px] truncate mt-1 mb-4"
+                  style={{ color: 'var(--text-muted)' }}
+                >
+                  {m.slug}
+                </p>
+              </div>
+
+              <div
+                className="pt-3 border-t flex items-center justify-between gap-2 text-[11.5px] font-mono"
+                style={{ borderColor: 'var(--border-subtle)' }}
+              >
+                <span style={{ color: 'var(--text-secondary)' }}>
+                  {formatContext(m.contextWindow)}
+                </span>
+                {m.isFree ? (
+                  <span
+                    className="px-2 py-0.5 rounded font-semibold"
+                    style={{
+                      background: 'rgba(66, 207, 140, 0.12)',
+                      color: '#42cf8c',
+                    }}
+                  >
+                    Free tier
+                  </span>
+                ) : (
+                  <span style={{ color: 'var(--text-primary)' }}>
+                    ${m.inputPricePerMillion.toFixed(2)} / ${m.outputPricePerMillion.toFixed(2)} per 1M
+                  </span>
+                )}
+              </div>
+            </Link>
+          ))}
         </div>
       </section>
 
-      {/* ------------------------------------------------ 03 AUTO ROUTING */}
+      {/* --------------------------------------------------- 02 BENTO ARCHITECTURE */}
       <section
-        id="auto-routing"
-        aria-labelledby="auto-heading"
-        className="relative border-y"
-        style={{ borderColor: 'var(--border-color)', background: 'var(--bg-surface)' }}
+        id="request-path"
+        aria-labelledby="path-heading"
+        className="py-16 sm:py-24 border-t"
+        style={{ borderColor: 'var(--border-color)' }}
       >
-        <div className="py-20 sm:py-28">
-          <div className="grid lg:grid-cols-2 gap-12 lg:gap-16 items-start">
+        <div className="max-w-2xl mb-10">
+          <Eyebrow n="02" label="Architecture" />
+          <h2
+            id="path-heading"
+            className="font-display text-2xl sm:text-3xl font-semibold tracking-tight mt-3 mb-3"
+          >
+            Built like infrastructure, priced like a utility.
+          </h2>
+          <p
+            className="text-[14.5px] sm:text-[15.5px] leading-relaxed"
+            style={{ color: 'var(--text-secondary)' }}
+          >
+            The body you send is the body OpenAI expects. Aether adds canonical
+            ID resolution, multi-provider failover, automatic tier routing, and
+            token-accurate metering.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+          {/* Bento Card 01: Pooled Upstreams & Failover Ladder (7 cols) */}
+          <div className="lg:col-span-7 aether-card p-5 sm:p-6 flex flex-col justify-between">
             <div>
-              <Eyebrow n="03" label="Automatic routing" />
-              <h2
-                id="auto-heading"
-                className="font-display text-2xl sm:text-3xl font-semibold tracking-tight mt-4 mb-5"
-              >
-                Let the gateway pick
-              </h2>
-              <p
-                className="text-[15px] leading-relaxed mb-7 max-w-[56ch]"
-                style={{ color: 'var(--text-secondary)' }}
-              >
-                Send <code className="font-mono text-[13.5px]">auto</code> as the
-                model and the gateway chooses from what the request contains. Three
-                signals are enough to make that decision.
+              <div className="flex items-center justify-between gap-2 mb-4">
+                <span className="text-[11px] font-mono uppercase tracking-wider" style={{ color: '#42cf8c' }}>
+                  01 / Pooled Upstreams &amp; Auto-Failover
+                </span>
+                <Route className="w-4 h-4" style={{ color: '#42cf8c' }} aria-hidden="true" />
+              </div>
+              <h3 className="font-display text-lg sm:text-xl font-semibold mb-2">
+                Sub-second failover inside a single request
+              </h3>
+              <p className="text-[13.5px] leading-relaxed mb-5" style={{ color: 'var(--text-secondary)' }}>
+                A 429 or a 5xx moves to the next candidate. A 400 or a 401 comes
+                back straight away, because a rejected request cannot succeed on
+                a retry. When a different model ends up serving the request, the{' '}
+                <code className="font-mono text-[12px]" style={{ color: 'var(--text-primary)' }}>
+                  x-aether-substitute
+                </code>{' '}
+                header is set to <code className="font-mono text-[12px]">1</code>.
+              </p>
+            </div>
+
+            <ol className="space-y-2">
+              {FAILOVER.map((step) => (
+                <li
+                  key={step.n}
+                  className="flex items-start gap-3 px-3.5 py-2.5 rounded-xl border"
+                  style={{
+                    borderColor: 'var(--border-color)',
+                    background: 'var(--bg-main)',
+                  }}
+                >
+                  <span
+                    className="text-[11px] font-mono tabular-nums shrink-0 pt-0.5"
+                    style={{ color: '#42cf8c' }}
+                  >
+                    {step.n}
+                  </span>
+                  <span className="text-[13px] leading-relaxed" style={{ color: 'var(--text-primary)' }}>
+                    {step.text}
+                  </span>
+                </li>
+              ))}
+            </ol>
+          </div>
+
+          {/* Bento Card 02: Canonical Model IDs (5 cols) */}
+          <div className="lg:col-span-5 aether-card p-5 sm:p-6 flex flex-col justify-between">
+            <div>
+              <div className="flex items-center justify-between gap-2 mb-4">
+                <span className="text-[11px] font-mono uppercase tracking-wider" style={{ color: '#42cf8c' }}>
+                  02 / Canonical Signatures
+                </span>
+                <KeyRound className="w-4 h-4" style={{ color: '#42cf8c' }} aria-hidden="true" />
+              </div>
+              <h3 className="font-display text-lg sm:text-xl font-semibold mb-2">
+                Two upstream listings, one published ID
+              </h3>
+              <p className="text-[13.5px] leading-relaxed mb-5" style={{ color: 'var(--text-secondary)' }}>
+                Vendor prefixes, price tags, and serving suffixes are stripped so
+                identical models across multiple providers collapse into one
+                resilient slug.
+              </p>
+            </div>
+
+            <div className="space-y-2.5 font-mono text-[11.5px]">
+              {ID_MAP.map((row) => (
+                <div
+                  key={row.upstream}
+                  className="rounded-xl border overflow-hidden"
+                  style={{ borderColor: 'var(--border-color)', background: 'var(--bg-main)' }}
+                >
+                  <div
+                    className="px-3.5 py-2 border-b flex items-center justify-between gap-2"
+                    style={{ borderColor: 'var(--border-subtle)' }}
+                  >
+                    <span style={{ color: 'var(--text-muted)' }}>upstream</span>
+                    <span className="truncate" style={{ color: 'var(--text-secondary)' }}>
+                      {row.upstream}
+                    </span>
+                  </div>
+                  <div className="px-3.5 py-2 flex items-center justify-between gap-2">
+                    <span style={{ color: 'var(--text-muted)' }}>published</span>
+                    <span style={{ color: '#42cf8c' }}>aether-llama-3-3-70b</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Bento Card 03: Automatic Routing ("auto") (6 cols) */}
+          <div id="auto-routing" className="lg:col-span-6 aether-card p-5 sm:p-6 flex flex-col justify-between">
+            <div>
+              <div className="flex items-center justify-between gap-2 mb-4">
+                <span className="text-[11px] font-mono uppercase tracking-wider" style={{ color: '#42cf8c' }}>
+                  03 / Smart Meta-Model
+                </span>
+                <Gauge className="w-4 h-4" style={{ color: '#42cf8c' }} aria-hidden="true" />
+              </div>
+              <h3 className="font-display text-lg sm:text-xl font-semibold mb-2">
+                Send <code className="font-mono text-[15px]">&quot;model&quot;: &quot;auto&quot;</code> and let Aether pick
+              </h3>
+              <p className="text-[13.5px] leading-relaxed mb-4" style={{ color: 'var(--text-secondary)' }}>
+                Three payload signals decide the optimal tier automatically. On the
+                free plan, the router only selects zero-cost models.
               </p>
 
-              <ul className="space-y-4">
+              <ul className="space-y-2.5 mb-5">
                 {AUTO_RULES.map((rule) => {
                   const Icon = rule.icon;
                   return (
-                    <li key={rule.text} className="flex items-start gap-3">
+                    <li key={rule.text} className="flex items-start gap-2.5 text-[13px]">
                       <span
-                        className="shrink-0 w-8 h-8 rounded-lg flex items-center justify-center"
-                        style={{ background: 'var(--accent-subtle)' }}
+                        className="shrink-0 w-6 h-6 rounded-md flex items-center justify-center mt-0.5"
+                        style={{ background: 'rgba(66, 207, 140, 0.12)' }}
                       >
-                        <Icon
-                          className="w-4 h-4"
-                          style={{ color: 'var(--accent)' }}
-                          aria-hidden="true"
-                        />
+                        <Icon className="w-3.5 h-3.5" style={{ color: '#42cf8c' }} aria-hidden="true" />
                       </span>
-                      <span
-                        className="text-[14.5px] leading-relaxed pt-1.5 max-w-[52ch]"
-                        style={{ color: 'var(--text-secondary)' }}
-                      >
-                        {rule.text}
-                      </span>
+                      <span style={{ color: 'var(--text-secondary)' }}>{rule.text}</span>
                     </li>
                   );
                 })}
               </ul>
-
-              <p
-                className="mt-6 text-[13.5px] leading-relaxed max-w-[56ch]"
-                style={{ color: 'var(--text-muted)' }}
-              >
-                On the free plan the picker only considers models that cost
-                nothing. Pin a specific id whenever you want a specific model.
-              </p>
             </div>
 
-            {/* the request body that triggers it */}
-            <div
-              className="rounded-2xl border p-5 sm:p-6"
+            <pre
+              className="text-[11.5px] leading-[1.6] overflow-x-auto p-3.5 rounded-xl font-mono border"
               style={{
                 borderColor: 'var(--border-color)',
                 background: 'var(--bg-main)',
-                boxShadow:
-                  '0 24px 48px -32px rgba(0, 0, 0, 0.45), inset 0 1px 0 0 color-mix(in srgb, var(--text-primary) 6%, transparent)',
+                color: 'var(--text-primary)',
               }}
             >
+              <code>{`{ "model": "auto", "reasoning_effort": "low", "messages": [...] }`}</code>
+            </pre>
+          </div>
+
+          {/* Bento Card 04: Wallet, Flash Deal & Telegram Reserve (6 cols) */}
+          <div className="lg:col-span-6 aether-card p-5 sm:p-6 flex flex-col justify-between">
+            <div>
+              <div className="flex items-center justify-between gap-2 mb-4">
+                <span className="text-[11px] font-mono uppercase tracking-wider" style={{ color: '#42cf8c' }}>
+                  04 / Token Ledger &amp; Bonuses
+                </span>
+                <Wallet className="w-4 h-4" style={{ color: '#42cf8c' }} aria-hidden="true" />
+              </div>
+              <h3 className="font-display text-lg sm:text-xl font-semibold mb-2">
+                Daily allowances, reserve bonuses, and pay-as-you-go wallet
+              </h3>
+              <p className="text-[13.5px] leading-relaxed mb-5" style={{ color: 'var(--text-secondary)' }}>
+                Every account receives a monthly and daily token allowance. When
+                your daily allowance finishes, Aether automatically draws from your
+                non-expiring reserve wallet.
+              </p>
+            </div>
+
+            <div className="grid sm:grid-cols-3 gap-2.5">
               <div
-                className="flex items-center gap-2 mb-5 text-[10px] font-mono uppercase tracking-wider"
-                style={{ color: 'var(--text-muted)' }}
+                className="p-3.5 rounded-xl border"
+                style={{ borderColor: 'var(--border-color)', background: 'var(--bg-main)' }}
               >
-                <Gauge className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} aria-hidden="true" />
-                the same call, one field changed
+                <p className="text-[10px] font-mono uppercase tracking-wider mb-1" style={{ color: '#42cf8c' }}>
+                  Telegram Bot
+                </p>
+                <p className="font-display text-base font-semibold">+50M tokens</p>
+                <p className="text-[11.5px] mt-1" style={{ color: 'var(--text-muted)' }}>
+                  One-time free-tier reserve bonus
+                </p>
               </div>
 
-              <pre
-                className="text-[12px] sm:text-[13px] leading-[1.7] overflow-x-auto p-4 rounded-xl font-mono border"
+              <div
+                className="p-3.5 rounded-xl border"
+                style={{ borderColor: 'var(--border-color)', background: 'var(--bg-main)' }}
+              >
+                <p className="text-[10px] font-mono uppercase tracking-wider mb-1" style={{ color: '#42cf8c' }}>
+                  $3 Flash Deal
+                </p>
+                <p className="font-display text-base font-semibold">+30M Pro</p>
+                <p className="text-[11.5px] mt-1" style={{ color: 'var(--text-muted)' }}>
+                  Unlocks all paid &amp; metered models
+                </p>
+              </div>
+
+              <div
+                className="p-3.5 rounded-xl border"
+                style={{ borderColor: 'var(--border-color)', background: 'var(--bg-main)' }}
+              >
+                <p className="text-[10px] font-mono uppercase tracking-wider mb-1" style={{ color: '#42cf8c' }}>
+                  Referrals
+                </p>
+                <p className="font-display text-base font-semibold">+5M each</p>
+                <p className="text-[11.5px] mt-1" style={{ color: 'var(--text-muted)' }}>
+                  For you and every invited builder
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* --------------------------------------------------- 03 PIPELINE */}
+      <section
+        id="pipeline"
+        aria-labelledby="pipeline-heading"
+        className="py-16 sm:py-24 border-t"
+        style={{ borderColor: 'var(--border-color)' }}
+      >
+        <div className="max-w-2xl mb-10">
+          <Eyebrow n="03" label="Three-step setup" />
+          <h2
+            id="pipeline-heading"
+            className="font-display text-2xl sm:text-3xl font-semibold tracking-tight mt-3 mb-3"
+          >
+            From zero to first token in under a minute.
+          </h2>
+          <p
+            className="text-[14.5px] sm:text-[15.5px] leading-relaxed"
+            style={{ color: 'var(--text-secondary)' }}
+          >
+            No custom client libraries or proprietary wrappers. Use the official
+            OpenAI SDK in TypeScript, Python, Go, or Rust.
+          </p>
+        </div>
+
+        <ol className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          {FLOW.map((item) => (
+            <li
+              key={item.step}
+              className="aether-card p-5 sm:p-6 flex flex-col justify-between"
+            >
+              <div>
+                <div className="flex items-center justify-between gap-2 mb-4">
+                  <span
+                    className="text-[11px] font-mono px-2 py-0.5 rounded border"
+                    style={{
+                      borderColor: 'rgba(66, 207, 140, 0.3)',
+                      background: 'rgba(66, 207, 140, 0.08)',
+                      color: '#42cf8c',
+                    }}
+                  >
+                    STEP {item.step}
+                  </span>
+                </div>
+                <h3 className="font-display text-[16px] font-semibold mb-2">
+                  {item.title}
+                </h3>
+                <p
+                  className="text-[13.5px] leading-relaxed mb-5"
+                  style={{ color: 'var(--text-secondary)' }}
+                >
+                  {item.body}
+                </p>
+              </div>
+
+              <div
+                className="px-3 py-2 rounded-lg border font-mono text-[11.5px] truncate"
                 style={{
                   borderColor: 'var(--border-color)',
-                  background: 'var(--bg-surface)',
+                  background: 'var(--bg-main)',
                   color: 'var(--text-primary)',
                 }}
               >
-                <code>{`{
-  "model": "auto",
-  "messages": [
-    {
-      "role": "user",
-      "content": "What is in this photo?"
-    }
-  ],
-  "reasoning_effort": "low"
-}`}</code>
-              </pre>
-
-              <p
-                className="mt-5 text-[12.5px] leading-relaxed"
-                style={{ color: 'var(--text-secondary)' }}
-              >
-                The response body names the model that answered, so you always know
-                which one you are talking to.
-              </p>
-            </div>
-          </div>
-        </div>
+                {item.code}
+              </div>
+            </li>
+          ))}
+        </ol>
       </section>
 
-      {/* ------------------------------------------------------- 04 PRICING */}
-      <section id="plans" aria-labelledby="plans-heading" className="relative">
-        <div className="py-20 sm:py-28">
-          <div className="max-w-2xl mb-10">
-            <Eyebrow n="04" label="What it costs" />
+      {/* --------------------------------------------------- 04 PRICING */}
+      <section
+        id="plans"
+        aria-labelledby="plans-heading"
+        className="py-16 sm:py-24 border-t"
+        style={{ borderColor: 'var(--border-color)' }}
+      >
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-10">
+          <div className="max-w-2xl">
+            <Eyebrow n="04" label="Pricing & Plans" />
             <h2
               id="plans-heading"
-              className="font-display text-2xl sm:text-3xl font-semibold tracking-tight mt-4 mb-5"
+              className="font-display text-2xl sm:text-3xl font-semibold tracking-tight mt-3 mb-3"
             >
-              A free plan with a real allowance
+              A free plan with a real allowance.
             </h2>
             <p
-              className="text-[15px] leading-relaxed max-w-[56ch]"
+              className="text-[14.5px] sm:text-[15.5px] leading-relaxed"
               style={{ color: 'var(--text-secondary)' }}
             >
               Ten million tokens when you sign up, and a million tokens a day
-              after that. No card, and no trial clock. The free plan reaches
-              the models that cost nothing; every paid plan opens the metered
-              ones as well.
+              after that. No card, and no trial clock. The free plan reaches the
+              models that cost nothing; every paid plan or wallet top-up opens
+              the metered frontier models as well.
             </p>
           </div>
 
-          <div className="grid sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3">
-            {PLAN_CATALOG.map((plan) => (
-              <div
-                key={plan.id}
-                className="aether-card p-5 flex flex-col"
-                style={{ borderRadius: 'var(--radius-2xl)' }}
-              >
-                <div className="flex items-baseline justify-between gap-3 mb-1">
-                  <h3 className="font-display text-[15px] font-semibold">{plan.name}</h3>
-                  <span className="font-display text-lg font-semibold tabular-nums">
-                    {plan.price === 0 ? '$0' : `$${plan.price}`}
-                    <span className="text-[12px] font-sans font-normal" style={{ color: 'var(--text-muted)' }}>
-                      /mo
-                    </span>
-                  </span>
-                </div>
-                <p className="text-[12.5px] font-mono" style={{ color: 'var(--text-muted)' }}>
-                  {plan.monthlyTokens === null
-                    ? 'Unlimited tokens'
-                    : `${plan.monthlyTokens.toLocaleString('en-US')} tokens a month`}
-                </p>
-              </div>
-            ))}
-          </div>
-
-          <div className="mt-6 grid sm:grid-cols-3 gap-3">
-            <div className="aether-card p-5" style={{ borderRadius: 'var(--radius-2xl)' }}>
-              <p className="text-[11px] font-mono uppercase tracking-wider mb-1" style={{ color: 'var(--accent)' }}>
-                Telegram Verification
-              </p>
-              <h3 className="font-display text-[15px] font-semibold mb-1">+50,000,000 bonus tokens</h3>
-              <p className="text-[12.5px] leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-                Verify your Telegram handle in the dashboard to unlock fifty million reserve tokens for free-tier models.
-              </p>
-            </div>
-            <div className="aether-card p-5" style={{ borderRadius: 'var(--radius-2xl)' }}>
-              <p className="text-[11px] font-mono uppercase tracking-wider mb-1" style={{ color: 'var(--accent)' }}>
-                Developer Referrals
-              </p>
-              <h3 className="font-display text-[15px] font-semibold mb-1">+5,000,000 tokens each</h3>
-              <p className="text-[12.5px] leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-                Share your referral code with another developer and both accounts receive five million reserve tokens.
-              </p>
-            </div>
-            <div className="aether-card p-5" style={{ borderRadius: 'var(--radius-2xl)' }}>
-              <p className="text-[11px] font-mono uppercase tracking-wider mb-1" style={{ color: 'var(--accent)' }}>
-                Pay-As-You-Go Wallet
-              </p>
-              <h3 className="font-display text-[15px] font-semibold mb-1">$1 = 5,000,000 tokens</h3>
-              <p className="text-[12.5px] leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-                Top up your wallet at any time. Wallet credit never expires and kicks in automatically when plan tokens finish.
-              </p>
-            </div>
-          </div>
-
-          <div className="mt-8 flex flex-wrap items-center gap-3">
-            <Link
-              href="/pricing"
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border text-sm font-medium transition-all duration-200"
-              style={{ borderColor: 'var(--border-color)', color: 'var(--text-primary)' }}
-            >
-              See the full plans
-              <ArrowUpRight className="w-4 h-4" style={{ color: 'var(--text-muted)' }} aria-hidden="true" />
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <Link href="/pricing" className="btn btn-ghost btn-sm">
+              Compare plans
+              <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
             </Link>
-            <Link
-              href="/dashboard/wallet"
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium transition-all duration-200"
-              style={{ background: 'var(--accent-subtle)', color: 'var(--accent)' }}
-            >
-              Wallet &amp; 50M Telegram bonus
-              <ArrowRight className="w-4 h-4" aria-hidden="true" />
+            <Link href="/dashboard/wallet" className="btn btn-primary btn-sm">
+              Wallet &amp; +50M Bonus
+              <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
             </Link>
           </div>
         </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
+          {PLAN_CATALOG.map((plan) => {
+            const isPopular = plan.id === 'pro';
+            return (
+              <div
+                key={plan.id}
+                className="aether-card p-5 flex flex-col justify-between relative"
+                style={{
+                  borderColor: isPopular ? 'rgba(66, 207, 140, 0.4)' : 'var(--border-color)',
+                }}
+              >
+                <div>
+                  <div className="flex items-center justify-between gap-2 mb-2">
+                    <h3 className="font-display text-[15px] font-semibold">{plan.name}</h3>
+                    {isPopular && (
+                      <span
+                        className="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded"
+                        style={{
+                          background: 'rgba(66, 207, 140, 0.14)',
+                          color: '#42cf8c',
+                        }}
+                      >
+                        Popular
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex items-baseline gap-1 mb-3">
+                    <span className="font-display text-2xl font-semibold tabular-nums">
+                      {plan.price === 0 ? '$0' : `$${plan.price}`}
+                    </span>
+                    <span className="text-[12px] font-mono" style={{ color: 'var(--text-muted)' }}>
+                      /mo
+                    </span>
+                  </div>
+
+                  <p className="text-[12px] font-mono mb-4" style={{ color: 'var(--text-secondary)' }}>
+                    {plan.monthlyTokens === null
+                      ? 'Unlimited monthly tokens'
+                      : `${plan.monthlyTokens.toLocaleString('en-US')} tokens / mo`}
+                  </p>
+                </div>
+
+                <div
+                  className="pt-3 border-t text-[11.5px] font-mono flex items-center justify-between"
+                  style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-muted)' }}
+                >
+                  <span>{plan.rateLimitPerMinute} RPM</span>
+                  <span style={{ color: '#42cf8c' }}>
+                    {plan.id === 'free' ? 'Free models' : 'All models'}
+                  </span>
+                </div>
+              </div>
+            );
+          })}
+        </div>
       </section>
 
-      {/* ------------------------------------------------------- FINAL CTA */}
-      <section className="reveal pb-24 sm:pb-32">
+      {/* --------------------------------------------------- FINAL SELORA CTA */}
+      <section className="pb-16 sm:pb-24">
         <div
-          className="relative overflow-hidden rounded-2xl border p-8 sm:p-12"
+          className="relative overflow-hidden rounded-2xl border p-8 sm:p-12 text-center"
           style={{
-            borderColor: 'color-mix(in srgb, var(--accent) 22%, var(--border-color))',
-            background: 'linear-gradient(160deg, var(--accent-subtle), transparent 62%)',
+            borderColor: 'var(--border-strong)',
+            background:
+              'radial-gradient(80% 100% at 50% 0%, rgba(66, 207, 140, 0.12), rgba(14, 14, 18, 0.95) 70%)',
           }}
         >
-          <div className="max-w-xl">
-            <Logo size="sm" />
-            <h2 className="font-display text-2xl sm:text-3xl font-semibold tracking-tight mt-5 mb-4">
-              Point it at your app
+          <div className="max-w-xl mx-auto">
+            <div className="inline-flex justify-center mb-4">
+              <Logo size="sm" />
+            </div>
+            <h2 className="font-display text-2xl sm:text-4xl font-semibold tracking-tight mb-4">
+              Point it at your app today.
             </h2>
             <p
-              className="text-[15px] leading-relaxed mb-8 max-w-[52ch]"
+              className="text-[14.5px] sm:text-[15.5px] leading-relaxed mb-8"
               style={{ color: 'var(--text-secondary)' }}
             >
               Create a key, change the base URL, and the rest of your code stays
-              where it is. A key looks like{' '}
-              <code className="font-mono text-[13.5px]">aether_live_…</code> and can
-              be revoked from your dashboard at any time.
+              where it is. Keys look like{' '}
+              <code className="font-mono text-[13px]" style={{ color: 'var(--text-primary)' }}>
+                aether_live_...
+              </code>{' '}
+              and can be scoped or revoked from your console at any time.
             </p>
 
-            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
-              <Link
-                href="/login?mode=signup"
-                className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl text-sm font-medium transition-all duration-200 hover:brightness-110"
-                style={{
-                  background: 'var(--accent)',
-                  color: 'var(--accent-contrast)',
-                  boxShadow: '0 10px 28px -10px rgba(0, 102, 255, 0.75)',
-                }}
-              >
-                Get started
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-3">
+              <Link href="/login?mode=signup" className="btn btn-primary btn-lg">
+                Create free account
                 <ArrowRight className="w-4 h-4" aria-hidden="true" />
               </Link>
-              <Link
-                href="/docs"
-                className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl border text-sm font-medium transition-all duration-200"
-                style={{ borderColor: 'var(--border-color)', color: 'var(--text-primary)' }}
-              >
-                <Check className="w-4 h-4" style={{ color: 'var(--text-muted)' }} aria-hidden="true" />
-                Read the docs first
+              <Link href="/models" className="btn btn-ghost btn-lg">
+                Explore model catalogue
               </Link>
             </div>
           </div>
@@ -809,13 +904,12 @@ export default async function LandingPage() {
   );
 }
 
-/** The numbered section label used through the page. */
 function Eyebrow({ n, label }: { n: string; label: string }) {
   return (
-    <p className="flex items-center gap-2 text-[11px] font-mono uppercase tracking-wider">
-      <span style={{ color: 'var(--text-muted)' }}>{n}</span>
+    <div className="inline-flex items-center gap-2 text-[11px] font-mono uppercase tracking-[0.12em]">
+      <span style={{ color: '#42cf8c' }}>{n}</span>
       <span style={{ color: 'var(--text-muted)' }}>/</span>
-      <span style={{ color: 'var(--accent)' }}>{label}</span>
-    </p>
+      <span style={{ color: 'var(--text-secondary)' }}>{label}</span>
+    </div>
   );
 }

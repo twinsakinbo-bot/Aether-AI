@@ -1205,6 +1205,7 @@ export async function syncCatalog(): Promise<{
     );
   }
 
+  invalidateCatalogCache();
   return { added, updated, disabled, perProvider: discovery.perProvider };
 }
 
@@ -1312,6 +1313,7 @@ async function bootstrapCatalogIfEmpty(): Promise<void> {
   bootstrapInFlight = (async () => {
     try {
       const result = await syncCatalog();
+      invalidateCatalogCache();
       console.log(
         `[Gateway] Catalogue bootstrapped: ${result.added} added, ${result.updated} updated, ${result.disabled} disabled.`
       );
@@ -1325,19 +1327,32 @@ async function bootstrapCatalogIfEmpty(): Promise<void> {
   await bootstrapInFlight.catch(() => undefined);
 }
 
+type CatalogRows = Awaited<ReturnType<typeof fetchCatalogFromDb>>;
+const CATALOG_CACHE_TTL_MS = 30_000;
+let catalogCache: { enabled: CatalogRows | null; all: CatalogRows | null; expiresAt: number } = {
+  enabled: null,
+  all: null,
+  expiresAt: 0,
+};
+
+export function invalidateCatalogCache(): void {
+  catalogCache = { enabled: null, all: null, expiresAt: 0 };
+}
+
+async function fetchCatalogFromDb(includeDisabled?: boolean) {
+  return prisma.gatewayModel.findMany({
+    where: includeDisabled ? {} : { isEnabled: true },
+    orderBy: [{ sortOrder: 'asc' }, { displayName: 'asc' }],
+    include: {
+      provider: {
+        select: { name: true, displayName: true, type: true, isEnabled: true },
+      },
+    },
+  });
+}
+
 /**
  * Marks a provider as unable to serve a published model.
- *
- * A provider can list a model and still refuse it. A gateway on a free tier
- * lists every model it knows about and refuses the paid ones, and every
- * request for one of them paid for a rejected call before it reached a
- * backend that could serve it. Marking the offering keeps that from
- * happening on every request.
- *
- * The model stays in the catalogue. What the providers list is what the
- * catalogue publishes, and a refusal at request time is not a withdrawal.
- * The automatic picker skips a model no provider can serve, so it is not
- * picked for a request that would fail.
  */
 export async function markOfferingUnavailable(
   modelId: string,
@@ -1348,6 +1363,7 @@ export async function markOfferingUnavailable(
       where: { modelId, providerId, isLive: true },
       data: { isLive: false },
     });
+    invalidateCatalogCache();
   } catch {
     // Failing to tidy the catalogue must not fail the request.
   }
@@ -1355,18 +1371,29 @@ export async function markOfferingUnavailable(
 
 /** The published catalogue, joined with its provider. */
 export async function listCatalog(options?: { includeDisabled?: boolean }) {
-  // Kick off a build when the catalogue is empty, without blocking the read.
-  void bootstrapCatalogIfEmpty();
+  const includeDisabled = Boolean(options?.includeDisabled);
+  const isTest = Boolean(process.env.VITEST);
 
-  return prisma.gatewayModel.findMany({
-    where: options?.includeDisabled ? {} : { isEnabled: true },
-    orderBy: [{ sortOrder: 'asc' }, { displayName: 'asc' }],
-    include: {
-      provider: {
-        select: { name: true, displayName: true, type: true, isEnabled: true },
-      },
-    },
-  });
+  if (!isTest && Date.now() < catalogCache.expiresAt) {
+    const cached = includeDisabled ? catalogCache.all : catalogCache.enabled;
+    if (cached) return cached;
+  }
+
+  // Kick off a build when the catalogue is empty, without blocking the read.
+  if (!catalogCache.enabled?.length) {
+    void bootstrapCatalogIfEmpty();
+  }
+
+  const rows = await fetchCatalogFromDb(includeDisabled);
+  if (!isTest && rows.length > 0) {
+    if (includeDisabled) {
+      catalogCache.all = rows;
+    } else {
+      catalogCache.enabled = rows;
+    }
+    catalogCache.expiresAt = Date.now() + CATALOG_CACHE_TTL_MS;
+  }
+  return rows;
 }
 /** One catalogue entry by its published slug. */
 export async function getModelBySlug(slug: string) {

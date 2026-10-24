@@ -269,21 +269,28 @@ export async function seedProvidersFromEnv(): Promise<void> {
   }
 }
 
+let cachedAll: ProviderRecord[] | null = null;
+let cachedAllAt = 0;
+
 /** Drops the in-process cache so the next read hits the database. */
 export function invalidateProviderCache(): void {
   cached = null;
   cachedAt = 0;
+  cachedAll = null;
+  cachedAllAt = 0;
 }
 
 /** Forces a fresh read from the database, bypassing the in-process cache. */
 export async function refreshProviders(): Promise<ProviderRecord[]> {
-  cached = null;
-  cachedAt = 0;
+  invalidateProviderCache();
   return listProviders();
 }
 
 /** All provider rows, enabled or not, ordered by priority. */
 export async function listProviders(): Promise<ProviderRecord[]> {
+  if (!process.env.VITEST && cachedAll && Date.now() - cachedAllAt < 30_000) {
+    return cachedAll;
+  }
   const rows = await prisma.provider.findMany({
     orderBy: [{ priority: 'asc' }, { isSystem: 'asc' }, { createdAt: 'asc' }],
     select: {
@@ -299,7 +306,12 @@ export async function listProviders(): Promise<ProviderRecord[]> {
       isSystem: true,
     },
   });
-  return rows.map(withDecryptedKey);
+  const decrypted = rows.map(withDecryptedKey);
+  if (!process.env.VITEST) {
+    cachedAll = decrypted;
+    cachedAllAt = Date.now();
+  }
+  return decrypted;
 }
 
 /** Enabled provider rows, cached briefly so hot paths do not hammer the DB. */
