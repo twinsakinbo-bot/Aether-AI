@@ -1,24 +1,28 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { ArrowRight, Check, CircleAlert, ShieldCheck, Activity, Zap, Cpu, Radio } from 'lucide-react';
+import {
+  ArrowRight,
+  Check,
+  CircleAlert,
+  ShieldCheck,
+  Activity,
+  Zap,
+  Cpu,
+  Radio,
+  Layers,
+  Sparkles,
+} from 'lucide-react';
 import { GatewayShell } from '@/components/site/GatewayShell';
 import { readStatus } from '@/lib/gateway/status';
+import { ProviderMark } from '@/components/admin/ProviderMark';
 
 export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
   title: 'System Status · Real-Time Gateway Telemetry',
   description:
-    'Live operational status of the Aether AI gateway: model availability, request success rate, p50/p95 latency, and 7-day traffic reliability.',
+    'Live operational status of the Aether AI gateway: model availability, request success rate, p50/p95 latency, upstream backend health, and 7-day traffic reliability.',
 };
-
-/**
- * The status page.
- *
- * It reports the gateway, not the backends behind it. How many models are
- * live, whether requests are going through, and how fast they come back. The
- * suppliers are the operator's business.
- */
 
 function formatNumber(value: number): string {
   return new Intl.NumberFormat('en-US').format(Math.round(value));
@@ -77,13 +81,13 @@ export default async function StatusPage() {
     {
       label: 'Requests, 24 hours',
       value: formatCompact(status.requests24h),
-      hint: 'metered across all routes',
+      hint: status.tokens24h > 0 ? `${formatCompact(status.tokens24h)} tokens processed` : 'metered across all routes',
       icon: Activity,
     },
     {
       label: 'Success rate',
       value: `${(status.successRate * 100).toFixed(1)}%`,
-      hint: 'rolling 24-hour window',
+      hint: status.failovers24h > 0 ? `${status.failovers24h} failover recoveries` : 'rolling 24-hour window',
       icon: ShieldCheck,
     },
     {
@@ -94,45 +98,12 @@ export default async function StatusPage() {
     },
   ];
 
-  const subsystems = [
-    {
-      name: 'Chat Completions API',
-      route: 'POST /api/v1/chat/completions',
-      latency: formatLatency(status.p50LatencyMs),
-      state: down ? 'Outage' : degraded ? 'Degraded' : 'Operational',
-    },
-    {
-      name: 'Anthropic Messages Wire API',
-      route: 'POST /api/v1/messages',
-      latency: formatLatency(status.p50LatencyMs),
-      state: down ? 'Outage' : degraded ? 'Degraded' : 'Operational',
-    },
-    {
-      name: 'Automatic Multi-Tier Failover Router',
-      route: 'model: "auto" & fallback ladder',
-      latency: '< 4 ms overhead',
-      state: down ? 'Outage' : 'Operational',
-    },
-    {
-      name: 'Model Catalog & Live Discovery',
-      route: 'GET /api/v1/models',
-      latency: 'Cached · Instant',
-      state: down ? 'Outage' : 'Operational',
-    },
-    {
-      name: 'Multimodal Speech, Image & Video Pipeline',
-      route: '/api/v1/images · /api/v1/audio · /api/v1/videos',
-      latency: 'Async & Stream',
-      state: down ? 'Outage' : 'Operational',
-    },
-  ];
-
   const peak = status.daily.reduce((max, day) => Math.max(max, day.requests), 0);
 
   return (
     <GatewayShell width="wide">
       <div className="pt-12 sm:pt-20 pb-24 sm:pb-32">
-        {/* Cinematic Status Hero Banner */}
+        {/* Status Hero Banner */}
         <div
           className="rounded-3xl border p-6 sm:p-10 mb-10 relative overflow-hidden"
           style={{
@@ -237,17 +208,22 @@ export default async function StatusPage() {
           })}
         </div>
 
-        {/* Subsystem Uptime Matrix */}
+        {/* Subsystem Uptime Matrix (with Real 24h Hourly Bars) */}
         <section aria-labelledby="subsystems-heading" className="mb-10">
           <div className="flex items-center justify-between mb-4">
-            <h2
-              id="subsystems-heading"
-              className="font-display text-lg font-semibold tracking-tight"
-            >
-              Gateway Subsystems
-            </h2>
+            <div>
+              <h2
+                id="subsystems-heading"
+                className="font-display text-lg font-semibold tracking-tight"
+              >
+                Gateway Subsystems
+              </h2>
+              <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                Live latency and hourly health distribution over the past 24 hours
+              </p>
+            </div>
             <span className="text-xs font-mono" style={{ color: 'var(--text-muted)' }}>
-              30-interval health strip
+              24-hour hourly health strip
             </span>
           </div>
 
@@ -255,7 +231,7 @@ export default async function StatusPage() {
             className="rounded-2xl border divide-y overflow-hidden"
             style={{ borderColor: 'var(--border-color)', background: 'var(--bg-surface)' }}
           >
-            {subsystems.map((sub) => (
+            {status.subsystems.map((sub) => (
               <div
                 key={sub.name}
                 className="p-4 sm:px-6 sm:py-4 flex flex-col md:flex-row md:items-center justify-between gap-4"
@@ -266,7 +242,12 @@ export default async function StatusPage() {
                     <span
                       className="w-2 h-2 rounded-full shrink-0"
                       style={{
-                        background: down ? '#ef4444' : degraded ? '#f59e0b' : 'var(--accent)',
+                        background:
+                          sub.state === 'Outage'
+                            ? '#ef4444'
+                            : sub.state === 'Degraded'
+                            ? '#f59e0b'
+                            : 'var(--accent)',
                       }}
                     />
                     <p className="font-medium text-sm">{sub.name}</p>
@@ -277,37 +258,59 @@ export default async function StatusPage() {
                 </div>
 
                 <div className="flex items-center justify-between md:justify-end gap-4">
-                  {/* 24 visual uptime bars */}
-                  <div className="hidden sm:flex items-center gap-1" aria-hidden="true">
-                    {Array.from({ length: 24 }).map((_, idx) => (
-                      <span
-                        key={idx}
-                        className="w-1.5 h-5 rounded-sm"
-                        style={{
-                          background: down
-                            ? '#ef4444'
-                            : degraded && idx === 23
-                              ? '#f59e0b'
-                              : 'var(--accent)',
-                          opacity: 0.75 + (idx % 3) * 0.08,
-                        }}
-                      />
-                    ))}
+                  {/* Real 24-hour visual uptime strip */}
+                  <div className="hidden sm:flex items-center gap-1" aria-label="Hourly uptime strip">
+                    {sub.hourlyUptime.map((bucket, idx) => {
+                      const isIdle = bucket.status === 'idle';
+                      const isOk = bucket.status === 'ok';
+                      const isDegraded = bucket.status === 'degraded';
+                      const isError = bucket.status === 'error';
+
+                      const barBg = isError
+                        ? '#ef4444'
+                        : isDegraded
+                        ? '#f59e0b'
+                        : isOk
+                        ? 'var(--accent)'
+                        : 'color-mix(in srgb, var(--accent) 30%, transparent)';
+
+                      const tooltipText = isIdle
+                        ? `Hour ${bucket.hour}:00 UTC · System idle (0 req)`
+                        : `Hour ${bucket.hour}:00 UTC · ${bucket.requests} requests · ${bucket.errors} errors (${((1 - bucket.errors / bucket.requests) * 100).toFixed(0)}% ok)`;
+
+                      return (
+                        <span
+                          key={idx}
+                          title={tooltipText}
+                          className="w-1.5 h-5 rounded-sm cursor-help transition-all hover:scale-110"
+                          style={{
+                            background: barBg,
+                            opacity: isIdle ? 0.35 : isError ? 1 : 0.9,
+                          }}
+                        />
+                      );
+                    })}
                   </div>
 
                   <span className="font-mono text-xs tabular-nums" style={{ color: 'var(--text-muted)' }}>
-                    {sub.latency}
+                    {formatLatency(sub.p50LatencyMs)}
                   </span>
 
                   <span
                     className="text-[11px] font-mono font-medium px-2.5 py-1 rounded-full"
                     style={{
-                      background: down
-                        ? 'rgba(239, 68, 68, 0.12)'
-                        : degraded
+                      background:
+                        sub.state === 'Outage'
+                          ? 'rgba(239, 68, 68, 0.12)'
+                          : sub.state === 'Degraded'
                           ? 'rgba(245, 158, 11, 0.12)'
                           : 'var(--accent-subtle)',
-                      color: down ? '#ef4444' : degraded ? '#f59e0b' : 'var(--accent)',
+                      color:
+                        sub.state === 'Outage'
+                          ? '#ef4444'
+                          : sub.state === 'Degraded'
+                          ? '#f59e0b'
+                          : 'var(--accent)',
                     }}
                   >
                     {sub.state}
@@ -318,6 +321,109 @@ export default async function StatusPage() {
           </div>
         </section>
 
+        {/* Upstream Providers & Backends Real Health Section */}
+        {status.providers.length > 0 && (
+          <section aria-labelledby="providers-heading" className="mb-10">
+            <div className="flex items-center justify-between mb-4">
+              <div>
+                <h2
+                  id="providers-heading"
+                  className="font-display text-lg font-semibold tracking-tight"
+                >
+                  Active Upstream Backends &amp; Inference Providers
+                </h2>
+                <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                  Live health probe status, latency, and 24-hour metered traffic per backend
+                </p>
+              </div>
+              <span className="text-xs font-mono" style={{ color: 'var(--text-muted)' }}>
+                {status.providers.filter((p) => p.status === 'HEALTHY').length} of {status.providers.length} healthy
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+              {status.providers.map((p) => {
+                const isHealthy = p.status === 'HEALTHY';
+                const isDegraded = p.status === 'DEGRADED';
+                const statusColor = isHealthy ? 'var(--accent)' : isDegraded ? '#f59e0b' : '#ef4444';
+                const statusBg = isHealthy
+                  ? 'var(--accent-subtle)'
+                  : isDegraded
+                  ? 'rgba(245, 158, 11, 0.12)'
+                  : 'rgba(239, 68, 68, 0.12)';
+
+                return (
+                  <div
+                    key={p.name}
+                    className="rounded-2xl border p-4 flex flex-col justify-between gap-3.5 transition-all"
+                    style={{
+                      borderColor: 'var(--border-color)',
+                      background: 'var(--bg-surface)',
+                    }}
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <ProviderMark name={p.name} displayName={p.displayName} size={30} />
+                        <div className="min-w-0">
+                          <p className="font-semibold text-sm truncate">{p.displayName}</p>
+                          <p className="font-mono text-[11px] truncate" style={{ color: 'var(--text-muted)' }}>
+                            {p.name}
+                          </p>
+                        </div>
+                      </div>
+                      <span
+                        className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-mono font-medium shrink-0"
+                        style={{ background: statusBg, color: statusColor }}
+                      >
+                        <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ background: statusColor }} />
+                        {p.status}
+                      </span>
+                    </div>
+
+                    <div
+                      className="grid grid-cols-3 gap-2 pt-2.5 text-center text-[10px] font-mono border-t"
+                      style={{ borderColor: 'var(--border-subtle)' }}
+                    >
+                      <div>
+                        <span className="block text-[9px] uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
+                          Probe Latency
+                        </span>
+                        <span className="font-semibold mt-0.5 block" style={{ color: 'var(--text-primary)' }}>
+                          {p.latencyMs > 0 ? `${p.latencyMs} ms` : '—'}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="block text-[9px] uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
+                          24h Traffic
+                        </span>
+                        <span className="font-semibold mt-0.5 block" style={{ color: 'var(--text-primary)' }}>
+                          {formatNumber(p.requests24h)} req
+                        </span>
+                      </div>
+                      <div>
+                        <span className="block text-[9px] uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
+                          Success Rate
+                        </span>
+                        <span
+                          className="font-semibold mt-0.5 block"
+                          style={{
+                            color:
+                              p.requests24h > 0 && p.successRate < 0.95
+                                ? '#f59e0b'
+                                : 'var(--text-primary)',
+                          }}
+                        >
+                          {p.requests24h > 0 ? `${(p.successRate * 100).toFixed(0)}%` : '100%'}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
         {/* 7-Day Traffic & Reliability Timeline */}
         <section aria-labelledby="traffic-heading" className="mb-12">
           <div className="flex items-center justify-between mb-4">
@@ -325,7 +431,7 @@ export default async function StatusPage() {
               id="traffic-heading"
               className="font-display text-lg font-semibold tracking-tight"
             >
-              Traffic & Reliability · Last 7 Days
+              Traffic &amp; Reliability · Last 7 Days
             </h2>
             <span className="text-xs font-mono" style={{ color: 'var(--text-muted)' }}>
               UTC daily rollup
@@ -358,7 +464,7 @@ export default async function StatusPage() {
                       <span
                         className="flex-1 h-7 rounded-lg overflow-hidden p-0.5"
                         style={{ background: 'var(--bg-main)', border: '1px solid var(--border-subtle)' }}
-                        title={`${day.requests} requests, ${day.errors} errors`}
+                        title={`${day.requests} requests, ${day.errors} errors, ${formatNumber(day.tokens)} tokens`}
                       >
                         <span
                           className="block h-full rounded-md transition-all"
