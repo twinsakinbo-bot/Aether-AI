@@ -3,8 +3,16 @@
 import { useEffect } from 'react';
 import { getSupabase, isSupabaseConfigured } from '@/lib/supabase/client';
 import { saveUserProfile } from '@/lib/auth/user-context';
+import { SITE_URL } from '@/lib/config/site';
 
-const CANONICAL_PROD_ORIGIN = 'https://obasi-ai.vercel.app';
+const CANONICAL_PROD_ORIGIN = SITE_URL;
+const CANONICAL_HOST = (() => {
+  try {
+    return new URL(SITE_URL).hostname;
+  } catch {
+    return 'obasi-ai.vercel.app';
+  }
+})();
 
 export function BuildGuard() {
   useEffect(() => {
@@ -20,7 +28,7 @@ export function BuildGuard() {
     if (hasOAuthHash || hasOAuthCode) {
       const host = window.location.hostname;
       const isLocal = host === 'localhost' || host === '127.0.0.1';
-      const isCanonicalProd = host === 'obasi-ai.vercel.app';
+      const isCanonicalProd = host === CANONICAL_HOST || host === 'obasi-ai.vercel.app';
 
       if (!isLocal && !isCanonicalProd) {
         window.location.replace(`${CANONICAL_PROD_ORIGIN}/dashboard${search}${hash}`);
