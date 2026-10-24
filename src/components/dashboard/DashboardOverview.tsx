@@ -201,6 +201,26 @@ export function DashboardOverview() {
         </div>
 
         <div className="flex items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => {
+              if (typeof window !== 'undefined') {
+                window.dispatchEvent(new CustomEvent('aether:open-announcements'));
+              }
+            }}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-semibold transition-all hover:opacity-95"
+            style={{
+              borderColor: 'rgba(16, 185, 129, 0.4)',
+              background: 'rgba(16, 185, 129, 0.12)',
+              color: '#10b981',
+            }}
+          >
+            <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+            56 Models Live
+            <span className="px-1.5 py-0.2 rounded text-[9.5px] bg-[#10b981]/25 font-bold uppercase tracking-wider">
+              New
+            </span>
+          </button>
           <Link
             href="/chat"
             className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border text-xs font-medium transition-colors hover:bg-[var(--bg-surface)]"

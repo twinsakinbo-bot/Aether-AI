@@ -7,6 +7,7 @@ import {
   Activity,
   BookOpen,
   CreditCard,
+  Gift,
   KeyRound,
   Layers,
   LayoutDashboard,
@@ -52,21 +53,21 @@ const WORKSPACE_ITEMS = [
 const API_ITEMS = [
   { label: 'API Keys', href: '/dashboard/api-keys', icon: KeyRound },
   { label: 'Usage & Logs', href: '/dashboard/usage', icon: Activity },
-  { label: 'Wallet & Rewards', href: '/dashboard/wallet', icon: Wallet },
+  { label: 'Wallet & Billing', href: '/dashboard/wallet', icon: Wallet },
+  { label: 'Free Rewards', href: '/dashboard/rewards', icon: Gift },
   { label: 'Docs', href: '/docs', icon: BookOpen },
 ];
 
 const PERSONAL_ITEMS = [
   { label: 'Settings', href: '/dashboard/settings', icon: Settings },
-  { label: 'Billing', href: '/billing', icon: CreditCard },
   { label: 'Admin', href: '/admin', icon: ShieldCheck, adminOnly: true },
 ];
 
 const MOBILE_TABS = [
   { label: 'Overview', href: '/dashboard', icon: LayoutDashboard },
   { label: 'Chat', href: '/chat', icon: MessageSquare },
-  { label: 'Usage', href: '/dashboard/usage', icon: Activity },
   { label: 'Wallet', href: '/dashboard/wallet', icon: Wallet },
+  { label: 'Rewards', href: '/dashboard/rewards', icon: Gift },
   { label: 'Settings', href: '/dashboard/settings', icon: Settings },
 ];
 
@@ -238,6 +239,39 @@ export function AppSidebar() {
           {section('API & Telemetry', API_ITEMS)}
           {section('Account', PERSONAL_ITEMS)}
 
+          {collapsed ? (
+            <button
+              type="button"
+              onClick={() => {
+                if (typeof window !== 'undefined') {
+                  window.dispatchEvent(new CustomEvent('aether:open-announcements'));
+                }
+              }}
+              title="Announcements & Live Models"
+              className="w-full flex items-center justify-center p-2 rounded-xl text-[var(--text-secondary)] hover:text-[#42cf8c] hover:bg-[var(--bg-surface)] transition-colors"
+            >
+              <Sparkles className="w-4 h-4 text-[#42cf8c]" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                if (typeof window !== 'undefined') {
+                  window.dispatchEvent(new CustomEvent('aether:open-announcements'));
+                }
+              }}
+              className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-[12.5px] font-medium border border-[var(--border-color)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[#42cf8c] hover:border-[rgba(66,207,140,0.3)] transition-all text-left"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Sparkles className="w-3.5 h-3.5 text-[#42cf8c] shrink-0" />
+                <span className="truncate">Announcements</span>
+              </div>
+              <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-[#42cf8c]/15 text-[#42cf8c] shrink-0">
+                New
+              </span>
+            </button>
+          )}
+
           {collapsed ? null : (
             <div
               className="rounded-2xl border p-3.5 space-y-2.5"
@@ -247,14 +281,14 @@ export function AppSidebar() {
               }}
             >
               <div className="flex items-center gap-2 text-xs font-semibold" style={{ color: '#42cf8c' }}>
-                <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+                <Gift className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Free Token Rewards</span>
               </div>
               <p className="text-[11.5px] leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
                 Verify Telegram for +50M tokens or invite friends for +5M each.
               </p>
               <Link
-                href="/dashboard/wallet"
+                href="/dashboard/rewards"
                 className="block w-full text-center py-1.5 px-3 rounded-xl text-xs font-semibold transition-opacity hover:opacity-90"
                 style={{ background: '#42cf8c', color: '#06120c' }}
               >

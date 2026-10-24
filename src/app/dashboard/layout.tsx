@@ -3,6 +3,7 @@ import { AppShell } from '@/components/app/AppShell';
 import { DashboardSessionProvider } from '@/components/dashboard/DashboardSessionProvider';
 import { AuthGate } from '@/components/dashboard/AuthGate';
 import { BuildGuard } from '@/components/gateway/BuildGuard';
+import { ModelAnnouncementModal } from '@/components/dashboard/ModelAnnouncementModal';
 
 export const metadata: Metadata = {
   title: 'Dashboard',
@@ -25,6 +26,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   return (
     <DashboardSessionProvider>
       <BuildGuard />
+      <ModelAnnouncementModal />
       <AppShell fill={false}>
         <div className="w-full max-w-6xl mx-auto px-5 sm:px-8 py-6 sm:py-8">
           <AuthGate>{children}</AuthGate>
