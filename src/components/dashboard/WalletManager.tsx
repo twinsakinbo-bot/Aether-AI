@@ -51,9 +51,18 @@ export function WalletManager() {
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
-  // Top-up state (Card payments closed; verified voucher required)
+  // Top-up state (Card payments closed; verified voucher or instant crypto)
   const [selectedCents, setSelectedCents] = useState<number>(300);
+  const [isCustomAmount, setIsCustomAmount] = useState<boolean>(false);
+  const [customDollars, setCustomDollars] = useState<string>('');
   const [voucherCode, setVoucherCode] = useState<string>('');
+
+  const parsedCustom = parseFloat(customDollars);
+  const effectiveCents = isCustomAmount && Number.isFinite(parsedCustom) && parsedCustom > 0
+    ? Math.max(100, Math.min(100_000, Math.round(parsedCustom * 100)))
+    : selectedCents;
+  const effectiveDollars = effectiveCents / 100;
+  const calculatedTokens = effectiveCents === 300 ? 30_000_000 : effectiveCents * 50_000;
 
   // Referral state
   const [referralInput, setReferralInput] = useState('');
@@ -173,7 +182,7 @@ export function WalletManager() {
         headers: authHeaders(),
         body: JSON.stringify({
           action: 'topup',
-          amountCents: selectedCents,
+          amountCents: effectiveCents,
           paymentMethod: 'voucher',
           reference: voucherCode.trim(),
         }),
@@ -182,9 +191,8 @@ export function WalletManager() {
       if (!res.ok) throw new Error(payload.error || 'Top-up failed.');
       setState(payload.data);
       setVoucherCode('');
-      const tokensAdded = selectedCents === 300 ? 30_000_000 : selectedCents * 50_000;
       setSuccess(
-        `Added $${(selectedCents / 100).toFixed(2)} (+${formatTokens(tokensAdded)} tokens & metered model access) to your wallet and usage quota.`
+        `Added $${effectiveDollars.toFixed(2)} (+${formatTokens(calculatedTokens)} tokens & metered model access) to your wallet and usage quota.`
       );
     } catch (err: unknown) {
       setError((err as Error).message);
@@ -196,6 +204,10 @@ export function WalletManager() {
   const handleCryptoCheckout = async (dollars: number) => {
     setError(null);
     setSuccess(null);
+    if (!Number.isFinite(dollars) || dollars < 1 || dollars > 1000) {
+      setError('Amount must be between $1.00 and $1,000.00.');
+      return;
+    }
     setBusyAction('crypto');
     try {
       const res = await fetch('/api/wallet', {
@@ -361,12 +373,16 @@ export function WalletManager() {
 
             <div className="mt-5 grid grid-cols-2 gap-2.5">
               {TOPUP_PRESETS.map((preset) => {
-                const active = selectedCents === preset.cents;
+                const active = !isCustomAmount && selectedCents === preset.cents;
                 return (
                   <button
                     key={preset.cents}
                     type="button"
-                    onClick={() => setSelectedCents(preset.cents)}
+                    onClick={() => {
+                      setIsCustomAmount(false);
+                      setCustomDollars('');
+                      setSelectedCents(preset.cents);
+                    }}
                     className={`relative flex flex-col items-start rounded-xl border p-3 text-left transition-all ${
                       active
                         ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--fg)]'
@@ -385,6 +401,63 @@ export function WalletManager() {
                   </button>
                 );
               })}
+            </div>
+
+            {/* Custom Amount Input */}
+            <div className="mt-3">
+              <div className="flex items-center justify-between mb-1.5">
+                <label
+                  htmlFor="custom-topup-amount"
+                  className="text-[11px] font-medium uppercase tracking-wider text-[var(--fg-subtle)]"
+                >
+                  Or enter custom amount ($USD)
+                </label>
+                {isCustomAmount && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsCustomAmount(false);
+                      setCustomDollars('');
+                      setSelectedCents(300);
+                    }}
+                    className="text-[11px] font-medium text-[var(--accent)] hover:underline"
+                  >
+                    Reset to presets
+                  </button>
+                )}
+              </div>
+              <div className="relative flex items-center">
+                <span className="absolute left-3 text-xs font-semibold text-[var(--fg-muted)]">$</span>
+                <input
+                  id="custom-topup-amount"
+                  type="number"
+                  min="1"
+                  max="1000"
+                  step="any"
+                  placeholder="e.g. 15, 25, 50, 100"
+                  value={customDollars}
+                  onChange={(e) => {
+                    const str = e.target.value;
+                    setCustomDollars(str);
+                    const val = parseFloat(str);
+                    if (Number.isFinite(val) && val > 0) {
+                      setIsCustomAmount(true);
+                    } else if (!str) {
+                      setIsCustomAmount(false);
+                    }
+                  }}
+                  className={`w-full rounded-xl border pl-7 pr-28 py-2 text-xs text-[var(--fg)] placeholder:text-[var(--fg-subtle)] transition-colors focus:border-[var(--accent)] focus:outline-none ${
+                    isCustomAmount
+                      ? 'border-[var(--accent)] bg-[var(--accent-soft)]/20'
+                      : 'border-[var(--border)] bg-[var(--surface-raised)]'
+                  }`}
+                />
+                <span className="absolute right-3 text-[11px] text-[var(--fg-muted)] font-mono pointer-events-none">
+                  {isCustomAmount && Number.isFinite(parsedCustom) && parsedCustom >= 1
+                    ? `+${formatTokens(calculatedTokens)} tokens`
+                    : '$1.00 min'}
+                </span>
+              </div>
             </div>
 
             <div className="mt-4 space-y-2">
@@ -416,13 +489,13 @@ export function WalletManager() {
             <button
               type="button"
               disabled={busyAction === 'crypto'}
-              onClick={() => handleCryptoCheckout(selectedCents / 100)}
+              onClick={() => handleCryptoCheckout(effectiveDollars)}
               className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent)] px-4 py-2.5 text-sm font-semibold text-[var(--accent-contrast)] transition-transform hover:scale-[1.01] active:scale-[0.98] disabled:opacity-50 shadow-sm"
             >
               <Zap className="h-4 w-4" />
               {busyAction === 'crypto'
                 ? 'Opening checkout...'
-                : `Pay $${(selectedCents / 100).toFixed(2)} with Crypto (USDT / BTC / ETH)`}
+                : `Pay $${effectiveDollars.toFixed(2)} with Crypto (USDT / BTC / ETH)`}
             </button>
 
             {voucherCode.trim() ? (
