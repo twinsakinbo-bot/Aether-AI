@@ -117,7 +117,7 @@ export function PlaygroundClient({ models: initialModels }: { models: Playground
   const [prompt, setPrompt] = useState('');
   const [systemPrompt, setSystemPrompt] = useState('');
   const [temperature, setTemperature] = useState<number>(0.7);
-  const [maxTokens, setMaxTokens] = useState<number>(4096);
+  const [maxTokens, setMaxTokens] = useState<number>(16384);
   const [showSystemDrawer, setShowSystemDrawer] = useState<boolean>(false);
   const [showEndpoints, setShowEndpoints] = useState<boolean>(false);
   const [modelModalOpen, setModelModalOpen] = useState<boolean>(false);
@@ -234,9 +234,13 @@ export function PlaygroundClient({ models: initialModels }: { models: Playground
     try {
       const prefModel = localStorage.getItem('aether.pref.model');
       const prefTemp = localStorage.getItem('aether.pref.temperature');
+      const prefMaxTokens = localStorage.getItem('aether.pref.maxTokens');
       if (!searchParams.get('model') && prefModel) setModel(prefModel);
       if (prefTemp && Number.isFinite(parseFloat(prefTemp))) {
         setTemperature(parseFloat(prefTemp));
+      }
+      if (prefMaxTokens && Number.isFinite(parseInt(prefMaxTokens, 10))) {
+        setMaxTokens(parseInt(prefMaxTokens, 10));
       }
     } catch {
       // Ignore storage errors
@@ -663,7 +667,10 @@ export function PlaygroundClient({ models: initialModels }: { models: Playground
                 }}
               >
                 <Sliders className="w-3.5 h-3.5" aria-hidden="true" />
-                <span className="hidden sm:inline">System prompt</span>
+                <span className="hidden sm:inline">Parameters &amp; System</span>
+                <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-white/5 border border-white/10 text-[var(--text-muted)]">
+                  {maxTokens >= 1024 ? `${Math.round(maxTokens / 1024)}k` : maxTokens}
+                </span>
               </button>
             )}
 
@@ -735,17 +742,47 @@ export function PlaygroundClient({ models: initialModels }: { models: Playground
                 >
                   <div className="flex items-center justify-between text-[10px] font-mono uppercase mb-1">
                     <span style={{ color: 'var(--text-muted)' }}>Max Tokens</span>
-                    <span>{maxTokens}</span>
+                    <span className="font-mono font-semibold">{maxTokens.toLocaleString()}</span>
                   </div>
                   <input
                     type="range"
-                    min={256}
-                    max={16384}
-                    step={256}
+                    min={1024}
+                    max={32768}
+                    step={1024}
                     value={maxTokens}
-                    onChange={(e) => setMaxTokens(parseInt(e.target.value, 10))}
+                    onChange={(e) => {
+                      const val = parseInt(e.target.value, 10);
+                      setMaxTokens(val);
+                      try {
+                        localStorage.setItem('aether.pref.maxTokens', String(val));
+                      } catch {}
+                    }}
                     className="w-full accent-[#42cf8c]"
                   />
+                  <div className="flex items-center justify-between gap-1 mt-2">
+                    {[4096, 8192, 16384, 32768].map((t) => (
+                      <button
+                        key={t}
+                        type="button"
+                        onClick={() => {
+                          setMaxTokens(t);
+                          try {
+                            localStorage.setItem('aether.pref.maxTokens', String(t));
+                          } catch {}
+                        }}
+                        className={`px-2 py-0.5 text-[10px] font-mono rounded border transition-colors ${
+                          maxTokens === t
+                            ? 'border-[#42cf8c] text-[#42cf8c] bg-[#42cf8c]/10'
+                            : 'border-[var(--border-color)] text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                        }`}
+                      >
+                        {t >= 1024 ? `${t / 1024}k` : t}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="text-[10px] mt-1.5 leading-snug" style={{ color: 'var(--text-muted)' }}>
+                    Reasoning models (GLM, DeepSeek R1) reserve tokens for internal thinking. 16k+ is recommended to prevent response truncation.
+                  </p>
                 </div>
               </div>
             </div>

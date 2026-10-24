@@ -113,8 +113,10 @@ export abstract class BaseOpenAIProvider implements AIProvider {
     const openAITools = options?.tools && this.supportsTools() ? toOpenAITools(options.tools) : undefined;
 
     const controller = new AbortController();
-    const timeoutMs = options?.timeoutMs || 30_000;
+    const timeoutMs = options?.timeoutMs || 90_000;
     const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+
+    const targetOutputTokens = Math.max(options?.maxTokens ?? 16384, 16);
 
     try {
       const response = await fetch(this.apiUrl, {
@@ -137,10 +139,9 @@ export abstract class BaseOpenAIProvider implements AIProvider {
           stop: options?.stop,
           response_format: options?.responseFormat,
           reasoning_effort: options?.reasoningEffort,
-          // A few providers refuse an output limit below sixteen. Asking for
-          // fewer is not useful, and the request is worth completing rather
-          // than rejecting.
-          max_tokens: Math.max(options?.maxTokens ?? 8192, 16),
+          // Support high output limits and reasoning models (GLM, DeepSeek R1, o1)
+          max_tokens: targetOutputTokens,
+          max_completion_tokens: targetOutputTokens,
           stream: false,
           tools: openAITools,
           tool_choice: openAITools ? (options?.toolChoice ?? 'auto') : undefined,
@@ -227,8 +228,10 @@ export abstract class BaseOpenAIProvider implements AIProvider {
     const openAITools = options?.tools && this.supportsTools() ? toOpenAITools(options.tools) : undefined;
 
     const controller = new AbortController();
-    const timeoutMs = options?.timeoutMs || 30_000;
+    const timeoutMs = options?.timeoutMs || 120_000;
     const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+
+    const targetOutputTokens = Math.max(options?.maxTokens ?? 16384, 16);
 
     let response: Response;
     try {
@@ -252,10 +255,9 @@ export abstract class BaseOpenAIProvider implements AIProvider {
           stop: options?.stop,
           response_format: options?.responseFormat,
           reasoning_effort: options?.reasoningEffort,
-          // A few providers refuse an output limit below sixteen. Asking for
-          // fewer is not useful, and the request is worth completing rather
-          // than rejecting.
-          max_tokens: Math.max(options?.maxTokens ?? 8192, 16),
+          // Support high output limits and reasoning models (GLM, DeepSeek R1, o1)
+          max_tokens: targetOutputTokens,
+          max_completion_tokens: targetOutputTokens,
           stream: true,
           // Without this the provider sends no usage block, and a streamed
           // request would be metered as zero tokens.

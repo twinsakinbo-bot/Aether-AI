@@ -193,7 +193,8 @@ export async function POST(req: NextRequest) {
   const isAuto = requested === 'auto' || requested === 'aether-auto';
   const options = {
     temperature: typeof body.temperature === 'number' ? body.temperature : undefined,
-    maxTokens: typeof body.maxTokens === 'number' ? body.maxTokens : undefined,
+    maxTokens: typeof body.maxTokens === 'number' ? body.maxTokens : 16384,
+    timeoutMs: 120_000,
     allowSubstitute: isAuto,
   };
 
