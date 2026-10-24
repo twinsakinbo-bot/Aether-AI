@@ -27,6 +27,7 @@ import { planCanUsePaidModels as planReachesPaidModels } from '@/lib/gateway/usa
 import { PlaygroundSidebar, type ConversationSummary, type PresetSummary } from './PlaygroundSidebar';
 import { ModelSelectorModal } from './ModelSelectorModal';
 import { VendorMark } from './VendorMark';
+import { Markdown } from './Markdown';
 
 export interface PlaygroundModel {
   slug: string;
@@ -958,15 +959,10 @@ export function PlaygroundClient({ models: initialModels }: { models: Playground
                               {copiedTurnIdx === idx ? 'Copied' : 'Copy'}
                             </button>
                           </div>
-                          <div className="text-sm leading-relaxed whitespace-pre-wrap">
-                            {turn.content}
-                            {streaming && idx === thread.length - 1 && (
-                              <span
-                                className="inline-block w-2 h-4 ml-1 align-text-bottom animate-pulse"
-                                style={{ background: '#42cf8c' }}
-                              />
-                            )}
-                          </div>
+                          <Markdown
+                            content={turn.content}
+                            streaming={streaming && idx === thread.length - 1}
+                          />
                         </div>
                       </div>
                     );

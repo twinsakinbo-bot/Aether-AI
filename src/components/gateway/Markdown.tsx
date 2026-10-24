@@ -1,39 +1,103 @@
 'use client';
 
+import React, { useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
 import rehypeHighlight from 'rehype-highlight';
-
-/**
- * Renders a model's answer.
- *
- * A model does not write plain text. It writes markdown, with headings, lists,
- * tables and code blocks, and the playground should show it that way instead
- * of as one long monospaced paragraph fetched with pre-wrap.
- */
+import { Copy, Check } from 'lucide-react';
+import 'katex/dist/katex.min.css';
+import 'highlight.js/styles/github-dark.css';
 
 interface MarkdownProps {
   content: string;
+  streaming?: boolean;
   dir?: 'auto' | 'ltr' | 'rtl';
 }
 
-export function Markdown({ content, dir = 'auto' }: MarkdownProps) {
+function extractText(node: React.ReactNode): string {
+  if (typeof node === 'string') return node;
+  if (typeof node === 'number') return String(node);
+  if (Array.isArray(node)) return node.map(extractText).join('');
+  if (React.isValidElement(node) && (node.props as { children?: React.ReactNode })?.children) {
+    return extractText((node.props as { children?: React.ReactNode }).children);
+  }
+  return '';
+}
+
+function CodeBlock({
+  language,
+  children,
+  ...props
+}: {
+  language?: string;
+  children: React.ReactNode;
+  [key: string]: unknown;
+}) {
+  const [copied, setCopied] = useState(false);
+
+  const onCopy = () => {
+    const text = extractText(children).replace(/\n$/, '');
+    navigator.clipboard.writeText(text);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
+
+  return (
+    <div className="relative my-3 rounded-xl border border-[var(--border-color)] bg-[#0d1117] text-[#c9d1d9] overflow-hidden font-mono text-xs">
+      <div className="flex items-center justify-between px-3.5 py-1.5 bg-[#161b22] border-b border-[#30363d] text-[#8b949e] text-[11px] select-none">
+        <span className="font-semibold uppercase tracking-wider">{language || 'code'}</span>
+        <button
+          type="button"
+          onClick={onCopy}
+          className="inline-flex items-center gap-1.5 py-0.5 px-2 rounded-md hover:bg-[#21262d] hover:text-[#c9d1d9] transition-colors"
+          title="Copy code"
+        >
+          {copied ? (
+            <>
+              <Check className="w-3.5 h-3.5 text-emerald-400" />
+              <span className="text-emerald-400 font-sans">Copied</span>
+            </>
+          ) : (
+            <>
+              <Copy className="w-3.5 h-3.5" />
+              <span className="font-sans">Copy</span>
+            </>
+          )}
+        </button>
+      </div>
+      <div className="p-3.5 overflow-x-auto text-xs leading-relaxed">
+        <code className={language ? `language-${language} hljs` : 'hljs'} {...props}>
+          {children}
+        </code>
+      </div>
+    </div>
+  );
+}
+
+export function Markdown({ content, streaming = false, dir = 'auto' }: MarkdownProps) {
+  if (!content && streaming) {
+    return (
+      <span
+        className="inline-block w-2 h-4 align-text-bottom animate-pulse"
+        style={{ background: '#42cf8c' }}
+      />
+    );
+  }
+
   return (
     <div className="md-body text-sm leading-relaxed" style={{ color: 'var(--text-primary)' }} dir={dir}>
       <ReactMarkdown
         remarkPlugins={[remarkGfm, remarkMath]}
         rehypePlugins={[rehypeHighlight, rehypeKatex]}
         components={{
-          // A code block gets a heading with the language on it, so the
-          // purpose of the block is clear and the copy affordance is where a
-          // reader expects it.
           pre({ children }) {
-            return <pre className="md-pre">{children}</pre>;
+            return <div className="md-pre-wrap">{children}</div>;
           },
           code({ className, children, ...props }) {
-            const isBlock = /language-/.test(className || '');
+            const match = /language-(\w+)/.exec(className || '');
+            const isBlock = Boolean(match) || (Boolean(className) && className!.includes('hljs'));
             if (!isBlock) {
               return (
                 <code className="md-code-inline" {...props}>
@@ -42,9 +106,9 @@ export function Markdown({ content, dir = 'auto' }: MarkdownProps) {
               );
             }
             return (
-              <code className={className} {...props}>
+              <CodeBlock language={match ? match[1] : ''} {...props}>
                 {children}
-              </code>
+              </CodeBlock>
             );
           },
           a({ children, href }) {
@@ -65,6 +129,12 @@ export function Markdown({ content, dir = 'auto' }: MarkdownProps) {
       >
         {content}
       </ReactMarkdown>
+      {streaming && (
+        <span
+          className="inline-block w-2 h-4 ml-1 align-text-bottom animate-pulse"
+          style={{ background: '#42cf8c' }}
+        />
+      )}
     </div>
   );
 }

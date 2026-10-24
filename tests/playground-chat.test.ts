@@ -58,6 +58,10 @@ describe('the playground keeps the conversation', () => {
   it('shows how many tokens the conversation has used', () => {
     expect(client).toMatch(/tokens in this chat/);
   });
+
+  it('renders assistant messages as rich Markdown rather than plain pre-wrap', () => {
+    expect(client).toMatch(/<Markdown\s+content=\{turn\.content\}/);
+  });
 });
 
 describe('the conversation store', () => {
