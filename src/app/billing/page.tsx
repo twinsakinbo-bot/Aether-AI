@@ -128,17 +128,15 @@ export default function BillingPage() {
         body: JSON.stringify({ planId: plan.id }),
       });
       const payload: unknown = await res.json();
-      const mode = readString(payload, 'mode');
       const error = readString(payload, 'error');
-      if (mode === 'demo') {
-        setState(upgradePlan(plan.id));
-        setMessage(readString(payload, 'message') ?? 'Plan updated locally.');
-      } else if (error) {
-        setMessage(error);
-      }
+      setMessage(
+        error ??
+          'Online card payments are currently closed. Claim +50M tokens via Telegram Verification or +5M per Referral in your Wallet.'
+      );
     } catch {
-      setState(upgradePlan(plan.id));
-      setMessage('Plan updated locally (demo mode).');
+      setMessage(
+        'Online card payments are currently closed. Claim +50M tokens via Telegram Verification or +5M per Referral in your Wallet.'
+      );
     }
   };
 
@@ -201,10 +199,13 @@ export default function BillingPage() {
               color: 'var(--text-secondary)',
             }}
           >
-            Demo mode: payments are simulated locally. Add{' '}
-            <code className="font-mono text-[12px]">STRIPE_SECRET_KEY</code> and{' '}
-            <code className="font-mono text-[12px]">NEXT_PUBLIC_STRIPE_ENABLED=true</code>{' '}
-            for live billing.
+            Online card payments are currently closed to prevent unverified charges. You can unlock{' '}
+            <strong className="text-[var(--fg)]">+50,000,000 tokens</strong> via Telegram Verification
+            and <strong className="text-[var(--fg)]">+5,000,000 tokens</strong> per referral in{' '}
+            <Link href="/dashboard/wallet" className="underline font-medium" style={{ color: 'var(--accent)' }}>
+              Wallet &amp; Rewards
+            </Link>
+            .
           </div>
         )}
 

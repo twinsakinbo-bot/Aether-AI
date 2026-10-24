@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { Send, Square, Sparkles, RotateCcw } from 'lucide-react';
+import { Send, Square, Sparkles, RotateCcw, Code2, Copy, Check, AlertTriangle } from 'lucide-react';
 import { getSession } from '@/lib/supabase/client';
 import { planCanUsePaidModels as planReachesPaidModels } from '@/lib/gateway/usage';
 import { PlaygroundSidebar, type ConversationSummary, type PresetSummary } from './PlaygroundSidebar';
@@ -18,11 +18,61 @@ import { PlaygroundSidebar, type ConversationSummary, type PresetSummary } from 
 export interface PlaygroundModel {
   slug: string;
   displayName: string;
+  description?: string | null;
   tier: string;
   isFree: boolean;
+  contextWindow?: number;
+  maxOutputTokens?: number;
+  inputPricePerMillion?: number;
+  outputPricePerMillion?: number;
+  capabilities?: string[];
   /** chat, image, speech, transcription, video. */
   kind?: string;
   vendor?: string | null;
+}
+
+const GATEWAY_ENDPOINTS = [
+  {
+    method: 'POST',
+    path: '/api/v1/chat/completions',
+    label: 'OpenAI Chat Completions (Streaming, Tools, Vision)',
+  },
+  {
+    method: 'POST',
+    path: '/api/v1/messages',
+    label: 'Anthropic Messages API (Claude SDK / Claude Code)',
+  },
+  {
+    method: 'GET',
+    path: '/api/v1/models',
+    label: 'Model Catalog & Live Metadata',
+  },
+  {
+    method: 'POST',
+    path: '/api/v1/images/generations',
+    label: 'Image Generation (FLUX / DALL-E)',
+  },
+  {
+    method: 'POST',
+    path: '/api/v1/audio/speech',
+    label: 'Text-to-Speech Synthesis',
+  },
+  {
+    method: 'POST',
+    path: '/api/v1/audio/transcriptions',
+    label: 'Audio Transcription (Whisper)',
+  },
+  {
+    method: 'POST',
+    path: '/api/v1/videos/generations',
+    label: 'Video Generation',
+  },
+];
+
+function formatContextCompact(tokens?: number): string {
+  if (!tokens || tokens <= 0) return '32K';
+  if (tokens >= 1_000_000) return `${Number((tokens / 1_000_000).toFixed(1))}M`;
+  return `${Math.round(tokens / 1_000)}K`;
 }
 
 /**
@@ -67,6 +117,10 @@ export function PlaygroundClient({ models: initialModels }: { models: Playground
   const [model, setModel] = useState(searchParams.get('model') || 'auto');
   const [prompt, setPrompt] = useState('');
   const [systemPrompt, setSystemPrompt] = useState('');
+  const [temperature, setTemperature] = useState<number>(0.7);
+  const [maxTokens, setMaxTokens] = useState<number>(4096);
+  const [showEndpoints, setShowEndpoints] = useState<boolean>(false);
+  const [copiedSnippet, setCopiedSnippet] = useState<boolean>(false);
   const [thread, setThread] = useState<ChatTurn[]>([]);
   const [response, setResponse] = useState('');
   const [streaming, setStreaming] = useState(false);
@@ -170,26 +224,31 @@ export function PlaygroundClient({ models: initialModels }: { models: Playground
       fetchConversations();
       fetchPresets();
 
-      // The plan decides which models the account may call. A free account
-      // only reaches the free models, so the list is narrowed to match
-      // instead of offering something the gateway will refuse.
+      // The plan or wallet balance decides which models the account may call.
       fetch('/api/usage?days=1&limit=1', {
         headers: { Authorization: `Bearer ${session.access_token}` },
       })
         .then((res) => (res.ok ? res.json() : null))
-        .then((body: { data?: { quota?: { planSlug?: string } } } | null) => {
-          const plan = body?.data?.quota?.planSlug;
-          if (plan && !planReachesPaidModels(plan)) {
-            setModels((current) => {
-              const freeList = current.filter((m) => m.isFree);
-              setModel((selected) => {
-                if (selected === 'auto') return 'auto';
-                return freeList.some((m) => m.slug === selected) ? selected : 'auto';
+        .then(
+          (
+            body: {
+              data?: { quota?: { planSlug?: string; walletBalanceCents?: number } };
+            } | null
+          ) => {
+            const plan = body?.data?.quota?.planSlug;
+            const walletBalance = body?.data?.quota?.walletBalanceCents ?? 0;
+            if (plan && !planReachesPaidModels(plan) && walletBalance <= 0) {
+              setModels((current) => {
+                const freeList = current.filter((m) => m.isFree);
+                setModel((selected) => {
+                  if (selected === 'auto') return 'auto';
+                  return freeList.some((m) => m.slug === selected) ? selected : 'auto';
+                });
+                return freeList;
               });
-              return freeList;
-            });
+            }
           }
-        })
+        )
         .catch(() => {
           // The plan lookup is a nicety. If it fails the server enforces the
           // rule anyway.
@@ -235,6 +294,8 @@ export function PlaygroundClient({ models: initialModels }: { models: Playground
           model,
           messages: nextMessages,
           systemPrompt: systemPrompt.trim() || undefined,
+          temperature,
+          maxTokens,
           conversationId: activeConversationId || undefined,
         }),
         signal: controller.signal,
@@ -518,17 +579,91 @@ export function PlaygroundClient({ models: initialModels }: { models: Playground
           );
         })}
 
-        {signedIn && (
+        <div className="ml-auto flex items-center gap-2">
           <button
             type="button"
-            onClick={() => setSidebarOpen((open) => !open)}
-            className="ml-auto mr-1 px-2.5 py-1.5 rounded-lg text-[12px] transition-colors"
-            style={{ color: 'var(--text-muted)' }}
+            onClick={() => setShowEndpoints((prev) => !prev)}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[12px] font-medium transition-colors"
+            style={{
+              borderColor: showEndpoints ? 'var(--accent)' : 'var(--border-color)',
+              background: showEndpoints ? 'var(--accent-subtle)' : 'var(--bg-surface)',
+              color: showEndpoints ? 'var(--text-primary)' : 'var(--text-secondary)',
+            }}
           >
-            {sidebarOpen ? 'Hide chats' : 'Show chats'}
+            <Code2 className="w-3.5 h-3.5" aria-hidden="true" />
+            Endpoints &amp; Code
           </button>
-        )}
+
+          {signedIn && (
+            <button
+              type="button"
+              onClick={() => setSidebarOpen((open) => !open)}
+              className="mr-1 px-2.5 py-1.5 rounded-lg text-[12px] transition-colors"
+              style={{ color: 'var(--text-muted)' }}
+            >
+              {sidebarOpen ? 'Hide chats' : 'Show chats'}
+            </button>
+          )}
+        </div>
       </div>
+
+      {showEndpoints && (
+        <div
+          className="mx-4 sm:mx-6 mt-4 rounded-2xl border p-4 sm:p-5 space-y-4"
+          style={{ borderColor: 'var(--border-color)', background: 'var(--bg-surface)' }}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-xs font-mono uppercase tracking-wider" style={{ color: 'var(--accent)' }}>
+                Gateway Endpoints &amp; Live Request Snippet
+              </h3>
+              <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                Explicitly chosen models never silently substitute a different model — if the model fails, the endpoint returns a clear error.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                const origin = typeof window !== 'undefined' ? window.location.origin : 'https://obasi-ai.vercel.app';
+                const snippet = `curl ${origin}/api/v1/chat/completions \\\n  -H "Authorization: Bearer aether_live_YOUR_KEY" \\\n  -H "Content-Type: application/json" \\\n  -d '${JSON.stringify({ model, temperature, max_tokens: maxTokens, messages: [{ role: 'user', content: prompt.trim() || 'Hello!' }] })}'`;
+                navigator.clipboard.writeText(snippet);
+                setCopiedSnippet(true);
+                setTimeout(() => setCopiedSnippet(false), 1800);
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-medium"
+              style={{ borderColor: 'var(--border-color)', color: 'var(--text-primary)' }}
+            >
+              {copiedSnippet ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+              {copiedSnippet ? 'Copied cURL' : `Copy cURL for ${model}`}
+            </button>
+          </div>
+
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2">
+            {GATEWAY_ENDPOINTS.map((ep) => (
+              <div
+                key={ep.path}
+                className="rounded-xl border px-3 py-2 text-xs"
+                style={{ borderColor: 'var(--border-color)', background: 'var(--bg-main)' }}
+              >
+                <div className="flex items-center gap-1.5 font-mono">
+                  <span
+                    className="px-1.5 py-0.5 rounded text-[10px] font-semibold"
+                    style={{ background: 'var(--accent-subtle)', color: 'var(--accent)' }}
+                  >
+                    {ep.method}
+                  </span>
+                  <span className="truncate font-semibold" style={{ color: 'var(--text-primary)' }}>
+                    {ep.path}
+                  </span>
+                </div>
+                <p className="mt-1 text-[11px] truncate" style={{ color: 'var(--text-muted)' }}>
+                  {ep.label}
+                </p>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       <div className="flex-1 min-h-0 grid lg:grid-cols-[280px_1fr] gap-6 p-4 sm:p-6 overflow-y-auto">
       {/* ------------------------------------------------------- controls */}
@@ -556,18 +691,92 @@ export function PlaygroundClient({ models: initialModels }: { models: Playground
             {modality === 'chat' && <option value="auto">Auto (gateway picks)</option>}
             {modelsForTab.map((m) => (
               <option key={m.slug} value={m.slug}>
-                {m.displayName}
+                {m.displayName} {m.isFree ? '· Free' : m.inputPricePerMillion ? `· $${m.inputPricePerMillion}/1M` : '· Pro'}
               </option>
             ))}
           </select>
-          <p className="text-[11px] mt-2.5 leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-            {modelsForTab.length === 0
-              ? `No ${modality} model is published yet.`
-              : modality === 'chat'
-                ? 'Auto lets the gateway choose a model based on the request.'
-                : `Only ${modality} models are listed here.`}
-          </p>
+          {(() => {
+            const activeModel = modelsForTab.find((m) => m.slug === model);
+            if (!activeModel) {
+              return (
+                <p className="text-[11px] mt-2.5 leading-relaxed" style={{ color: 'var(--text-muted)' }}>
+                  {modelsForTab.length === 0
+                    ? `No ${modality} model is published yet.`
+                    : modality === 'chat'
+                      ? 'Auto lets the gateway choose a model based on the request.'
+                      : `Only ${modality} models are listed here.`}
+                </p>
+              );
+            }
+            return (
+              <div className="mt-3 space-y-2 border-t pt-2.5" style={{ borderColor: 'var(--border-subtle)' }}>
+                <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono">
+                  <span
+                    className="px-1.5 py-0.5 rounded"
+                    style={{ background: 'var(--bg-main)', color: 'var(--text-secondary)' }}
+                  >
+                    {formatContextCompact(activeModel.contextWindow)} context
+                  </span>
+                  <span
+                    className="px-1.5 py-0.5 rounded"
+                    style={{
+                      background: activeModel.isFree ? 'var(--accent-subtle)' : 'var(--bg-main)',
+                      color: activeModel.isFree ? 'var(--accent)' : 'var(--text-primary)',
+                    }}
+                  >
+                    {activeModel.isFree
+                      ? 'Free tier'
+                      : `$${activeModel.inputPricePerMillion ?? 3}/$${activeModel.outputPricePerMillion ?? 15} per 1M`}
+                  </span>
+                </div>
+                {activeModel.description && (
+                  <p className="text-[11px] leading-relaxed" style={{ color: 'var(--text-muted)' }}>
+                    {activeModel.description}
+                  </p>
+                )}
+              </div>
+            );
+          })()}
         </div>
+
+        {modality === 'chat' && (
+          <div
+            className="rounded-2xl border p-4 space-y-3"
+            style={{ borderColor: 'var(--border-color)', background: 'var(--bg-surface)' }}
+          >
+            <div>
+              <div className="flex items-center justify-between text-[10px] font-mono uppercase tracking-wider mb-1">
+                <span style={{ color: 'var(--text-muted)' }}>Temperature</span>
+                <span style={{ color: 'var(--text-primary)' }}>{temperature.toFixed(1)}</span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={2}
+                step={0.1}
+                value={temperature}
+                onChange={(e) => setTemperature(parseFloat(e.target.value))}
+                className="w-full accent-[var(--accent)]"
+              />
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between text-[10px] font-mono uppercase tracking-wider mb-1">
+                <span style={{ color: 'var(--text-muted)' }}>Max Output Tokens</span>
+                <span style={{ color: 'var(--text-primary)' }}>{maxTokens.toLocaleString()}</span>
+              </div>
+              <input
+                type="range"
+                min={256}
+                max={16384}
+                step={256}
+                value={maxTokens}
+                onChange={(e) => setMaxTokens(parseInt(e.target.value, 10))}
+                className="w-full accent-[var(--accent)]"
+              />
+            </div>
+          </div>
+        )}
 
         {modality === 'chat' && (
           <div
@@ -668,12 +877,23 @@ export function PlaygroundClient({ models: initialModels }: { models: Playground
             )}
 
             {error && (
-              <p
-                className="mt-4 text-sm rounded-lg px-3 py-2"
-                style={{ background: 'var(--accent-subtle)', color: 'var(--text-primary)' }}
+              <div
+                role="alert"
+                className="mt-4 flex items-start gap-2.5 text-sm rounded-xl border px-3.5 py-3"
+                style={{
+                  borderColor: 'color-mix(in srgb, #ef4444 45%, var(--border-color))',
+                  background: 'rgba(239, 68, 68, 0.1)',
+                  color: 'var(--text-primary)',
+                }}
               >
-                {error}
-              </p>
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-red-400" aria-hidden="true" />
+                <div>
+                  <div className="font-semibold text-xs uppercase tracking-wider text-red-400 mb-0.5">
+                    Model Error ({model})
+                  </div>
+                  <div>{error}</div>
+                </div>
+              </div>
             )}
           </div>
 

@@ -3,6 +3,7 @@ import { AIProvider, AIResponse, AIStreamChunk, GenerationOptions, Message } fro
 import { PermanentProviderError, TemporaryProviderError, isRetryableError } from '@/lib/ai/errors';
 import { buildProviderClient, getProviderByName, decryptProviderKey } from './providers';
 import { markOfferingUnavailable } from './catalog';
+import { lookupKnownModel } from './model-intelligence';
 import { MediaKind, MediaResult, mediaCalls, readMediaResult } from './media';
 
 interface CircuitState {
@@ -105,14 +106,18 @@ function toResolvedModel(row: {
   providerId: string;
   provider: { name: string };
 }): ResolvedModel {
+  const intel = lookupKnownModel(row.upstreamModel || row.slug);
+  const explicitlyFreeVariant = /:free$/i.test((row.upstreamModel || '').trim());
+  const isFree = intel?.isPaidCommercial && !explicitlyFreeVariant ? false : row.isFree;
+
   return {
     slug: row.slug,
     displayName: row.displayName,
     tier: row.tier,
     capabilities: (row.capabilities || '').split(',').map((c) => c.trim()).filter(Boolean),
-    contextWindow: row.contextWindow,
-    maxOutputTokens: row.maxOutputTokens,
-    isFree: row.isFree,
+    contextWindow: row.contextWindow > 0 ? row.contextWindow : (intel?.contextWindow ?? 32768),
+    maxOutputTokens: row.maxOutputTokens > 0 ? row.maxOutputTokens : (intel?.maxOutputTokens ?? 4096),
+    isFree,
     providerName: row.provider.name,
     upstreamModel: row.upstreamModel,
     providerId: row.providerId,
@@ -206,6 +211,13 @@ export async function autoSelectModel(input: {
   const scored = eligible
     // A model whose provider is switched off cannot serve anything.
     .filter((row) => row.provider?.isEnabled !== false)
+    // Never auto-select a commercial paid model when prefersFree is true, even if an older DB row marked isFree=true.
+    .filter((row) => {
+      if (!input.prefersFree) return true;
+      const intel = lookupKnownModel(row.upstreamModel || row.slug);
+      const explicitlyFree = /:free$/i.test((row.upstreamModel || '').trim());
+      return !(intel?.isPaidCommercial && !explicitlyFree);
+    })
     // A model that no provider can serve is not a candidate. A provider that
     // refused it is recorded, and the model is only picked again when a
     // catalogue sync says otherwise. A model with no offering rows at all is
@@ -254,7 +266,11 @@ export async function autoSelectModel(input: {
  *
  * The first entry is the model exactly as requested. The rest are substitutes.
  */
-export async function resolveCandidates(model: ResolvedModel): Promise<RouteCandidate[]> {
+export async function resolveCandidates(
+  model: ResolvedModel,
+  options?: { allowSubstitute?: boolean }
+): Promise<RouteCandidate[]> {
+  const allowSubstitute = options?.allowSubstitute ?? true;
   const candidates: RouteCandidate[] = [];
   const seenProviders = new Set<string>();
 
@@ -339,12 +355,15 @@ export async function resolveCandidates(model: ResolvedModel): Promise<RouteCand
     await pushCandidate(primary as never, false);
   }
 
-  // 2. Another model of the same tier, cheapest first.
+  // 2. Another model of the same tier, cheapest first (only when substitution is allowed, e.g. `auto`).
   //
-  //    Only models that can answer a chat request are offered. A model that
-  //    cannot was never published for this, and offering one turned a working
-  //    request into a failure: the provider rejected it and the rejection is
-  //    not something another backend can fix.
+  //    When a caller explicitly chooses a specific model, allowSubstitute is false so
+  //    an error with the chosen model returns an immediate error instead of silently
+  //    switching to a different model.
+  if (!allowSubstitute) {
+    return candidates;
+  }
+
   const tierFallback = await prisma.gatewayModel.findMany({
     where: {
       isEnabled: true,
@@ -382,7 +401,9 @@ export async function routeGenerate(
   messages: Message[],
   options?: GenerationOptions
 ): Promise<RouteOutcome> {
-  const candidates = await resolveCandidates(model);
+  const candidates = await resolveCandidates(model, {
+    allowSubstitute: options?.allowSubstitute,
+  });
   if (candidates.length === 0) {
     throw new PermanentProviderError(
       `No provider is available to serve model "${model.slug}".`,
@@ -456,7 +477,9 @@ export async function* routeStream(
   messages: Message[],
   options?: GenerationOptions
 ): AsyncIterable<AIStreamChunk> {
-  const candidates = await resolveCandidates(model);
+  const candidates = await resolveCandidates(model, {
+    allowSubstitute: options?.allowSubstitute,
+  });
   if (candidates.length === 0) {
     yield { type: 'error', error: `No provider is available to serve model "${model.slug}".` };
     return;
@@ -521,7 +544,7 @@ export async function* routeStream(
         if (candidate.isSubstitute) continue;
         yield {
           type: 'error',
-          error: 'The model provider rejected the request.',
+          error: `Model "${model.slug}" returned an error${status ? ` (HTTP ${status})` : ''}: the model endpoint rejected the request.`,
           upstreamError: (err as Error).message,
           statusCode: status,
         };
@@ -530,11 +553,12 @@ export async function* routeStream(
     }
   }
 
+  const lastStatus = (lastError as { statusCode?: number } | undefined)?.statusCode;
   yield {
     type: 'error',
-    error: `No backend was able to serve "${model.slug}".`,
+    error: `Model "${model.slug}" returned an error${lastStatus ? ` (HTTP ${lastStatus})` : ''} and could not complete the request.`,
     upstreamError: lastError?.message,
-    statusCode: (lastError as { statusCode?: number } | undefined)?.statusCode ?? 503,
+    statusCode: lastStatus ?? 503,
   };
 }
 

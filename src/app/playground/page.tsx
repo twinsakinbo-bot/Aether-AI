@@ -17,8 +17,14 @@ export default async function PlaygroundPage() {
   const options = models.map((model) => ({
     slug: model.slug,
     displayName: model.displayName,
+    description: model.description,
     tier: model.tier,
     isFree: model.isFree,
+    contextWindow: model.contextWindow,
+    maxOutputTokens: model.maxOutputTokens,
+    inputPricePerMillion: model.inputPricePerMillion,
+    outputPricePerMillion: model.outputPricePerMillion,
+    capabilities: (model.capabilities || '').split(',').filter(Boolean),
     // The kind decides which tab the model belongs to. A chat tab that lists
     // an image model is a tab that offers a request the gateway will refuse.
     kind: model.kind,

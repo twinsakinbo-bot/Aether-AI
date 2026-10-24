@@ -8,7 +8,7 @@ import {
   routeStream,
   ResolvedModel,
 } from '@/lib/gateway/router';
-import { checkQuota, estimateRequestTokens, planCanUsePaidModels, rateLimitsFor, recordRequest } from '@/lib/gateway/usage';
+import { checkQuota, estimateRequestTokens, planCanUsePaidModels, rateLimitsFor, recordRequest, userHasWalletBalance } from '@/lib/gateway/usage';
 import { touchApiKey } from '@/lib/gateway/keys';
 import { resolvePlanId } from '@/lib/billing/plans';
 import { getClientIp, checkRateLimit } from '@/lib/security/rate-limiter';
@@ -264,13 +264,14 @@ export async function POST(req: NextRequest) {
     return errorResponse(`"${model.slug}" is not a chat model.`, 400);
   }
 
-  if (!model.isFree && !planCanUsePaidModels(plan)) {
+  const canUsePaid = planCanUsePaidModels(plan) || (await userHasWalletBalance(client.userId));
+  if (!model.isFree && !canUsePaid) {
     return NextResponse.json(
       {
         type: 'error',
         error: {
           type: 'invalid_request_error',
-          message: `"${model.slug}" is a metered model. Upgrade the plan to call it.`,
+          message: `"${model.slug}" is a metered model. Upgrade the plan or use wallet credits to call it.`,
         },
       },
       { status: 402 }
@@ -297,6 +298,7 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  const isAuto = requested === 'auto' || requested === 'aether-auto';
   const options = {
     temperature: typeof body.temperature === 'number' ? body.temperature : undefined,
     topP: typeof body.top_p === 'number' ? body.top_p : undefined,
@@ -305,6 +307,7 @@ export async function POST(req: NextRequest) {
     images: images.length > 0 ? images : undefined,
     tools: Array.isArray(body.tools) ? (body.tools as never[]) : undefined,
     toolChoice: body.tool_choice,
+    allowSubstitute: isAuto,
   };
 
   void touchApiKey(client.id);
@@ -414,7 +417,7 @@ export async function POST(req: NextRequest) {
       : 502;
 
     return errorResponse(
-      'The model could not be reached.',
+      `Model "${model.slug}" returned an error (HTTP ${status}) and could not complete the request.`,
       status,
       'api_error'
     );

@@ -125,10 +125,16 @@ export function UsageExplorer() {
 
   if (!data) return null;
 
+  const bonus = data.quota.bonusTokens ?? 0;
   const cards = [
+    {
+      label: 'Tokens remaining',
+      value: data.quota.remainingTokens === null ? 'Unlimited' : formatNumber(data.quota.remainingTokens),
+      hint: bonus > 0 ? `includes +${formatNumber(bonus)} wallet/bonus` : 'plan + wallet pool',
+    },
     { label: 'Tokens used', value: formatNumber(summary.totalTokens), hint: 'this month' },
-    { label: 'Requests', value: formatNumber(summary.totalRequests), hint: 'this month' },
-    { label: 'Errors', value: formatNumber(summary.errors), hint: 'last 30 days' },
+    { label: 'Wallet & bonus added', value: `+${formatNumber(bonus)}`, hint: 'from Telegram, referrals & top-ups' },
+    { label: 'Requests', value: formatNumber(summary.totalRequests), hint: `${formatNumber(summary.errors)} errors (30d)` },
     { label: 'Average latency', value: formatLatency(summary.averageLatency), hint: `last ${data.requests.length} requests` },
   ];
 
@@ -136,37 +142,36 @@ export function UsageExplorer() {
    * The windows the plan has, each with what is left in it.
    *
    * A plan can have a monthly allowance, a daily ceiling and a sign-up
-   * grant, and the free plan has no monthly allowance at all. Showing one
-   * bar for a window that does not exist reads as an empty allowance.
+   * grant, and wallet/bonus tokens are added directly into these allowances.
    */
   const windows = [
     {
       key: 'month',
-      label: 'This month',
+      label: bonus > 0 ? `Total allowance (Plan + ${formatNumber(bonus)} Wallet/Bonus)` : 'This month',
       used: data.quota.usedTokens,
       limit: data.quota.monthlyTokens,
       period: `${formatDay(data.quota.periodStart)} to ${formatDay(data.quota.periodEnd)}`,
     },
     {
       key: 'today',
-      label: 'Today',
+      label: bonus > 0 ? `Today ceiling (includes +${formatNumber(bonus)} Wallet/Bonus)` : 'Today',
       used: data.quota.dailyUsedTokens,
       limit: data.quota.dailyTokens,
       period: formatDay(data.quota.dayStart),
     },
     {
       key: 'signup',
-      label: 'Sign-up grant',
+      label: bonus > 0 ? `Sign-up + Wallet/Bonus pool (+${formatNumber(bonus)} added)` : 'Sign-up grant',
       used: data.quota.signupUsedTokens,
       limit: data.quota.signupTokens,
-      period: 'The budget the account was given when it was created',
+      period: 'Combined sign-up grant plus Telegram, referral, and wallet tokens',
     },
   ].filter((window) => window.limit !== null);
 
   return (
     <div className="space-y-6">
       {/* ------------------------------------------------------------ summary */}
-      <section className="grid grid-cols-2 lg:grid-cols-4 gap-3" aria-label="Usage summary">
+      <section className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3" aria-label="Usage summary">
         {cards.map((card) => (
           <div
             key={card.label}

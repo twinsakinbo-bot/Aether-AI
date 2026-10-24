@@ -31,17 +31,12 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    if (!process.env.STRIPE_SECRET_KEY) {
-      return NextResponse.json({
-        mode: 'demo',
-        planId: plan.id,
-        message: `Demo mode: ${plan.name} plan selected. Add STRIPE_SECRET_KEY for live checkout.`,
-      });
-    }
-
     return NextResponse.json(
-      { error: 'Stripe checkout is not yet wired. Add STRIPE_PRICE ids to enable it.' },
-      { status: 501 }
+      {
+        error:
+          'Online card payments are currently closed. Use Telegram Verification (+50M tokens) or Referrals (+5M tokens) in your Wallet to add tokens.',
+      },
+      { status: 403 }
     );
   } catch (err: unknown) {
     console.error('[Checkout] failed:', (err as Error).message);

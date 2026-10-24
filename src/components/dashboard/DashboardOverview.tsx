@@ -91,15 +91,41 @@ export function DashboardOverview() {
     if (!token) return;
     let cancelled = false;
 
-    Promise.all([
-      fetchUsage(token).catch(() => null),
-      fetch('/api/me', { headers: { Authorization: `Bearer ${token}` } })
-        .then((res) => (res.ok ? res.json() : null))
-        .catch(() => null),
-      fetch('/api/keys', { headers: { Authorization: `Bearer ${token}` } })
-        .then((res) => (res.ok ? res.json() : null))
-        .catch(() => null),
-    ]).then(([usage, me, keyList]) => {
+    const pendingRef =
+      typeof window !== 'undefined' ? localStorage.getItem('aether.pending_referral') : null;
+
+    const loadDashboard = async () => {
+      if (pendingRef) {
+        try {
+          const redeemRes = await fetch('/api/wallet', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({
+              action: 'redeem_referral',
+              referralCode: pendingRef,
+            }),
+          });
+          if (redeemRes.ok) {
+            localStorage.removeItem('aether.pending_referral');
+          }
+        } catch {
+          // Will retry on wallet page
+        }
+      }
+
+      const [usage, me, keyList] = await Promise.all([
+        fetchUsage(token).catch(() => null),
+        fetch('/api/me', { headers: { Authorization: `Bearer ${token}` } })
+          .then((res) => (res.ok ? res.json() : null))
+          .catch(() => null),
+        fetch('/api/keys', { headers: { Authorization: `Bearer ${token}` } })
+          .then((res) => (res.ok ? res.json() : null))
+          .catch(() => null),
+      ]);
+
       if (cancelled) return;
       if (usage) {
         setQuota(usage.quota);
@@ -113,7 +139,9 @@ export function DashboardOverview() {
           active: list.filter((key) => !key.revokedAt).length,
         });
       }
-    });
+    };
+
+    void loadDashboard();
 
     return () => {
       cancelled = true;
@@ -417,6 +445,9 @@ export function DashboardOverview() {
             </p>
             <p className="text-[12px] mb-6" style={{ color: 'var(--text-secondary)' }}>
               on the {planName} plan
+              {quota?.bonusTokens
+                ? ` (includes +${formatTokens(quota.bonusTokens)} wallet & bonus)`
+                : ''}
             </p>
 
             <div

@@ -121,13 +121,25 @@ export async function getWalletState(userId: string): Promise<WalletState> {
 /**
  * Credits a user's wallet balance and grants the corresponding pay-as-you-go
  * fallback tokens (`$1 = 5,000,000 tokens`).
+ *
+ * Unverified self-service card payments are closed. A valid operator voucher
+ * (`WALLET_TOPUP_SECRET`) is required to credit a wallet.
  */
 export async function topUpWallet(
   userId: string,
   amountCents: number,
-  paymentMethod = 'card',
+  paymentMethod = 'voucher',
   reference?: string
 ): Promise<WalletState> {
+  const configuredSecret = process.env.WALLET_TOPUP_SECRET?.trim();
+  const providedVoucher = reference?.trim();
+
+  if (!configuredSecret || !providedVoucher || providedVoucher !== configuredSecret) {
+    throw new Error(
+      'Card payments are currently closed. Use Telegram Verification (+50M tokens) or Referrals (+5M tokens) to earn free tokens, or contact @AetherGatewayBot for a verified top-up voucher.'
+    );
+  }
+
   const cents = Math.floor(Number(amountCents));
   if (!Number.isFinite(cents) || cents < 100 || cents > 100_000) {
     throw new Error('Top-up amount must be between $1.00 and $1,000.00.');
@@ -136,12 +148,12 @@ export async function topUpWallet(
   await ensureUserWalletRecord(userId);
   // Flash Deal: $3.00 (300 cents) grants 30,000,000 tokens (2x standard rate) + metered model access!
   const tokensGranted = cents === 300 ? 30_000_000 : cents * TOKENS_PER_CENT;
-  const ref = reference?.trim() || `topup_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  const ref = `voucher_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
   const dollars = (cents / 100).toFixed(2);
   const label =
     cents === 300
-      ? `Telegram Flash Deal ($${dollars} via ${paymentMethod.toUpperCase()} -> +30M tokens & metered access)`
-      : `Wallet top-up ($${dollars} via ${paymentMethod.toUpperCase()})`;
+      ? `Verified Voucher ($${dollars} -> +30M tokens & metered access)`
+      : `Verified Wallet Voucher ($${dollars} via ${paymentMethod.toUpperCase()})`;
 
   await prisma.$transaction([
     prisma.user.update({
@@ -166,12 +178,30 @@ export async function topUpWallet(
   return getWalletState(userId);
 }
 
+/** Extracts a normalized referral code from either a raw code or a full referral URL. */
+export function extractReferralCode(rawInput: string): string {
+  const trimmed = rawInput.trim();
+  if (!trimmed) return '';
+  try {
+    if (trimmed.includes('ref=')) {
+      const url = new URL(trimmed.startsWith('http') ? trimmed : `https://aether.local/${trimmed}`);
+      const refParam = url.searchParams.get('ref');
+      if (refParam) return refParam.trim().toUpperCase();
+    }
+  } catch {
+    // Fall through to regex extraction
+  }
+  const match = trimmed.match(/AETHER-[A-F0-9]{6}/i);
+  if (match) return match[0].toUpperCase();
+  return trimmed.toUpperCase();
+}
+
 /**
  * Redeems a referral code. Grants 5,000,000 bonus tokens to both the referrer
  * and the invited user. Each user can only redeem one referral code.
  */
 export async function redeemReferralCode(userId: string, rawCode: string): Promise<WalletState> {
-  const code = rawCode.trim().toUpperCase();
+  const code = extractReferralCode(rawCode);
   if (!code) {
     throw new Error('Please enter a referral code.');
   }
@@ -180,13 +210,34 @@ export async function redeemReferralCode(userId: string, rawCode: string): Promi
   if (user.referredById) {
     throw new Error('You have already redeemed a referral code on this account.');
   }
-  if (user.referralCode?.toUpperCase() === code) {
+  const ownCode = (user.referralCode || buildReferralCode(userId)).toUpperCase();
+  if (ownCode === code) {
     throw new Error('You cannot redeem your own referral code.');
   }
 
-  const referrer = await prisma.user.findFirst({
+  let referrer = await prisma.user.findFirst({
     where: { referralCode: { equals: code, mode: 'insensitive' } },
   });
+
+  // Backfill lookup: if the referrer has not visited /dashboard/wallet yet,
+  // their deterministic code `buildReferralCode(u.id)` may not be saved to `referralCode` column yet.
+  if (!referrer) {
+    const candidates = await prisma.user.findMany({
+      where: { NOT: { id: userId } },
+      select: { id: true, name: true, referralCode: true },
+    });
+    const matched = candidates.find(
+      (candidate) =>
+        (candidate.referralCode && candidate.referralCode.toUpperCase() === code) ||
+        buildReferralCode(candidate.id).toUpperCase() === code
+    );
+    if (matched) {
+      referrer = await prisma.user.update({
+        where: { id: matched.id },
+        data: { referralCode: code },
+      });
+    }
+  }
 
   if (!referrer || referrer.id === userId) {
     throw new Error('Referral code not found. Double-check the code and try again.');

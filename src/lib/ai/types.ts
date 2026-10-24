@@ -68,6 +68,8 @@ export interface GenerationOptions {
   tools?: ToolDefinition[];
   toolChoice?: unknown;
   model?: string;
+  /** When false, only providers serving the exact requested model are tried (no tier fallback to a different model). */
+  allowSubstitute?: boolean;
 }
 
 export interface AIResponse {

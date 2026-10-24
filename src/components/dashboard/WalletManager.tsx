@@ -50,9 +50,9 @@ export function WalletManager() {
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
-  // Top-up state
+  // Top-up state (Card payments closed; verified voucher required)
   const [selectedCents, setSelectedCents] = useState<number>(300);
-  const [paymentMethod, setPaymentMethod] = useState<string>('paystack');
+  const [voucherCode, setVoucherCode] = useState<string>('');
 
   // Referral state
   const [referralInput, setReferralInput] = useState('');
@@ -63,10 +63,9 @@ export function WalletManager() {
   const [verificationCode, setVerificationCode] = useState('');
 
   useEffect(() => {
-    if (typeof window !== 'undefined') {
-      const pendingRef = localStorage.getItem('aether.pending_referral');
-      if (pendingRef) setReferralInput(pendingRef);
-    }
+    const pendingRef =
+      typeof window !== 'undefined' ? localStorage.getItem('aether.pending_referral') : null;
+    if (pendingRef) setReferralInput(pendingRef);
     if (!token) return;
     let cancelled = false;
     setLoading(true);
@@ -76,11 +75,38 @@ export function WalletManager() {
       cache: 'no-store',
     })
       .then((res) => res.json())
-      .then((payload) => {
+      .then(async (payload) => {
         if (cancelled) return;
         if (payload?.data) {
           setState(payload.data);
           setVerificationCode(payload.data.telegramVerificationCode || '');
+          // Auto-redeem a pending referral code captured during login/signup
+          if (pendingRef && !payload.data.hasRedeemedReferral) {
+            try {
+              const redeemRes = await fetch('/api/wallet', {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json',
+                  Authorization: `Bearer ${token}`,
+                },
+                body: JSON.stringify({
+                  action: 'redeem_referral',
+                  referralCode: pendingRef,
+                }),
+              });
+              const redeemPayload = await redeemRes.json();
+              if (!cancelled && redeemRes.ok && redeemPayload?.data) {
+                setState(redeemPayload.data);
+                setReferralInput('');
+                localStorage.removeItem('aether.pending_referral');
+                setSuccess(
+                  'Referral code redeemed automatically! +5,000,000 bonus tokens added to your usage allowance.'
+                );
+              }
+            } catch {
+              // User can still click Redeem manually
+            }
+          }
         } else if (payload?.error) {
           setError(payload.error);
         }
@@ -110,6 +136,12 @@ export function WalletManager() {
   const handleTopUp = async () => {
     setError(null);
     setSuccess(null);
+    if (!voucherCode.trim()) {
+      setError(
+        'Card payments are currently closed. Enter a verified voucher code from @AetherGatewayBot, or claim free tokens via Telegram Verification (+50M) and Referrals (+5M).'
+      );
+      return;
+    }
     setBusyAction('topup');
     try {
       const res = await fetch('/api/wallet', {
@@ -118,15 +150,17 @@ export function WalletManager() {
         body: JSON.stringify({
           action: 'topup',
           amountCents: selectedCents,
-          paymentMethod,
+          paymentMethod: 'voucher',
+          reference: voucherCode.trim(),
         }),
       });
       const payload = await res.json();
       if (!res.ok) throw new Error(payload.error || 'Top-up failed.');
       setState(payload.data);
+      setVoucherCode('');
       const tokensAdded = selectedCents === 300 ? 30_000_000 : selectedCents * 50_000;
       setSuccess(
-        `Added $${(selectedCents / 100).toFixed(2)} (+${formatTokens(tokensAdded)} fallback tokens & metered model access) to your wallet.`
+        `Added $${(selectedCents / 100).toFixed(2)} (+${formatTokens(tokensAdded)} tokens & metered model access) to your wallet and usage quota.`
       );
     } catch (err: unknown) {
       setError((err as Error).message);
@@ -256,21 +290,22 @@ export function WalletManager() {
 
       {/* 3-Column Feature Grid: Top-Up, Telegram 50M Verification, Referral System */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-        {/* 1. Top-Up Wallet Card */}
+        {/* 1. Top-Up Wallet Card (Card Checkout Closed, Voucher Only) */}
         <div className="flex flex-col justify-between rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6">
           <div>
             <div className="flex items-center justify-between">
               <div className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent)]">
                 <Wallet className="h-5 w-5" />
               </div>
-              <span className="rounded-full border border-[var(--border)] bg-[var(--surface-raised)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--fg-muted)]">
-                $1 = 5M tokens
+              <span className="rounded-full border border-[var(--warning)]/40 bg-[var(--warning)]/10 px-2.5 py-0.5 text-[11px] font-medium text-[var(--warning)]">
+                Card Checkout Closed
               </span>
             </div>
 
-            <h2 className="mt-4 text-lg font-semibold text-[var(--fg)]">Pay-As-You-Go Top-Up</h2>
+            <h2 className="mt-4 text-lg font-semibold text-[var(--fg)]">Verified Wallet Top-Up</h2>
             <p className="mt-1 text-xs leading-relaxed text-[var(--fg-muted)]">
-              Add credit that never expires. Any wallet top-up unlocks <strong className="text-[var(--fg)]">metered flagship models</strong> and draws automatically after plan tokens finish.
+              Self-service card payments are closed. Wallet tokens are added directly to your{' '}
+              <strong className="text-[var(--fg)]">Usage Quota</strong> and unlock metered models.
             </p>
 
             <div className="mt-5 grid grid-cols-2 gap-2.5">
@@ -301,29 +336,27 @@ export function WalletManager() {
               })}
             </div>
 
-            <div className="mt-4">
+            <div className="mt-4 space-y-2">
               <label className="block text-[11px] font-medium uppercase tracking-wider text-[var(--fg-subtle)]">
-                Payment Rail
+                Admin / Telegram Voucher Code
               </label>
-              <div className="mt-1.5 space-y-1.5">
-                {PAYMENT_METHODS.map((pm) => (
-                  <button
-                    key={pm.id}
-                    type="button"
-                    onClick={() => setPaymentMethod(pm.id)}
-                    className={`flex w-full items-center justify-between rounded-lg border px-3 py-2 text-xs transition-colors ${
-                      paymentMethod === pm.id
-                        ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--fg)] font-medium'
-                        : 'border-[var(--border)] bg-[var(--surface-raised)] text-[var(--fg-muted)]'
-                    }`}
-                  >
-                    <span className="flex items-center gap-2">
-                      <CreditCard className="h-3.5 w-3.5 text-[var(--accent)]" />
-                      {pm.label}
-                    </span>
-                    {paymentMethod === pm.id && <Check className="h-3.5 w-3.5 text-[var(--accent)]" />}
-                  </button>
-                ))}
+              <input
+                type="password"
+                placeholder="Enter verified top-up voucher..."
+                value={voucherCode}
+                onChange={(e) => setVoucherCode(e.target.value)}
+                className="w-full rounded-xl border border-[var(--border)] bg-[var(--surface-raised)] px-3 py-2 font-mono text-xs text-[var(--fg)] placeholder:text-[var(--fg-subtle)] focus:border-[var(--accent)] focus:outline-none"
+              />
+              <div className="flex items-center justify-between text-[11px] text-[var(--fg-subtle)]">
+                <span>Need a verified credit voucher?</span>
+                <a
+                  href="https://t.me/AetherGatewayBot"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 font-medium text-[var(--accent)] hover:underline"
+                >
+                  Message @AetherGatewayBot <ArrowUpRight className="h-3 w-3" />
+                </a>
               </div>
             </div>
           </div>
@@ -332,12 +365,12 @@ export function WalletManager() {
             type="button"
             disabled={busyAction === 'topup'}
             onClick={handleTopUp}
-            className="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent)] px-4 py-2.5 text-sm font-medium text-white transition-opacity hover:opacity-95 disabled:opacity-50"
+            className="mt-6 inline-flex w-full items-center justify-center gap-2 rounded-xl border border-[var(--border-strong)] bg-[var(--surface-raised)] px-4 py-2.5 text-sm font-medium text-[var(--fg)] transition-colors hover:bg-[var(--accent-soft)] disabled:opacity-50"
           >
-            <Coins className="h-4 w-4" />
+            <CreditCard className="h-4 w-4 text-[var(--accent)]" />
             {busyAction === 'topup'
-              ? 'Crediting wallet...'
-              : `Top up $${(selectedCents / 100).toFixed(2)} (+${formatTokens(selectedCents === 300 ? 30_000_000 : selectedCents * 50_000)})`}
+              ? 'Verifying voucher...'
+              : `Redeem $${(selectedCents / 100).toFixed(2)} Voucher (+${formatTokens(selectedCents === 300 ? 30_000_000 : selectedCents * 50_000)})`}
           </button>
         </div>
 

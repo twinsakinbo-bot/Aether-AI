@@ -190,9 +190,11 @@ export async function POST(req: NextRequest) {
     messages.unshift({ role: 'system', content: systemPrompt });
   }
 
+  const isAuto = requested === 'auto' || requested === 'aether-auto';
   const options = {
     temperature: typeof body.temperature === 'number' ? body.temperature : undefined,
     maxTokens: typeof body.maxTokens === 'number' ? body.maxTokens : undefined,
+    allowSubstitute: isAuto,
   };
 
   // The user's own message is kept, so the conversation reads back the way it
@@ -259,7 +261,10 @@ export async function POST(req: NextRequest) {
         failure = (err as Error).message;
         upstreamFailure = failure;
         console.warn('[Playground] request failed:', failure);
-        send({ type: 'error', error: 'The request could not be completed.' });
+        send({
+          type: 'error',
+          error: `Model "${model.slug}" returned an error and could not complete the request.`,
+        });
       }
 
       // The provider's numbers are authoritative. A provider that sends no

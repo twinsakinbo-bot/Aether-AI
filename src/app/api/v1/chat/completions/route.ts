@@ -296,6 +296,7 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  const isAuto = requested === 'auto' || requested === 'aether-auto';
   const options = {
     temperature: typeof body.temperature === 'number' ? body.temperature : undefined,
     topP: typeof body.top_p === 'number' ? body.top_p : undefined,
@@ -313,6 +314,7 @@ export async function POST(req: NextRequest) {
     images: images.length > 0 ? images : undefined,
     tools: Array.isArray(body.tools) ? (body.tools as never[]) : undefined,
     toolChoice: body.tool_choice,
+    allowSubstitute: isAuto,
   };
 
   void touchApiKey(client.id);
@@ -418,11 +420,16 @@ export async function POST(req: NextRequest) {
       endpoint: '/api/v1/chat/completions',
     });
 
+    const status =
+      typeof error.statusCode === 'number' && error.statusCode >= 400 && error.statusCode < 600
+        ? error.statusCode
+        : 502;
+
     return errorResponse(
-      'The request could not be completed. The model provider did not return an answer.',
-      502,
+      `Model "${model.slug}" returned an error (HTTP ${status}) and could not complete the request.`,
+      status,
       'server_error',
-      'upstream_error'
+      'model_execution_error'
     );
   }
 }

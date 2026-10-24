@@ -1,6 +1,11 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/db/prisma';
 import { ProviderRecord, getEnabledProviders, modelsUrl } from './providers';
+import {
+  fetchPublicModelMetadata,
+  lookupKnownModel,
+  synthesizeModelDescription,
+} from './model-intelligence';
 
 /**
  * The model catalogue.
@@ -394,8 +399,9 @@ function pricePerMillion(value: string | number | undefined, unit?: string): num
   const parsed = typeof value === 'number' ? value : Number.parseFloat(value);
   if (!Number.isFinite(parsed) || parsed <= 0) return 0;
 
-  // The provider says the price is already per million.
-  if (unit && /1m|million/i.test(unit)) {
+  // The provider says the price is already per million, or the number is >= 0.01
+  // (per-token figures are always < 0.001, e.g. 0.000015 for $15/1M).
+  if ((unit && /1m|million/i.test(unit)) || parsed >= 0.01) {
     return Number(parsed.toFixed(4));
   }
 
@@ -415,11 +421,12 @@ export function outputPrice(model: LiveModel): number {
 }
 
 /** The context window, whichever field the provider used. */
-function contextWindow(model: LiveModel): number {
+function contextWindow(model: LiveModel, fallback?: number): number {
   return (
     model.context_length ||
     model.context_window ||
     model.top_provider?.context_length ||
+    fallback ||
     128000
   );
 }
@@ -920,12 +927,15 @@ export async function discoverModels(): Promise<DiscoveryResult> {
     };
   }
 
-  const results = await Promise.all(
-    usable.map(async (row) => {
-      const listing = await fetchLiveModels(row);
-      return { row, models: listing.models, reached: listing.reached };
-    })
-  );
+  const [results, publicMetaMap] = await Promise.all([
+    Promise.all(
+      usable.map(async (row) => {
+        const listing = await fetchLiveModels(row);
+        return { row, models: listing.models, reached: listing.reached };
+      })
+    ),
+    fetchPublicModelMetadata(),
+  ]);
 
   // First sighting of a signature wins, so providers are visited in priority
   // order.
@@ -955,8 +965,30 @@ export async function discoverModels(): Promise<DiscoveryResult> {
       const signature = canonicalSignature(model.id);
       if (!signature) continue;
 
-      const input = inputPrice(model);
-      const output = outputPrice(model);
+      const known = lookupKnownModel(model.id);
+      const onlineMeta = publicMetaMap.get(signature);
+
+      const rawInput = inputPrice(model);
+      const rawOutput = outputPrice(model);
+      const hasExplicitFreeTag =
+        model.access_tier === 'free' || /:free$/i.test(model.id);
+      const hasExplicitPaidTier =
+        model.access_tier === 'paid' || model.access_tier === 'premium';
+
+      // If the upstream provider omitted pricing (or reported 0 for a commercial paid model
+      // like Claude/GPT/Gemini Pro without an explicit `:free` tag), fall back to online/known pricing.
+      let input = rawInput;
+      let output = rawOutput;
+      if (
+        input === 0 &&
+        output === 0 &&
+        !hasExplicitFreeTag &&
+        (model.pricing === undefined || known?.isPaidCommercial || hasExplicitPaidTier)
+      ) {
+        input = onlineMeta?.inputPricePerMillion ?? known?.inputPricePerMillion ?? 0;
+        output = onlineMeta?.outputPricePerMillion ?? known?.outputPricePerMillion ?? 0;
+      }
+
       const capabilities =
         kind === 'chat'
           ? inferCapabilities(model)
@@ -965,31 +997,61 @@ export async function discoverModels(): Promise<DiscoveryResult> {
             : [kind];
       const tier = inferTier(model, input, output);
       const slug = buildOurSlug(model.id);
-      // The vendor comes from the model id and nothing else.
-      //
-      // The provider's own "owned_by" field is not the maker. On a reseller
-      // it names the reseller, and on the gateway it names whichever backend
-      // serves the model. Publishing it tells a user who serves a model,
-      // which is the one thing the catalogue must not say.
       const { vendor, group } = deriveVendorAndGroup(model.id);
 
       // The gateway reserves "auto" and "aether-auto" for automatic model
       // selection, so a model that would claim either id is not published.
       if (slug === 'aether-auto') continue;
 
-      // A provider that marks a model as free is believed, because it knows
-      // what it charges and the price may be rounded to nothing.
+      // A model is free only when explicitly tagged free, or when its resolved price is 0
+      // and it is not a paid commercial model.
       const isFree =
-        model.access_tier === 'free' || (input === 0 && output === 0);
+        hasExplicitFreeTag ||
+        (!hasExplicitPaidTier && !known?.isPaidCommercial && input === 0 && output === 0);
 
-      // Another provider serves this model too. It is kept as a fallback, and
-      // its listing is sometimes the one that says who made the model: a
-      // reseller lists a model without a prefix, and the maker lists it with
-      // one.
+      const resolvedContext = contextWindow(
+        model,
+        onlineMeta?.contextWindow ?? known?.contextWindow
+      );
+      const resolvedMaxOutput =
+        model.max_tokens ||
+        model.max_output_tokens ||
+        onlineMeta?.maxOutputTokens ||
+        known?.maxOutputTokens ||
+        8192;
+      const displayName = model.display_name?.trim() || humanizeModelName(model.id);
+      const rawDescription =
+        cleanDescription(model.description) ||
+        cleanDescription(onlineMeta?.description ?? undefined) ||
+        cleanDescription(
+          synthesizeModelDescription({
+            rawId: model.id,
+            displayName,
+            vendor,
+            group,
+            kind,
+            contextWindow: resolvedContext,
+            capabilities,
+          })
+        );
+
       const seen = bySignature.get(signature);
       if (seen) {
         if (seen.vendor === 'Unknown' && vendor !== 'Unknown') {
           seen.vendor = vendor;
+        }
+        // If the primary provider omitted pricing, context window, or description,
+        // backfill from this secondary provider's richer metadata.
+        if (seen.inputPricePerMillion === 0 && seen.outputPricePerMillion === 0 && (input > 0 || output > 0)) {
+          seen.inputPricePerMillion = input;
+          seen.outputPricePerMillion = output;
+          seen.isFree = false;
+        }
+        if (!seen.description && rawDescription) {
+          seen.description = rawDescription.slice(0, 400);
+        }
+        if (seen.contextWindow === 128000 && resolvedContext !== 128000) {
+          seen.contextWindow = resolvedContext;
         }
         if (!seen.offerings.some((o) => o.providerId === row.id)) {
           seen.offerings.push({
@@ -1007,14 +1069,14 @@ export async function discoverModels(): Promise<DiscoveryResult> {
         vendor,
         group,
         kind,
-        displayName: model.display_name?.trim() || humanizeModelName(model.id),
-        description: cleanDescription(model.description)?.slice(0, 400) || null,
+        displayName,
+        description: rawDescription?.slice(0, 400) || null,
         providerId: row.id,
         providerName: row.name,
         upstreamModel: model.id,
         upstreamSignature: signature,
-        contextWindow: contextWindow(model),
-        maxOutputTokens: model.max_tokens || model.max_output_tokens || 8192,
+        contextWindow: resolvedContext,
+        maxOutputTokens: resolvedMaxOutput,
         inputPricePerMillion: input,
         outputPricePerMillion: output,
         isFree,
@@ -1339,8 +1401,70 @@ export function invalidateCatalogCache(): void {
   catalogCache = { enabled: null, all: null, expiresAt: 0 };
 }
 
+function enrichCatalogRow<
+  T extends {
+    slug: string;
+    displayName: string;
+    description: string | null;
+    upstreamModel: string;
+    vendor: string | null;
+    group: string | null;
+    kind: string | null;
+    contextWindow: number;
+    maxOutputTokens: number;
+    inputPricePerMillion: number;
+    outputPricePerMillion: number;
+    isFree: boolean;
+    capabilities: string | null;
+  },
+>(row: T): T {
+  const known = lookupKnownModel(row.upstreamModel || row.slug);
+  const explicitFree = /:free$/i.test(row.upstreamModel || '');
+  let inputPricePerMillion = row.inputPricePerMillion;
+  let outputPricePerMillion = row.outputPricePerMillion;
+  let isFree = row.isFree;
+  let contextWindowVal = row.contextWindow;
+  let maxOutputTokensVal = row.maxOutputTokens;
+
+  if (known?.isPaidCommercial && !explicitFree && inputPricePerMillion === 0 && outputPricePerMillion === 0) {
+    inputPricePerMillion = known.inputPricePerMillion;
+    outputPricePerMillion = known.outputPricePerMillion;
+    isFree = false;
+  }
+  if (known && (contextWindowVal === 128000 || contextWindowVal <= 0)) {
+    contextWindowVal = known.contextWindow;
+  }
+  if (known && (maxOutputTokensVal === 8192 || maxOutputTokensVal <= 0)) {
+    maxOutputTokensVal = known.maxOutputTokens;
+  }
+
+  const description =
+    row.description?.trim() ||
+    cleanDescription(
+      synthesizeModelDescription({
+        rawId: row.upstreamModel || row.slug,
+        displayName: row.displayName,
+        vendor: row.vendor || 'Other',
+        group: row.group || 'Other',
+        kind: row.kind || 'chat',
+        contextWindow: contextWindowVal,
+        capabilities: (row.capabilities || '').split(',').filter(Boolean),
+      })
+    );
+
+  return {
+    ...row,
+    description,
+    contextWindow: contextWindowVal,
+    maxOutputTokens: maxOutputTokensVal,
+    inputPricePerMillion,
+    outputPricePerMillion,
+    isFree,
+  };
+}
+
 async function fetchCatalogFromDb(includeDisabled?: boolean) {
-  return prisma.gatewayModel.findMany({
+  const rows = await prisma.gatewayModel.findMany({
     where: includeDisabled ? {} : { isEnabled: true },
     orderBy: [{ sortOrder: 'asc' }, { displayName: 'asc' }],
     include: {
@@ -1349,6 +1473,7 @@ async function fetchCatalogFromDb(includeDisabled?: boolean) {
       },
     },
   });
+  return rows.map(enrichCatalogRow);
 }
 
 /**
@@ -1397,7 +1522,7 @@ export async function listCatalog(options?: { includeDisabled?: boolean }) {
 }
 /** One catalogue entry by its published slug. */
 export async function getModelBySlug(slug: string) {
-  return prisma.gatewayModel.findUnique({
+  const row = await prisma.gatewayModel.findUnique({
     where: { slug },
     include: {
       provider: {
@@ -1405,4 +1530,5 @@ export async function getModelBySlug(slug: string) {
       },
     },
   });
+  return row ? enrichCatalogRow(row) : null;
 }

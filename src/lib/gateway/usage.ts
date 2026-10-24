@@ -278,21 +278,31 @@ export async function getQuota(userId: string, planSlug: string): Promise<Gatewa
     // analytics query failed is worse than briefly overshooting.
   }
 
+  const effectiveMonthly =
+    limits.tokens !== null
+      ? limits.tokens + bonusTokens
+      : limits.signup !== null
+        ? limits.signup + bonusTokens
+        : null;
+  const effectiveMonthlyUsed = limits.tokens !== null ? usedTokens : signupUsedTokens;
+  const effectiveSignup = limits.signup === null ? null : limits.signup + bonusTokens;
+  const effectiveDaily = limits.daily === null ? null : limits.daily + bonusTokens;
+
   return {
     planSlug: resolvePlanId(planSlug),
-    monthlyTokens: limits.tokens,
+    monthlyTokens: effectiveMonthly,
     usedTokens,
     // Null means the plan has no monthly cap.
     remainingTokens:
-      limits.tokens === null ? null : Math.max(0, limits.tokens - usedTokens),
-    signupTokens: limits.signup,
+      effectiveMonthly === null ? null : Math.max(0, effectiveMonthly - effectiveMonthlyUsed),
+    signupTokens: effectiveSignup,
     signupUsedTokens,
     remainingSignupTokens:
-      limits.signup === null ? null : Math.max(0, limits.signup - signupUsedTokens),
-    dailyTokens: limits.daily,
+      effectiveSignup === null ? null : Math.max(0, effectiveSignup - signupUsedTokens),
+    dailyTokens: effectiveDaily,
     dailyUsedTokens,
     remainingDailyTokens:
-      limits.daily === null ? null : Math.max(0, limits.daily - dailyUsedTokens),
+      effectiveDaily === null ? null : Math.max(0, effectiveDaily - dailyUsedTokens),
     usedRequests,
     periodStart: start,
     periodEnd: end,
