@@ -14,14 +14,13 @@ import {
 } from 'lucide-react';
 import { GatewayShell } from '@/components/site/GatewayShell';
 import { readStatus } from '@/lib/gateway/status';
-import { ProviderMark } from '@/components/admin/ProviderMark';
 
 export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
   title: 'System Status · Real-Time Gateway Telemetry',
   description:
-    'Live operational status of the Aether AI gateway: model availability, request success rate, p50/p95 latency, upstream backend health, and 7-day traffic reliability.',
+    'Live operational status of the Aether AI gateway: model availability, request success rate, p50/p95 latency, subsystem health, and 7-day traffic reliability.',
 };
 
 function formatNumber(value: number): string {
@@ -321,109 +320,6 @@ export default async function StatusPage() {
           </div>
         </section>
 
-        {/* Upstream Providers & Backends Real Health Section */}
-        {status.providers.length > 0 && (
-          <section aria-labelledby="providers-heading" className="mb-10">
-            <div className="flex items-center justify-between mb-4">
-              <div>
-                <h2
-                  id="providers-heading"
-                  className="font-display text-lg font-semibold tracking-tight"
-                >
-                  Active Upstream Backends &amp; Inference Providers
-                </h2>
-                <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
-                  Live health probe status, latency, and 24-hour metered traffic per backend
-                </p>
-              </div>
-              <span className="text-xs font-mono" style={{ color: 'var(--text-muted)' }}>
-                {status.providers.filter((p) => p.status === 'HEALTHY').length} of {status.providers.length} healthy
-              </span>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
-              {status.providers.map((p) => {
-                const isHealthy = p.status === 'HEALTHY';
-                const isDegraded = p.status === 'DEGRADED';
-                const statusColor = isHealthy ? 'var(--accent)' : isDegraded ? '#f59e0b' : '#ef4444';
-                const statusBg = isHealthy
-                  ? 'var(--accent-subtle)'
-                  : isDegraded
-                  ? 'rgba(245, 158, 11, 0.12)'
-                  : 'rgba(239, 68, 68, 0.12)';
-
-                return (
-                  <div
-                    key={p.name}
-                    className="rounded-2xl border p-4 flex flex-col justify-between gap-3.5 transition-all"
-                    style={{
-                      borderColor: 'var(--border-color)',
-                      background: 'var(--bg-surface)',
-                    }}
-                  >
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <ProviderMark name={p.name} displayName={p.displayName} size={30} />
-                        <div className="min-w-0">
-                          <p className="font-semibold text-sm truncate">{p.displayName}</p>
-                          <p className="font-mono text-[11px] truncate" style={{ color: 'var(--text-muted)' }}>
-                            {p.name}
-                          </p>
-                        </div>
-                      </div>
-                      <span
-                        className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-mono font-medium shrink-0"
-                        style={{ background: statusBg, color: statusColor }}
-                      >
-                        <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ background: statusColor }} />
-                        {p.status}
-                      </span>
-                    </div>
-
-                    <div
-                      className="grid grid-cols-3 gap-2 pt-2.5 text-center text-[10px] font-mono border-t"
-                      style={{ borderColor: 'var(--border-subtle)' }}
-                    >
-                      <div>
-                        <span className="block text-[9px] uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
-                          Probe Latency
-                        </span>
-                        <span className="font-semibold mt-0.5 block" style={{ color: 'var(--text-primary)' }}>
-                          {p.latencyMs > 0 ? `${p.latencyMs} ms` : '—'}
-                        </span>
-                      </div>
-                      <div>
-                        <span className="block text-[9px] uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
-                          24h Traffic
-                        </span>
-                        <span className="font-semibold mt-0.5 block" style={{ color: 'var(--text-primary)' }}>
-                          {formatNumber(p.requests24h)} req
-                        </span>
-                      </div>
-                      <div>
-                        <span className="block text-[9px] uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
-                          Success Rate
-                        </span>
-                        <span
-                          className="font-semibold mt-0.5 block"
-                          style={{
-                            color:
-                              p.requests24h > 0 && p.successRate < 0.95
-                                ? '#f59e0b'
-                                : 'var(--text-primary)',
-                          }}
-                        >
-                          {p.requests24h > 0 ? `${(p.successRate * 100).toFixed(0)}%` : '100%'}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </section>
-        )}
-
         {/* 7-Day Traffic & Reliability Timeline */}
         <section aria-labelledby="traffic-heading" className="mb-12">
           <div className="flex items-center justify-between mb-4">
@@ -494,7 +390,7 @@ export default async function StatusPage() {
             )}
 
             <p className="text-xs mt-5 pt-4 leading-relaxed" style={{ borderTop: '1px solid var(--border-subtle)', color: 'var(--text-muted)' }}>
-              Requests counted at the gateway across every account and published model. Upstream routing and provider failover happen transparently behind a single unified contract.
+              Requests counted at the gateway across every account and published model. Routing and automatic failover happen transparently behind a single unified contract.
             </p>
           </div>
         </section>
