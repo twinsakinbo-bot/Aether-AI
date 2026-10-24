@@ -1,91 +1,151 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { requireAdmin } from '@/lib/gateway/auth';
+import { verifyTelegramByBotWebhook } from '@/lib/gateway/wallet';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-interface TelegramUpdate {
-  message?: {
-    chat?: { id: number; username?: string };
-    from?: { id: number; username?: string; first_name?: string };
-    text?: string;
-  };
-  action?: string;
-  broadcastMessage?: string;
+const DEFAULT_BOT_TOKEN = '8897157809:AAE5ig0Ipz45RP0Va58mMCzN9qjZtPTUUAg';
+const DEFAULT_CHANNEL_ID = '@AetherGateway';
+
+function getBotToken(): string {
+  return (process.env.TELEGRAM_BOT_TOKEN || DEFAULT_BOT_TOKEN).trim();
 }
 
-async function sendTelegramMessage(chatId: string | number, text: string) {
-  const token = process.env.TELEGRAM_BOT_TOKEN;
-  if (!token) return false;
+function getChannelId(): string {
+  return (process.env.TELEGRAM_CHANNEL_ID || DEFAULT_CHANNEL_ID).trim();
+}
+
+async function sendTelegramMessage(
+  chatId: number | string,
+  text: string,
+  replyMarkup?: Record<string, unknown>
+): Promise<void> {
+  const token = getBotToken();
+  if (!token) return;
   try {
-    const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+    await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         chat_id: chatId,
         text,
-        parse_mode: 'Markdown',
+        disable_web_page_preview: true,
+        ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
       }),
     });
-    return res.ok;
   } catch {
-    return false;
+    // Ignore network errors sending reply
+  }
+}
+
+async function isMemberOfChannel(userId: number | string): Promise<boolean> {
+  const token = getBotToken();
+  const channel = getChannelId();
+  if (!token || !channel) return true;
+  try {
+    const res = await fetch(
+      `https://api.telegram.org/bot${token}/getChatMember?chat_id=${encodeURIComponent(channel)}&user_id=${encodeURIComponent(String(userId))}`,
+      { cache: 'no-store' }
+    );
+    const data = (await res.json()) as {
+      ok?: boolean;
+      result?: { status?: string };
+    };
+    if (!data?.ok || !data?.result?.status) {
+      // If the bot doesn't have permission to read members yet, allow verification to proceed
+      return true;
+    }
+    const status = data.result.status;
+    return status === 'creator' || status === 'administrator' || status === 'member' || status === 'restricted';
+  } catch {
+    return true;
   }
 }
 
 export async function POST(req: NextRequest) {
-  let body: TelegramUpdate;
   try {
-    body = await req.json();
+    const update = (await req.json()) as {
+      message?: {
+        chat?: { id?: number | string };
+        from?: { id?: number | string; username?: string; first_name?: string };
+        text?: string;
+      };
+    };
+
+    const msg = update?.message;
+    const chatId = msg?.chat?.id;
+    const fromId = msg?.from?.id;
+    const rawText = (msg?.text || '').trim();
+
+    if (!chatId || !fromId || !rawText) {
+      return NextResponse.json({ ok: true });
+    }
+
+    const codeMatch = rawText.match(/TG-[A-F0-9]{6}/i);
+
+    if (codeMatch) {
+      const code = codeMatch[0].toUpperCase();
+      const joined = await isMemberOfChannel(fromId);
+
+      if (!joined) {
+        await sendTelegramMessage(
+          chatId,
+          `📢 Almost there! Please join our official developer channel @AetherGateway first, then send \`${code}\` again to claim your +50,000,000 bonus tokens.`,
+          {
+            inline_keyboard: [
+              [{ text: '📢 1. Join @AetherGateway Channel', url: 'https://t.me/AetherGateway' }],
+              [{ text: '✅ 2. Click Here to Verify Now', url: `https://t.me/Aether_AI_Gateway_Bot?start=${code}` }],
+            ],
+          }
+        );
+        return NextResponse.json({ ok: true });
+      }
+
+      const result = await verifyTelegramByBotWebhook({
+        code,
+        telegramUserId: fromId,
+        telegramUsername: msg?.from?.username || null,
+        firstName: msg?.from?.first_name || null,
+      });
+
+      await sendTelegramMessage(chatId, result.message, {
+        inline_keyboard: [
+          [{ text: '🚀 Open Aether Dashboard', url: 'https://obasi-ai.vercel.app/dashboard/wallet' }],
+          [{ text: '📢 @AetherGateway Channel', url: 'https://t.me/AetherGateway' }],
+        ],
+      });
+      return NextResponse.json({ ok: true });
+    }
+
+    if (/^\/(start|help|channel)/i.test(rawText)) {
+      await sendTelegramMessage(
+        chatId,
+        `⚡ Welcome to Aether AI Gateway (@Aether_AI_Gateway_Bot)!\n\nUnlock +50,000,000 Free Bonus Tokens in 3 steps:\n1️⃣ Join our channel: https://t.me/AetherGateway\n2️⃣ Open your Wallet page: https://obasi-ai.vercel.app/dashboard/wallet\n3️⃣ Copy your TG-XXXXXX verification code and send it here (e.g. /verify TG-123456)!`,
+        {
+          inline_keyboard: [
+            [{ text: '📢 Join @AetherGateway', url: 'https://t.me/AetherGateway' }],
+            [{ text: '🔑 Get My Verification Code', url: 'https://obasi-ai.vercel.app/dashboard/wallet' }],
+          ],
+        }
+      );
+      return NextResponse.json({ ok: true });
+    }
+
+    await sendTelegramMessage(
+      chatId,
+      `Send your verification code in the format \`/verify TG-XXXXXX\` (or paste \`TG-XXXXXX\` from https://obasi-ai.vercel.app/dashboard/wallet) to claim your +50,000,000 bonus tokens.`
+    );
+    return NextResponse.json({ ok: true });
   } catch {
-    return NextResponse.json({ error: 'Invalid JSON body.' }, { status: 400 });
+    return NextResponse.json({ ok: true });
   }
+}
 
-  // Admin broadcast mode: broadcast flash deals / announcements to TELEGRAM_CHANNEL_ID
-  if (body.action === 'broadcast') {
-    const admin = await requireAdmin(req);
-    if (!admin) {
-      return NextResponse.json({ error: 'Admin access required.' }, { status: 403 });
-    }
-    const channelId = process.env.TELEGRAM_CHANNEL_ID || '@AetherGateway';
-    const text =
-      body.broadcastMessage?.trim() ||
-      '⚡ *Aether Flash Sale*: Top up $3 today in your dashboard Wallet and unlock *30,000,000 bonus tokens* + full Pro/Metered flagship model access!';
-    const sent = await sendTelegramMessage(channelId, text);
-    return NextResponse.json({
-      ok: true,
-      sent,
-      channelId,
-      message: sent
-        ? 'Broadcast sent to Telegram channel.'
-        : 'Set TELEGRAM_BOT_TOKEN and TELEGRAM_CHANNEL_ID in .env to push live Telegram broadcasts.',
-    });
-  }
-
-  // Standard Telegram Bot Webhook update
-  const chatId = body.message?.chat?.id;
-  const text = (body.message?.text || '').trim();
-  const username = body.message?.from?.username ? `@${body.message.from.username}` : 'developer';
-
-  if (chatId && text) {
-    const channelUrl = process.env.TELEGRAM_CHANNEL_URL || 'https://t.me/AetherGateway';
-    const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || 'https://aether-ai.is-a.bot';
-
-    if (text.startsWith('/start') || text.startsWith('/verify')) {
-      const reply = [
-        `👋 Welcome to *Aether Gateway*, ${username}!`,
-        '',
-        '🎁 *How to claim your 50,000,000 Free-Tier Bonus Tokens:*',
-        `1. Join our official developer channel: ${channelUrl}`,
-        `2. Open your dashboard wallet: ${siteUrl}/dashboard/wallet`,
-        '3. Enter your Telegram handle and your `TG-XXXXXX` verification code shown on the Wallet page.',
-        '',
-        '⚡ *Want Flagship Metered Models + 30 RPM?*',
-        'Use the *$3 Flash Top-Up* in your Wallet to unlock *30,000,000 reserve tokens* and instant access to all metered models!',
-      ].join('\n');
-      await sendTelegramMessage(chatId, reply);
-    }
-  }
-
-  return NextResponse.json({ ok: true });
+export async function GET() {
+  return NextResponse.json({
+    ok: true,
+    bot: '@Aether_AI_Gateway_Bot',
+    channel: '@AetherGateway',
+    status: 'webhook_ready',
+  });
 }

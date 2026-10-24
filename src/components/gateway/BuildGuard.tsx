@@ -1,28 +1,74 @@
 'use client';
 
 import { useEffect } from 'react';
+import { getSupabase, isSupabaseConfigured } from '@/lib/supabase/client';
+import { saveUserProfile } from '@/lib/auth/user-context';
 
-/**
- * Reloads the page when the deployment it was loaded from is no longer the
- * current one.
- *
- * A tab that has been open across a deploy keeps running the JavaScript it
- * was loaded with. That matters more than it sounds: the session code in an
- * old build can sign the user out of a session a fresh build created, because
- * signing in replaces the refresh token and the old tab still holds the
- * invalidated one. The symptom is signing in appearing to sign you out, and
- * it cannot be fixed from the server while the old code is running.
- *
- * Reloading is the fix. The build id is baked into the bundle at build time,
- * so a tab that was loaded from an older deployment notices the difference
- * and reloads itself.
- *
- * The reload happens at most once per build. A tab that is already on the
- * current build does nothing, and a tab that has reloaded is not asked to
- * reload again, so this cannot become a loop.
- */
+const CANONICAL_PROD_ORIGIN = 'https://obasi-ai.vercel.app';
+
 export function BuildGuard() {
   useEffect(() => {
+    // 1. Handle OAuth callback hash (#access_token=...) or PKCE (?code=...)
+    // When Supabase finishes Google or GitHub OAuth, it redirects to its
+    // configured Site URL (e.g. a preview domain or root `/`). Forward the
+    // token hash to the canonical production `/dashboard` and persist the user.
+    const hash = window.location.hash || '';
+    const search = window.location.search || '';
+    const hasOAuthHash = hash.includes('access_token=');
+    const hasOAuthCode = /[?&]code=/.test(search);
+
+    if (hasOAuthHash || hasOAuthCode) {
+      const host = window.location.hostname;
+      const isLocal = host === 'localhost' || host === '127.0.0.1';
+      const isCanonicalProd = host === 'obasi-ai.vercel.app';
+
+      if (!isLocal && !isCanonicalProd) {
+        window.location.replace(`${CANONICAL_PROD_ORIGIN}/dashboard${search}${hash}`);
+        return;
+      }
+
+      if (isSupabaseConfigured) {
+        const client = getSupabase();
+        if (client) {
+          client.auth.getSession().then(async ({ data }) => {
+            const session = data.session;
+            if (!session?.access_token) return;
+            const u = session.user;
+            const meta = (u?.user_metadata || {}) as Record<string, unknown>;
+            const name =
+              (typeof meta.full_name === 'string' && meta.full_name) ||
+              (typeof meta.name === 'string' && meta.name) ||
+              (typeof meta.user_name === 'string' && meta.user_name) ||
+              (u?.email ? u.email.split('@')[0] : 'Aether User');
+
+            saveUserProfile({
+              id: u?.id,
+              name,
+              email: u?.email,
+              isGuest: false,
+            });
+
+            try {
+              await fetch('/api/auth/sync', {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json',
+                  Authorization: `Bearer ${session.access_token}`,
+                },
+                body: JSON.stringify({ email: u?.email ?? null, name }),
+              });
+            } catch {
+              // Non-fatal
+            }
+
+            if (window.location.pathname === '/' || window.location.pathname === '/login') {
+              window.location.replace('/dashboard');
+            }
+          });
+        }
+      }
+    }
+
     const buildId = process.env.NEXT_PUBLIC_BUILD_ID;
     if (!buildId) return;
 

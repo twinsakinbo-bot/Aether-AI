@@ -21,8 +21,16 @@ export async function POST(req: NextRequest) {
     }
 
     const body = await req.json().catch(() => ({}) as Record<string, unknown>);
-    const email = typeof body.email === 'string' ? body.email : null;
-    const name = typeof body.name === 'string' ? body.name : undefined;
+    const email =
+      typeof body.email === 'string' && body.email.trim()
+        ? body.email.trim()
+        : session.email;
+    const name =
+      typeof body.name === 'string' && body.name.trim()
+        ? body.name.trim()
+        : email
+          ? email.split('@')[0]
+          : undefined;
 
     const user = await upsertUser(session.userId, email, name);
     if (!user) {

@@ -122,6 +122,29 @@ export function WalletManager() {
     };
   }, [token]);
 
+  // Poll wallet state while Telegram is unverified so verifying via @Aether_AI_Gateway_Bot updates the page automatically
+  useEffect(() => {
+    if (!token || !state || state.telegramVerified) return;
+    const interval = setInterval(async () => {
+      try {
+        const res = await fetch('/api/wallet', {
+          headers: { Authorization: `Bearer ${token}` },
+          cache: 'no-store',
+        });
+        const payload = await res.json();
+        if (payload?.data?.telegramVerified) {
+          setState(payload.data);
+          setSuccess(
+            'Telegram verified via @Aether_AI_Gateway_Bot! +50,000,000 bonus tokens unlocked on your account.'
+          );
+        }
+      } catch {
+        // Ignore transient poll failure
+      }
+    }, 5000);
+    return () => clearInterval(interval);
+  }, [token, state]);
+
   const copyText = (key: string, value: string) => {
     navigator.clipboard.writeText(value);
     setCopiedKey(key);
@@ -138,7 +161,7 @@ export function WalletManager() {
     setSuccess(null);
     if (!voucherCode.trim()) {
       setError(
-        'Card payments are currently closed. Enter a verified voucher code from @AetherGatewayBot, or claim free tokens via Telegram Verification (+50M) and Referrals (+5M).'
+        'Card payments are currently closed. Enter a verified voucher code from @Aether_AI_Gateway_Bot, or claim free tokens via Telegram Verification (+50M) and Referrals (+5M).'
       );
       return;
     }
@@ -350,12 +373,12 @@ export function WalletManager() {
               <div className="flex items-center justify-between text-[11px] text-[var(--fg-subtle)]">
                 <span>Need a verified credit voucher?</span>
                 <a
-                  href="https://t.me/AetherGatewayBot"
+                  href="https://t.me/Aether_AI_Gateway_Bot"
                   target="_blank"
                   rel="noreferrer"
                   className="inline-flex items-center gap-1 font-medium text-[var(--accent)] hover:underline"
                 >
-                  Message @AetherGatewayBot <ArrowUpRight className="h-3 w-3" />
+                  Message @Aether_AI_Gateway_Bot <ArrowUpRight className="h-3 w-3" />
                 </a>
               </div>
             </div>
@@ -407,16 +430,27 @@ export function WalletManager() {
               </div>
             ) : (
               <form onSubmit={handleVerifyTelegram} className="mt-4 space-y-3">
-                <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-raised)] p-3 text-xs">
+                <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-raised)] p-3 text-xs space-y-2">
                   <div className="flex items-center justify-between text-[var(--fg-muted)]">
-                    <span>1. Join Telegram &amp; copy your code:</span>
+                    <span>1. Join official channel:</span>
                     <a
-                      href="https://t.me/AetherGatewayBot"
+                      href="https://t.me/AetherGateway"
                       target="_blank"
                       rel="noreferrer"
                       className="inline-flex items-center gap-1 font-medium text-[var(--accent)] hover:underline"
                     >
-                      Open @AetherGatewayBot <ArrowUpRight className="h-3 w-3" />
+                      Join @AetherGateway <ArrowUpRight className="h-3 w-3" />
+                    </a>
+                  </div>
+                  <div className="flex items-center justify-between text-[var(--fg-muted)]">
+                    <span>2. Send code to bot:</span>
+                    <a
+                      href={`https://t.me/Aether_AI_Gateway_Bot?start=${encodeURIComponent(state?.telegramVerificationCode || 'TG-AETHER')}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 font-medium text-[var(--accent)] hover:underline"
+                    >
+                      Open @Aether_AI_Gateway_Bot <ArrowUpRight className="h-3 w-3" />
                     </a>
                   </div>
                   <div className="mt-2 flex items-center justify-between rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 font-mono text-xs text-[var(--fg)]">

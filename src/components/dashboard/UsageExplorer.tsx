@@ -44,22 +44,42 @@ export function UsageExplorer() {
   const [page, setPage] = useState(0);
   const [selected, setSelected] = useState<RequestLogEntry | null>(null);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (silent = false) => {
     if (!token) return;
-    setLoading(true);
+    if (!silent) setLoading(true);
     setError(null);
     try {
       const usage = await fetchUsage(token, 75);
       setData(usage);
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Your usage could not be loaded.');
+      if (!silent) {
+        setError(err instanceof Error ? err.message : 'Your usage could not be loaded.');
+      }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [token]);
 
   useEffect(() => {
-    void load();
+    void load(Boolean(getCachedUsage()));
+
+    const interval = setInterval(() => {
+      void load(true);
+    }, 10_000);
+
+    const onFocus = () => {
+      if (document.visibilityState === 'visible') {
+        void load(true);
+      }
+    };
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onFocus);
+
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onFocus);
+    };
   }, [load]);
 
   const filtered = useMemo(() => {

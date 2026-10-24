@@ -122,8 +122,33 @@ export function DashboardOverview() {
 
     void loadDashboard();
 
+    // Auto-refresh usage every 10s and when tab regains focus so usage updates live
+    const refreshUsageOnly = async () => {
+      try {
+        const fresh = await fetchUsage(token, 30);
+        if (!cancelled && fresh) {
+          setQuota(fresh.quota);
+          setRequests(fresh.requests.slice(0, 6));
+        }
+      } catch {
+        // Ignore transient background refresh error
+      }
+    };
+
+    const interval = setInterval(refreshUsageOnly, 10_000);
+    const onFocus = () => {
+      if (document.visibilityState === 'visible') {
+        void refreshUsageOnly();
+      }
+    };
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onFocus);
+
     return () => {
       cancelled = true;
+      clearInterval(interval);
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onFocus);
     };
   }, [token]);
 

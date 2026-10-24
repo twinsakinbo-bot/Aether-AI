@@ -246,15 +246,6 @@ async function limitsFor(
 
 /** Current usage and remaining allowance for a user on a plan. */
 export async function getQuota(userId: string, planSlug: string): Promise<GatewayQuota> {
-  const isTest = Boolean(process.env.VITEST);
-  const cacheKey = `${userId}:${resolvePlanId(planSlug)}`;
-  if (!isTest) {
-    const cached = userQuotaCache.get(cacheKey);
-    if (cached && cached.expiresAt > Date.now()) {
-      return cached.quota;
-    }
-  }
-
   const limits = await limitsFor(planSlug);
   const start = monthStart();
   const end = nextMonthStart();
@@ -341,9 +332,6 @@ export async function getQuota(userId: string, planSlug: string): Promise<Gatewa
     walletBalanceCents,
   };
 
-  if (!isTest) {
-    userQuotaCache.set(cacheKey, { quota: result, expiresAt: Date.now() + USER_QUOTA_CACHE_TTL_MS });
-  }
   return result;
 }
 
@@ -461,15 +449,6 @@ export function estimateRequestTokens(messages: Array<{ content?: unknown }>): n
 
 /** Daily token totals for the current month, for the usage chart. */
 export async function getDailyUsage(userId: string, days = 30) {
-  const isTest = Boolean(process.env.VITEST);
-  const cacheKey = `${userId}:${days}`;
-  if (!isTest) {
-    const cached = userDailyCache.get(cacheKey);
-    if (cached && cached.expiresAt > Date.now()) {
-      return cached.daily;
-    }
-  }
-
   const start = new Date();
   start.setUTCDate(start.getUTCDate() - days);
 
@@ -495,9 +474,6 @@ export async function getDailyUsage(userId: string, days = 30) {
   }
 
   const daily = [...buckets.entries()].map(([date, value]) => ({ date, ...value }));
-  if (!isTest) {
-    userDailyCache.set(cacheKey, { daily, expiresAt: Date.now() + USER_QUOTA_CACHE_TTL_MS });
-  }
   return daily;
 }
 

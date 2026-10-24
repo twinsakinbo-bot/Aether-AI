@@ -42,9 +42,19 @@ export function buildReferralCode(userId: string): string {
   return `AETHER-${hash}`;
 }
 
+export const TELEGRAM_BOT_USERNAME =
+  process.env.NEXT_PUBLIC_TELEGRAM_BOT_USERNAME ||
+  process.env.TELEGRAM_BOT_USERNAME ||
+  'Aether_AI_Gateway_Bot';
+
+export const TELEGRAM_CHANNEL_USERNAME =
+  process.env.NEXT_PUBLIC_TELEGRAM_CHANNEL ||
+  process.env.TELEGRAM_CHANNEL_ID ||
+  '@AetherGateway';
+
 /** Deterministic Telegram verification token for the user's account. */
 export function buildTelegramVerificationCode(userId: string): string {
-  const secret = process.env.TELEGRAM_BOT_SECRET || process.env.NEXTAUTH_SECRET || 'aether-tg-verify-v1';
+  const secret = 'aether-tg-verify-v1';
   const digest = createHash('sha256').update(`${secret}:${userId}`).digest('hex').slice(0, 6).toUpperCase();
   return `TG-${digest}`;
 }
@@ -137,7 +147,7 @@ export async function topUpWallet(
 
   if (!configuredSecret || !providedVoucher || providedVoucher !== configuredSecret) {
     throw new Error(
-      'Card payments are currently closed. Use Telegram Verification (+50M tokens) or Referrals (+5M tokens) to earn free tokens, or contact @AetherGatewayBot for a verified top-up voucher.'
+      'Card payments are currently closed. Use Telegram Verification (+50M tokens) or Referrals (+5M tokens) to earn free tokens, or contact @Aether_AI_Gateway_Bot for a verified top-up voucher.'
     );
   }
 
@@ -297,19 +307,20 @@ export async function verifyTelegramReward(
   rawHandle: string,
   verificationCode: string
 ): Promise<WalletState> {
+  const user = await ensureUserWalletRecord(userId);
+  if (user.telegramVerifiedAt) {
+    return getWalletState(userId);
+  }
+
   const handle = normalizeTelegramHandle(rawHandle);
   if (!handle || !/^@[a-z0-9_]{3,32}$/i.test(handle)) {
     throw new Error('Enter a valid Telegram username (e.g. @yourhandle).');
   }
 
-  const user = await ensureUserWalletRecord(userId);
-  if (user.telegramVerifiedAt) {
-    throw new Error('Telegram verification has already been completed for this account.');
-  }
-
   const expectedCode = buildTelegramVerificationCode(userId);
-  if (verificationCode.trim().toUpperCase() !== expectedCode) {
-    throw new Error(`Invalid verification code. Copy your code (${expectedCode}) after joining the Telegram channel.`);
+  const cleanedCode = verificationCode.trim().replace(/^\/verify\s+/i, '').replace(/^\/start\s+/i, '').trim().toUpperCase();
+  if (cleanedCode !== expectedCode) {
+    throw new Error(`Invalid verification code. Copy your code (${expectedCode}) and send it to @Aether_AI_Gateway_Bot.`);
   }
 
   const handleTaken = await prisma.user.findFirst({
@@ -346,4 +357,122 @@ export async function verifyTelegramReward(
 
   invalidateUserUsageCache(userId);
   return getWalletState(userId);
+}
+
+/**
+ * Finds a user by their `TG-XXXXXX` verification code and completes verification
+ * directly from the Telegram Bot webhook (`@Aether_AI_Gateway_Bot`).
+ */
+export async function verifyTelegramByBotWebhook(input: {
+  code: string;
+  telegramUserId: number | string;
+  telegramUsername?: string | null;
+  firstName?: string | null;
+}): Promise<{ ok: boolean; alreadyVerified?: boolean; message: string }> {
+  const normalizedCode = input.code.trim().toUpperCase();
+  if (!/^TG-[A-F0-9]{6}$/.test(normalizedCode)) {
+    return {
+      ok: false,
+      message: '❌ Invalid verification code format. Copy your TG-XXXXXX code from https://obasi-ai.vercel.app/dashboard/wallet and send `/verify TG-XXXXXX`.',
+    };
+  }
+
+  const allUsers = await prisma.user.findMany({
+    select: {
+      id: true,
+      name: true,
+      email: true,
+      telegramUsername: true,
+      telegramVerifiedAt: true,
+    },
+  });
+
+  let matchedUser = allUsers.find(
+    (u) => buildTelegramVerificationCode(u.id).toUpperCase() === normalizedCode
+  );
+
+  // If the user hasn't had a public.User row created yet, check auth.users as well
+  if (!matchedUser) {
+    try {
+      const authRows = await prisma.$queryRawUnsafe<Array<{ id: string; email: string | null }>>(
+        'SELECT id, email FROM auth.users'
+      );
+      const authMatch = authRows.find(
+        (u) => buildTelegramVerificationCode(u.id).toUpperCase() === normalizedCode
+      );
+      if (authMatch) {
+        const created = await ensureUserWalletRecord(authMatch.id);
+        matchedUser = {
+          id: created.id,
+          name: created.name,
+          email: created.email,
+          telegramUsername: created.telegramUsername,
+          telegramVerifiedAt: created.telegramVerifiedAt,
+        };
+      }
+    } catch {
+      // Ignore if auth.users query is unavailable
+    }
+  }
+
+  if (!matchedUser) {
+    return {
+      ok: false,
+      message: `❌ Could not find an Aether account matching code \`${normalizedCode}\`. Make sure you are signed in at https://obasi-ai.vercel.app/dashboard/wallet and copy your exact code.`,
+    };
+  }
+
+  if (matchedUser.telegramVerifiedAt) {
+    return {
+      ok: true,
+      alreadyVerified: true,
+      message: `✅ Your Aether account is already verified (${matchedUser.telegramUsername || 'Telegram linked'}) and your +50,000,000 bonus tokens are active!`,
+    };
+  }
+
+  const handle = input.telegramUsername
+    ? normalizeTelegramHandle(input.telegramUsername)
+    : `@tg_${input.telegramUserId}`;
+
+  const handleTaken = await prisma.user.findFirst({
+    where: {
+      telegramUsername: { equals: handle, mode: 'insensitive' },
+      NOT: { id: matchedUser.id },
+    },
+  });
+
+  if (handleTaken) {
+    return {
+      ok: false,
+      message: `❌ This Telegram account (${handle}) has already been used to verify another Aether account.`,
+    };
+  }
+
+  await prisma.$transaction([
+    prisma.user.update({
+      where: { id: matchedUser.id },
+      data: {
+        telegramUsername: handle,
+        telegramVerifiedAt: new Date(),
+        bonusTokens: { increment: TELEGRAM_BONUS_TOKENS },
+      },
+    }),
+    prisma.walletTransaction.create({
+      data: {
+        userId: matchedUser.id,
+        type: 'TELEGRAM_BONUS',
+        amountCents: 0,
+        tokensGranted: TELEGRAM_BONUS_TOKENS,
+        description: `Telegram verification bonus for ${handle} via @Aether_AI_Gateway_Bot (+50M free-tier tokens)`,
+        reference: `tg_bonus_${matchedUser.id}`,
+      },
+    }),
+  ]);
+
+  invalidateUserUsageCache(matchedUser.id);
+
+  return {
+    ok: true,
+    message: `✅ Verified! Your Telegram account (${handle}) is now linked to Aether AI Gateway.\n\n🎁 +50,000,000 bonus tokens have been added to your usage allowance!\n\n👉 Return to your dashboard: https://obasi-ai.vercel.app/dashboard/wallet`,
+  };
 }

@@ -26,7 +26,7 @@ import { getSupabase, isSupabaseConfigured } from '@/lib/supabase/client';
 export type DashboardSession =
   | { status: 'loading' }
   | { status: 'signed-out' }
-  | { status: 'ready'; token: string; email: string | null };
+  | { status: 'ready'; token: string; email: string | null; name?: string | null };
 
 const DashboardSessionContext = createContext<DashboardSession>({ status: 'loading' });
 
@@ -42,12 +42,15 @@ export function DashboardSessionProvider({ children }: { children: ReactNode }) 
    * The id comes from the verified token, so this cannot be pointed at
    * somebody else's account.
    */
-  const sync = useCallback(async (token: string) => {
+  const sync = useCallback(async (token: string, email?: string | null, name?: string | null) => {
     try {
       await fetch('/api/auth/sync', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({}),
+        body: JSON.stringify({
+          ...(email ? { email } : {}),
+          ...(name ? { name } : {}),
+        }),
       });
     } catch {
       // The row is created on the first authenticated request anyway, so a
@@ -92,12 +95,26 @@ export function DashboardSessionProvider({ children }: { children: ReactNode }) 
     // A session that carries a token is a session. A session without one is
     // only "signed out" once the first read has finished, because the auth
     // client reports a null session before local storage has been read.
-    const apply = (next: { access_token?: string; user?: { email?: string } | null } | null) => {
+    const extractName = (user?: { email?: string; user_metadata?: Record<string, unknown> } | null): string | null => {
+      const meta = user?.user_metadata || {};
+      if (typeof meta.full_name === 'string' && meta.full_name.trim()) return meta.full_name.trim();
+      if (typeof meta.name === 'string' && meta.name.trim()) return meta.name.trim();
+      if (typeof meta.user_name === 'string' && meta.user_name.trim()) return meta.user_name.trim();
+      if (user?.email) return user.email.split('@')[0];
+      return null;
+    };
+
+    const apply = (next: { access_token?: string; user?: { email?: string; user_metadata?: Record<string, unknown> } | null } | null) => {
       if (!active) return;
       const token = next?.access_token;
       if (!token) return;
 
-      setSession({ status: 'ready', token, email: next?.user?.email ?? null });
+      setSession({
+        status: 'ready',
+        token,
+        email: next?.user?.email ?? null,
+        name: extractName(next?.user),
+      });
     };
 
     // The first read decides whether there is a session at all.
@@ -107,7 +124,12 @@ export function DashboardSessionProvider({ children }: { children: ReactNode }) 
         if (!active) return;
         const token = data.session?.access_token;
         if (token) {
-          setSession({ status: 'ready', token, email: data.session?.user?.email ?? null });
+          setSession({
+            status: 'ready',
+            token,
+            email: data.session?.user?.email ?? null,
+            name: extractName(data.session?.user as never),
+          });
         } else {
           setSession({ status: 'signed-out' });
         }
@@ -138,7 +160,7 @@ export function DashboardSessionProvider({ children }: { children: ReactNode }) 
   useEffect(() => {
     if (session.status !== 'ready' || synced) return;
     setSynced(true);
-    void sync(session.token);
+    void sync(session.token, session.email, session.name);
     void validate(session.token);
   }, [session, synced, sync, validate]);
 
