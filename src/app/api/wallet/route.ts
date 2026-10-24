@@ -34,7 +34,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Sign in to update your wallet.' }, { status: 401 });
   }
 
-  const rateLimit = checkRateLimit(session.userId, session.plan || 'free');
+  const rateLimit = checkRateLimit(`wallet:${session.userId}`, 20, 60_000);
   if (!rateLimit.allowed) {
     return NextResponse.json(
       { error: 'Too many wallet actions. Please wait a moment and try again.' },

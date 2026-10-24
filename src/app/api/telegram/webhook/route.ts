@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { requireAdmin } from '@/lib/auth/admin';
+import { requireAdmin } from '@/lib/gateway/auth';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
