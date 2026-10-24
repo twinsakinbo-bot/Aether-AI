@@ -30,6 +30,7 @@ import { VendorMark } from './VendorMark';
 import { Markdown } from './Markdown';
 import { SpeechStudio } from './SpeechStudio';
 import { ImageStudio } from './ImageStudio';
+import { VideoStudio } from './VideoStudio';
 
 export interface PlaygroundModel {
   slug: string;
@@ -869,24 +870,11 @@ export function PlaygroundClient({ models: initialModels }: { models: Playground
             onSelectModel={(m) => setModel(m)}
           />
         ) : modality === 'video' ? (
-          <div className="flex-1 overflow-y-auto p-4 sm:p-6">
-            <MediaStage
-              modality={modality}
-              model={selectedMediaModel}
-              prompt={prompt}
-              onPrompt={setPrompt}
-              busy={mediaBusy}
-              error={mediaError}
-              images={images}
-              audioUrl={audioUrl}
-              transcript={transcript}
-              videoJob={videoJob}
-              audioFile={audioFile}
-              onAudioFile={setAudioFile}
-              onRun={runMedia}
-              signedIn={signedIn}
-            />
-          </div>
+          <VideoStudio
+            models={models}
+            selectedModel={model}
+            onSelectModel={(m) => setModel(m)}
+          />
         ) : (
           <div className="flex-1 flex flex-col min-h-0">
             {/* Scrollable Conversation Thread */}
