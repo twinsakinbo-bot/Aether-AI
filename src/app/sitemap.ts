@@ -1,6 +1,5 @@
 import type { MetadataRoute } from 'next';
-
-const BASE = process.env.NEXT_PUBLIC_SITE_URL || 'https://obasi-ai.vercel.app';
+import { SITE_URL } from '@/lib/config/site';
 
 export default function sitemap(): MetadataRoute.Sitemap {
   // The public surface of the gateway. The dashboard and the admin area are
@@ -20,7 +19,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
   ];
   const now = new Date();
   return routes.map((r) => ({
-    url: `${BASE}${r}`,
+    url: `${SITE_URL}${r}`,
     lastModified: now,
     changeFrequency: 'weekly',
     priority: r === '' ? 1 : 0.7,

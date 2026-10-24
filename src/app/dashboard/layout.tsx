@@ -1,10 +1,7 @@
 import type { Metadata } from 'next';
-import Link from 'next/link';
-import { Logo } from '@/components/ui/Logo';
-import { ThemeToggle } from '@/components/theme/ThemeToggle';
+import { AppShell } from '@/components/app/AppShell';
 import { DashboardSessionProvider } from '@/components/dashboard/DashboardSessionProvider';
 import { AuthGate } from '@/components/dashboard/AuthGate';
-import { DashboardSidebar } from '@/components/dashboard/DashboardSidebar';
 import { BuildGuard } from '@/components/gateway/BuildGuard';
 
 export const metadata: Metadata = {
@@ -19,53 +16,20 @@ export const metadata: Metadata = {
  * is working, so the chrome is a compact bar and a sidebar. The sidebar is
  * where the playground lives, along with the account pages and the links a
  * developer needs while building.
+ *
+ * `fill` is off because a dashboard page scrolls with the window rather than
+ * inside itself: only a page with a composer pinned to the bottom wants the
+ * fixed-height layout.
  */
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   return (
-    <div
-      className="relative min-h-screen flex flex-col"
-      style={{ background: 'var(--bg-main)', color: 'var(--text-primary)' }}
-    >
-      <div className="aether-glow absolute inset-0 overflow-hidden pointer-events-none" aria-hidden="true" />
-      <div className="aether-grid absolute inset-0 opacity-40 pointer-events-none" aria-hidden="true" />
-
-      <DashboardSessionProvider>
-        <BuildGuard />
-        <header
-          className="relative z-10 border-b aether-glass sticky top-0"
-          style={{ borderColor: 'var(--border-color)' }}
-        >
-          <div className="w-full max-w-6xl mx-auto px-5 sm:px-8 h-14 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <Link href="/" className="shrink-0 rounded-lg" aria-label="Aether home">
-                <Logo size="sm" />
-              </Link>
-              <span className="text-sm font-semibold tracking-tight">Dashboard</span>
-              <span
-                className="hidden sm:inline text-[10px] font-mono px-1.5 py-0.5 rounded border"
-                style={{ color: 'var(--text-muted)', borderColor: 'var(--border-color)' }}
-              >
-                gateway
-              </span>
-            </div>
-
-            <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-              <ThemeToggle />
-            </div>
-          </div>
-        </header>
-
-        <main className="relative z-10 flex-1 w-full max-w-6xl mx-auto px-5 sm:px-8 py-6 sm:py-8">
-          <AuthGate>
-            <div className="flex flex-col lg:flex-row gap-8 lg:gap-10">
-              <DashboardSidebar />
-              <div className="flex-1 min-w-0">
-                {children}
-              </div>
-            </div>
-          </AuthGate>
-        </main>
-      </DashboardSessionProvider>
-    </div>
+    <DashboardSessionProvider>
+      <BuildGuard />
+      <AppShell fill={false}>
+        <div className="w-full max-w-6xl mx-auto px-5 sm:px-8 py-6 sm:py-8">
+          <AuthGate>{children}</AuthGate>
+        </div>
+      </AppShell>
+    </DashboardSessionProvider>
   );
 }

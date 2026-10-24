@@ -10,10 +10,10 @@ const read = (...p: string[]) => readFileSync(path.join(repoRoot, ...p), 'utf8')
 /**
  * Plan gating.
  *
- * The free plan gives away a million tokens a month. If a free account could
- * point a metered model at that allowance, the free tier would cost the
- * operator money and stop being free. These tests pin the rule and the places
- * that enforce it.
+ * The free plan gives away ten million tokens when an account is created and
+ * a million tokens a day after that. If a free account could point a metered
+ * model at that allowance, the free tier would cost the operator money and
+ * stop being free. These tests pin the rule and the places that enforce it.
  */
 
 describe('the free plan reaches the free models only', () => {
@@ -81,15 +81,22 @@ describe('automatic routing respects the plan', () => {
 });
 
 describe('the plan limits the pages advertise are the ones enforced', () => {
-  it('the free allowance is a million tokens', () => {
-    expect(DEFAULT_PLAN_LIMITS.free.tokens).toBe(1_000_000);
+  it('the free allowance is ten million at sign-up and a million a day', () => {
+    expect(DEFAULT_PLAN_LIMITS.free.signup).toBe(10_000_000);
+    expect(DEFAULT_PLAN_LIMITS.free.daily).toBe(1_000_000);
+  });
+
+  it('the free plan has no monthly cap', () => {
+    // The free plan is a one-off grant and a daily ceiling. A monthly
+    // allowance that resets would be a different promise.
+    expect(DEFAULT_PLAN_LIMITS.free.tokens).toBeNull();
   });
 
   it('a plan caps tokens and nothing else', () => {
     // A limit on the number of calls would punish a caller who sends many
     // small requests over one who sends a few large ones, for the same spend.
     for (const limits of Object.values(DEFAULT_PLAN_LIMITS)) {
-      expect(Object.keys(limits)).toEqual(['tokens']);
+      expect(Object.keys(limits).sort()).toEqual(['daily', 'signup', 'tokens']);
     }
   });
 
@@ -102,7 +109,18 @@ describe('the plan limits the pages advertise are the ones enforced', () => {
 
   it('the pricing page does not promise metered models on the free plan', () => {
     const pricing = read('src', 'app', 'pricing', 'page.tsx');
-    expect(pricing).toMatch(/Not included/);
+    // The table shows a dash for the free plan, and the free plan's own
+    // card says the free models only.
+    expect(pricing).toMatch(/reachesPaidModels \? `All \$\{paidModels\} metered models` : `All \$\{freeModels\} free models`/);
+  });
+
+  it('the daily ceiling is a guard, not an allowance', () => {
+    // It must never be tighter than the monthly allowance it sits inside, or
+    // the monthly number is a lie.
+    for (const plan of PLANS) {
+      if (plan.monthlyTokens === null || plan.dailyTokens === null) continue;
+      expect(plan.dailyTokens).toBeLessThan(plan.monthlyTokens);
+    }
   });
 });
 
@@ -135,9 +153,21 @@ describe('the advertised price and the enforced ceiling cannot drift apart', () 
         // The unlimited plan has no monthly cap, so there is no number to
         // match.
         expect(seed).toMatch(/monthlyTokens:\s*null/);
-        continue;
+      } else {
+        expect(seed).toMatch(new RegExp(`monthlyTokens:\\s*${group(plan.monthlyTokens)}`));
       }
-      expect(seed).toMatch(new RegExp(`monthlyTokens:\\s*${group(plan.monthlyTokens)}`));
+
+      if (plan.signupTokens === null) {
+        expect(seed).toMatch(/signupTokens:\s*null/);
+      } else {
+        expect(seed).toMatch(new RegExp(`signupTokens:\\s*${group(plan.signupTokens)}`));
+      }
+
+      if (plan.dailyTokens === null) {
+        expect(seed).toMatch(/dailyTokens:\s*null/);
+      } else {
+        expect(seed).toMatch(new RegExp(`dailyTokens:\\s*${group(plan.dailyTokens)}`));
+      }
     }
     // The request ceiling is gone from the seed as well as the schema.
     expect(seed).not.toMatch(/monthlyRequests/);
@@ -164,6 +194,11 @@ describe('the advertised price and the enforced ceiling cannot drift apart', () 
       if (previous.monthlyTokens !== null && current.monthlyTokens !== null) {
         expect(current.monthlyTokens).toBeGreaterThan(previous.monthlyTokens);
       }
+
+      // The daily ceiling rises with the plan as well.
+      if (previous.dailyTokens !== null && current.dailyTokens !== null) {
+        expect(current.dailyTokens).toBeGreaterThan(previous.dailyTokens);
+      }
     }
   });
 
@@ -177,6 +212,7 @@ describe('the advertised price and the enforced ceiling cannot drift apart', () 
   it('the free plan is generous enough to build something real', () => {
     const free = PLANS.find((p) => p.id === 'free');
     expect(free?.price).toBe(0);
-    expect(free?.monthlyTokens).toBe(1_000_000);
+    expect(free?.signupTokens).toBe(10_000_000);
+    expect(free?.dailyTokens).toBe(1_000_000);
   });
 });

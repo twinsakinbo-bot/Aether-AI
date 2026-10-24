@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { readFileSync, readdirSync, statSync } from 'fs';
+import { existsSync, readFileSync, readdirSync, statSync } from 'fs';
 import path from 'path';
 
 const repoRoot = path.resolve(__dirname, '..');
@@ -38,6 +38,7 @@ const PUBLIC_PAGES = [
   ['src', 'app', 'docs', 'page.tsx'],
   ['src', 'app', 'playground', 'page.tsx'],
   ['src', 'app', 'about', 'page.tsx'],
+  ['src', 'app', 'status', 'page.tsx'],
   ['src', 'app', 'contact', 'page.tsx'],
   ['src', 'app', 'changelog', 'page.tsx'],
   ['src', 'app', 'login', 'page.tsx'],
@@ -102,5 +103,37 @@ describe('the admin area does name the backends', () => {
     // them. It is behind the admin role and never indexed.
     const admin = read('src', 'components', 'admin', 'ProvidersManager.tsx');
     expect(admin).toMatch(/provider\.displayName/);
+  });
+});
+
+describe('the maker marks only show the makers', () => {
+  const source = read('src', 'components', 'gateway', 'VendorMark.tsx');
+  const manifest = read('src', 'lib', 'gateway', 'vendor-logos.ts');
+
+  it('maps no supplier to a logo', () => {
+    // A logo is a strong signal. Putting a supplier's logo next to a model
+    // would say who serves it as clearly as writing the name did.
+    const suppliers = ['Vercel', 'Openrouter', 'Groq', 'Cerebras', 'Cloudflare', 'Xkiro', 'Seekai'];
+    const found = suppliers.filter((name) =>
+      new RegExp(`:\\s*'${name}'`, 'i').test(source + manifest)
+    );
+    expect(found).toEqual([]);
+  });
+
+  it('shows a logo for the makers that publish models', () => {
+    for (const maker of ['OpenAI', 'Anthropic', 'Google', 'Meta', 'Mistral', 'DeepSeek', 'Qwen', 'Cohere']) {
+      expect(manifest).toMatch(new RegExp(`"${maker}"`));
+    }
+  });
+
+  it('has a file for every logo it names', () => {
+    // The logos are files in the public folder, so a name with no file is a
+    // mark that renders as nothing.
+    const logos = [...manifest.matchAll(/"file":\s*"([^"]+)"/g)].map((m) => m[1]);
+
+    expect(logos.length).toBeGreaterThan(40);
+    for (const file of logos) {
+      expect(existsSync(path.join(repoRoot, 'public', 'vendors', file))).toBe(true);
+    }
   });
 });

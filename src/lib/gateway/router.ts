@@ -1,8 +1,52 @@
 import { prisma } from '@/lib/db/prisma';
 import { AIProvider, AIResponse, AIStreamChunk, GenerationOptions, Message } from '@/lib/ai/types';
 import { PermanentProviderError, TemporaryProviderError, isRetryableError } from '@/lib/ai/errors';
-import { buildProviderClient, getProviderByName } from './providers';
-import { disableModel } from './catalog';
+import { buildProviderClient, getProviderByName, decryptProviderKey } from './providers';
+import { markOfferingUnavailable } from './catalog';
+import { MediaKind, MediaResult, mediaCalls, readMediaResult } from './media';
+
+interface CircuitState {
+  failures: number;
+  lastFailureAt: number;
+  cooldownUntil: number;
+}
+
+const CIRCUIT_WINDOW_MS = 60_000;
+const CIRCUIT_COOLDOWN_MS = 45_000;
+const CIRCUIT_THRESHOLD = 3;
+const circuitBreaker = new Map<string, CircuitState>();
+
+function circuitKey(modelId: string, providerName: string): string {
+  return `${modelId}:${providerName}`;
+}
+
+function isCoolingDown(modelId: string, providerName: string): boolean {
+  const state = circuitBreaker.get(circuitKey(modelId, providerName));
+  if (!state) return false;
+  if (Date.now() >= state.cooldownUntil) return false;
+  return true;
+}
+
+function recordCircuitSuccess(modelId: string, providerName: string): void {
+  circuitBreaker.delete(circuitKey(modelId, providerName));
+}
+
+function recordCircuitFailure(modelId: string, providerName: string, status?: number): void {
+  if (status !== undefined && status !== 429 && status !== 408 && status < 500) return;
+  const now = Date.now();
+  const key = circuitKey(modelId, providerName);
+  const prev = circuitBreaker.get(key);
+  const failures = prev && now - prev.lastFailureAt < CIRCUIT_WINDOW_MS ? prev.failures + 1 : 1;
+  circuitBreaker.set(key, {
+    failures,
+    lastFailureAt: now,
+    cooldownUntil: failures >= CIRCUIT_THRESHOLD ? now + CIRCUIT_COOLDOWN_MS : 0,
+  });
+}
+
+export function resetRouterCircuitBreaker(): void {
+  circuitBreaker.clear();
+}
 
 /**
  * The gateway router.
@@ -36,6 +80,8 @@ export interface ResolvedModel {
   providerName: string;
   upstreamModel: string;
   providerId: string;
+  /** The catalogue row, so the fallback list can be looked up. */
+  modelId: string;
 }
 
 export interface RouteCandidate {
@@ -47,6 +93,7 @@ export interface RouteCandidate {
 
 /** Maps a catalogue row into the shape the router works with. */
 function toResolvedModel(row: {
+  id: string;
   slug: string;
   displayName: string;
   tier: string;
@@ -69,7 +116,24 @@ function toResolvedModel(row: {
     providerName: row.provider.name,
     upstreamModel: row.upstreamModel,
     providerId: row.providerId,
+    modelId: row.id,
   };
+}
+
+/**
+ * Looks up a published model id, whether or not it is currently enabled.
+ *
+ * A model that is out of rotation is still a model the gateway published, and
+ * telling a caller it never existed sends them looking for a typo instead of
+ * telling them to try again.
+ */
+export async function findModel(slug: string): Promise<ResolvedModel | null> {
+  const row = await prisma.gatewayModel.findUnique({
+    where: { slug },
+    include: { provider: { select: { name: true } } },
+  });
+  if (!row) return null;
+  return toResolvedModel(row);
 }
 
 /** Looks up a published model id. Returns null when it is unknown or disabled. */
@@ -123,10 +187,17 @@ export async function autoSelectModel(input: {
     where: {
       isEnabled: true,
       isAutoSelectable: true,
+      // Only a chat model can answer a chat request. The catalogue also
+      // carries speech, image and video models, and the picker must never
+      // choose one of those for a conversation.
+      kind: 'chat',
       // A plan that cannot call paid models must not have one picked for it.
       ...(input.prefersFree ? { isFree: true } : {}),
     },
-    include: { provider: { select: { name: true, isEnabled: true } } },
+    include: {
+      provider: { select: { name: true, isEnabled: true } },
+      offerings: { select: { providerId: true, isLive: true } },
+    },
     orderBy: [{ sortOrder: 'asc' }, { inputPricePerMillion: 'asc' }],
   });
 
@@ -135,6 +206,11 @@ export async function autoSelectModel(input: {
   const scored = eligible
     // A model whose provider is switched off cannot serve anything.
     .filter((row) => row.provider?.isEnabled !== false)
+    // A model that no provider can serve is not a candidate. A provider that
+    // refused it is recorded, and the model is only picked again when a
+    // catalogue sync says otherwise. A model with no offering rows at all is
+    // from before the offering table was built, so it is not filtered out.
+    .filter((row) => row.offerings.length === 0 || row.offerings.some((o) => o.isLive))
     .map((row) => {
       const caps = (row.capabilities || '').split(',').map((c) => c.trim());
       let score = TIER_BASE_SCORE[row.tier] ?? 25;
@@ -180,20 +256,27 @@ export async function autoSelectModel(input: {
  */
 export async function resolveCandidates(model: ResolvedModel): Promise<RouteCandidate[]> {
   const candidates: RouteCandidate[] = [];
+  const seenProviders = new Set<string>();
 
-  const pushCandidate = async (row: {
-    slug: string;
-    displayName: string;
-    tier: string;
-    capabilities: string | null;
-    contextWindow: number;
-    maxOutputTokens: number;
-    isFree: boolean;
-    upstreamModel: string;
-    providerId: string;
-    provider: { name: string; isEnabled?: boolean };
-  }, isSubstitute: boolean) => {
-    if (candidates.some((c) => c.model.slug === row.slug)) return;
+  const pushCandidate = async (
+    row: {
+      id: string;
+      slug: string;
+      displayName: string;
+      tier: string;
+      capabilities: string | null;
+      contextWindow: number;
+      maxOutputTokens: number;
+      isFree: boolean;
+      upstreamModel: string;
+      providerId: string;
+      provider: { name: string; isEnabled?: boolean };
+    },
+    isSubstitute: boolean
+  ) => {
+    // One try per provider. The same backend refusing twice is the same
+    // answer twice, and it costs the caller the time of both.
+    if (seenProviders.has(row.providerId)) return;
 
     const providerRow = await getProviderByName(row.provider.name);
     if (!providerRow || !providerRow.isEnabled) return;
@@ -201,6 +284,7 @@ export async function resolveCandidates(model: ResolvedModel): Promise<RouteCand
     const client = buildProviderClient(providerRow);
     if (!client) return;
 
+    seenProviders.add(row.providerId);
     candidates.push({
       model: { ...toResolvedModel(row as never), providerName: row.provider.name },
       provider: client,
@@ -208,42 +292,75 @@ export async function resolveCandidates(model: ResolvedModel): Promise<RouteCand
     });
   };
 
-  // 1. The requested model.
-  const primary = await prisma.gatewayModel.findUnique({
-    where: { slug: model.slug },
-    include: { provider: { select: { name: true, isEnabled: true } } },
-  });
-  if (primary) await pushCandidate(primary as never, false);
-
-  // 2. The same underlying model on a different provider. Many backends serve
-  //    the same weights, so this is the closest substitute that exists.
-  const primaryRow = await prisma.gatewayModel.findUnique({
-    where: { slug: model.slug },
-    select: { upstreamSignature: true },
-  });
-
-  if (primaryRow?.upstreamSignature) {
-    const sameModel = await prisma.gatewayModel.findMany({
-      where: {
-        upstreamSignature: primaryRow.upstreamSignature,
-        isEnabled: true,
-        providerId: { not: model.providerId },
-      },
+  // 1. The requested model, and the other backends that serve the same one.
+  //
+  //    A published model keeps one catalogue row, so the other backends are
+  //    recorded in the offering table. This is what lets a request for one
+  //    model be answered by the same model somewhere else when the first
+  //    backend will not serve it, rather than by a different model.
+  const [primary, offerings] = await Promise.all([
+    prisma.gatewayModel.findUnique({
+      where: { slug: model.slug },
       include: { provider: { select: { name: true, isEnabled: true } } },
-      orderBy: { inputPricePerMillion: 'asc' },
-      take: 3,
+    }),
+    prisma.gatewayOffering.findMany({
+      where: { modelId: model.modelId },
+      include: { provider: { select: { name: true, isEnabled: true } } },
+    }),
+  ]);
+
+  if (offerings.length > 0) {
+    // A backend that has refused this model is not asked again until the next
+    // catalogue sync. A gateway on a free tier refuses every paid model, and
+    // asking it first on every request costs a round trip for nothing.
+    const live = offerings.filter((o) => o.isLive);
+    const ordered = [...live].sort((a, b) => {
+      const aCooling = isCoolingDown(model.modelId, a.provider.name);
+      const bCooling = isCoolingDown(model.modelId, b.provider.name);
+      if (aCooling !== bCooling) return Number(aCooling) - Number(bCooling);
+      return Number(b.isPrimary) - Number(a.isPrimary);
     });
-    for (const row of sameModel) await pushCandidate(row as never, true);
+
+    for (const offering of ordered) {
+      if (!primary) break;
+      await pushCandidate(
+        {
+          ...primary,
+          upstreamModel: offering.upstreamModel,
+          providerId: offering.providerId,
+          provider: offering.provider,
+        } as never,
+        false
+      );
+    }
+  } else if (primary) {
+    // The offering table has not been built yet, so the catalogue row is the
+    // only thing to go on.
+    await pushCandidate(primary as never, false);
   }
 
-  // 3. Another model of the same tier, cheapest first.
+  // 2. Another model of the same tier, cheapest first.
+  //
+  //    Only models that can answer a chat request are offered. A model that
+  //    cannot was never published for this, and offering one turned a working
+  //    request into a failure: the provider rejected it and the rejection is
+  //    not something another backend can fix.
   const tierFallback = await prisma.gatewayModel.findMany({
-    where: { isEnabled: true, tier: model.tier, slug: { not: model.slug } },
+    where: {
+      isEnabled: true,
+      tier: model.tier,
+      slug: { not: model.slug },
+      providerId: { notIn: [...seenProviders] },
+    },
     include: { provider: { select: { name: true, isEnabled: true } } },
     orderBy: [{ inputPricePerMillion: 'asc' }, { sortOrder: 'asc' }],
-    take: 2,
+    take: 4,
   });
-  for (const row of tierFallback) await pushCandidate(row as never, true);
+
+  for (const row of tierFallback) {
+    if (!row.capabilities || !row.capabilities.split(',').includes('chat')) continue;
+    await pushCandidate(row as never, true);
+  }
 
   return candidates;
 }
@@ -287,6 +404,7 @@ export async function routeGenerate(
         ...options,
         model: candidate.model.upstreamModel,
       });
+      recordCircuitSuccess(candidate.model.modelId, candidate.provider.name);
       return {
         response,
         provider: candidate.provider.name,
@@ -296,16 +414,26 @@ export async function routeGenerate(
     } catch (err: unknown) {
       lastError = err as Error;
 
-      // A 404 from a provider means it will not serve this model, even
-      // though it still lists it. The catalogue entry points at that
-      // provider, so it is taken out rather than tried again on every
-      // request.
       const status = (err as { statusCode?: number }).statusCode;
-      if (status === 404) {
-        void disableModel(candidate.model.slug, candidate.provider.name);
+      recordCircuitFailure(candidate.model.modelId, candidate.provider.name, status);
+
+      // A 404 or a 403 from a provider means it will not serve this model,
+      // even though it still lists it. A provider on a free tier lists every
+      // model and refuses the paid ones. The offering is marked as unable to
+      // serve, so the next request goes straight to a backend that can,
+      // rather than paying for a rejected call first.
+      if (status === 404 || status === 403) {
+        void markOfferingUnavailable(candidate.model.modelId, candidate.model.providerId);
       }
 
-      if (!isRetryableError(err)) throw err;
+      // A request the provider rejects outright is the caller's problem, and
+      // only the model they asked for can say so. A substitute that cannot
+      // serve the request is not the caller's problem, and the next candidate
+      // may well serve it.
+      if (!isRetryableError(err)) {
+        if (!candidate.isSubstitute) throw err;
+        continue;
+      }
     }
   }
 
@@ -347,7 +475,8 @@ export async function* routeStream(
         model: candidate.model.upstreamModel,
       });
       for await (const chunk of stream) {
-        if (chunk.type === 'text' && chunk.content) emitted = true;
+        if (chunk.type === 'text' && (chunk.content || chunk.reasoning)) emitted = true;
+        if (chunk.type === 'tool_call') emitted = true;
         yield {
           ...chunk,
           model: candidate.model.upstreamModel,
@@ -355,15 +484,17 @@ export async function* routeStream(
           substituted: candidate.isSubstitute,
         };
       }
+      recordCircuitSuccess(candidate.model.modelId, candidate.provider.name);
       return;
     } catch (err: unknown) {
       lastError = err as Error;
 
       // See the note in routeGenerate. A provider that has stopped serving
-      // the model is taken out of the catalogue.
+      // the model, or that refuses it, is taken out of the running.
       const status = (err as { statusCode?: number }).statusCode;
-      if (status === 404) {
-        void disableModel(candidate.model.slug, candidate.provider.name);
+      recordCircuitFailure(candidate.model.modelId, candidate.provider.name, status);
+      if (status === 404 || status === 403) {
+        void markOfferingUnavailable(candidate.model.modelId, candidate.model.providerId);
       }
 
       // The error text is for the operator's logs, not for the caller. A
@@ -378,14 +509,21 @@ export async function* routeStream(
         yield {
           type: 'error',
           error: 'The connection dropped mid-stream. Retry the request to continue.',
+          upstreamError: (err as Error).message,
+          statusCode: status,
         };
         return;
       }
 
       if (!isRetryableError(err)) {
+        // A substitute that cannot serve the request is not the caller's
+        // problem, and the next candidate may well serve it.
+        if (candidate.isSubstitute) continue;
         yield {
           type: 'error',
           error: 'The model provider rejected the request.',
+          upstreamError: (err as Error).message,
+          statusCode: status,
         };
         return;
       }
@@ -395,5 +533,160 @@ export async function* routeStream(
   yield {
     type: 'error',
     error: `No backend was able to serve "${model.slug}".`,
+    upstreamError: lastError?.message,
+    statusCode: (lastError as { statusCode?: number } | undefined)?.statusCode ?? 503,
   };
+}
+
+/**
+ * Carries a media request to a backend that can serve it.
+ *
+ * The order is the same as for a chat request: the model on its own backend
+ * first, then the same model on a different backend, then a model of the same
+ * kind that costs less.
+ *
+ * Within a backend there are two conventions for the route, and the one the
+ * backend does not serve answers 404, so the other is tried.
+ */
+export async function routeMedia(
+  model: ResolvedModel,
+  kind: MediaKind,
+  input: {
+    text?: string;
+    voice?: string;
+    format?: string;
+    speed?: number;
+    prompt?: string;
+    size?: string;
+    count?: number;
+    audio?: { data: string; mediaType: string };
+  }
+): Promise<MediaResult & { provider: string }> {
+  const attempts = await mediaProvidersFor(model, kind);
+
+  if (attempts.length === 0) {
+    throw new PermanentProviderError(
+      `No backend serves "${model.slug}".`,
+      model.providerName,
+      503
+    );
+  }
+
+  let lastError: Error | null = null;
+
+  for (const attempt of attempts) {
+    for (const call of mediaCalls(attempt.row, kind, input, attempt.upstreamModel)) {
+      try {
+        const response = await fetch(call.url, {
+          method: 'POST',
+          headers: call.headers,
+          body: call.form ? call.form : JSON.stringify(call.body),
+        });
+
+        // The backend does not serve this route. The other convention may
+        // work, so the other candidate is tried.
+        if (response.status === 404 && !kindToleratesNotFound(kind)) {
+          lastError = new Error(`${call.url} is not a route this backend serves.`);
+          continue;
+        }
+
+        if (!response.ok) {
+          const body = await response.text().catch(() => '');
+          throw new TemporaryProviderError(
+            `The backend answered ${response.status}: ${body.slice(0, 300)}`,
+            attempt.row.name,
+            response.status
+          );
+        }
+
+        const result = await readMediaResult(kind, response);
+        return { ...result, provider: attempt.row.name };
+      } catch (err: unknown) {
+        lastError = err as Error;
+
+        // The backend refused this model outright, so it is not asked again.
+        const status = (err as { statusCode?: number }).statusCode;
+        if (status === 404 || status === 403) {
+          void markOfferingUnavailable(model.modelId, attempt.row.id);
+        }
+      }
+    }
+  }
+
+  throw new TemporaryProviderError(
+    `Every backend failed for "${model.slug}". ${lastError?.message || ''}`.trim(),
+    model.providerName,
+    503
+  );
+}
+
+/**
+ * Whether a 404 from the provider means the model is gone.
+ *
+ * For a route the backend does not serve, a 404 says nothing about the model,
+ * so the other convention is tried.
+ */
+function kindToleratesNotFound(kind: MediaKind): boolean {
+  return kind === 'speech' || kind === 'transcription';
+}
+
+/**
+ * The backends to try for a media request, in order.
+ *
+ * The model on its own backend first, then the same model on another backend
+ * that offers it, then a model of the same kind that costs less.
+ */
+async function mediaProvidersFor(
+  model: ResolvedModel,
+  kind: MediaKind
+): Promise<{ row: ProviderRecordRow; upstreamModel: string }[]> {
+  void kind;
+  const attempts: { row: ProviderRecordRow; upstreamModel: string }[] = [];
+
+  const primary = await prisma.provider.findUnique({
+    where: { id: model.providerId },
+    select: { id: true, name: true, displayName: true, type: true, apiUrl: true, model: true, apiKey: true, priority: true, isEnabled: true, isSystem: true },
+  });
+  if (primary && primary.isEnabled) {
+    attempts.push({
+      row: { ...primary, apiKey: decryptProviderKey(primary.apiKey) },
+      upstreamModel: model.upstreamModel,
+    });
+  }
+
+  const offerings = await prisma.gatewayOffering.findMany({
+    where: { modelId: model.modelId, isLive: true },
+    orderBy: { isPrimary: 'desc' },
+  });
+
+  for (const offering of offerings) {
+    if (attempts.some((attempt) => attempt.row.id === offering.providerId)) continue;
+
+    const provider = await prisma.provider.findUnique({
+      where: { id: offering.providerId },
+      select: { id: true, name: true, displayName: true, type: true, apiUrl: true, model: true, apiKey: true, priority: true, isEnabled: true, isSystem: true },
+    });
+    if (!provider || !provider.isEnabled) continue;
+
+    attempts.push({
+      row: { ...provider, apiKey: decryptProviderKey(provider.apiKey) },
+      upstreamModel: offering.upstreamModel,
+    });
+  }
+
+  return attempts;
+}
+
+/** The provider fields a media request needs. */
+interface ProviderRecordRow {
+  id: string;
+  name: string;
+  displayName: string;
+  type: string;
+  apiUrl: string | null;
+  model: string;
+  apiKey: string | null;
+  priority: number;
+  isEnabled: boolean;
+  isSystem: boolean;
 }

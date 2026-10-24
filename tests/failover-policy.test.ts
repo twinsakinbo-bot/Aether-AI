@@ -76,12 +76,20 @@ describe('the router fails over on a dead listing', () => {
     expect(router).toMatch(/isRetryableError/);
   });
 
-  it('takes a model out of the catalogue when its provider stops serving it', () => {
-    // The catalogue maps a slug to one provider, so if that provider will
-    // not serve the model, nothing will. Leaving it published means the
-    // automatic picker keeps choosing it.
-    expect(router).toMatch(/disableModel/);
+  it('marks a provider as unable to serve the model', () => {
+    // The catalogue maps a slug to one published model, but that model is
+    // served by several backends. A backend that will not serve it is marked
+    // as unable to, so the next request goes straight to one that will
+    // rather than paying for a rejected call first.
+    expect(router).toMatch(/markOfferingUnavailable/);
     expect(router).toMatch(/status === 404/);
+    expect(router).toMatch(/status === 403/);
+  });
+
+  it('offers the same model on another backend before a different model', () => {
+    // A different model answers a different question, so the same model
+    // somewhere else is always the better fallback.
+    expect(router).toMatch(/gatewayOffering/);
   });
 });
 

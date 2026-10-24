@@ -57,7 +57,13 @@ export function ModelsManager({
   const filtered = useMemo(() => {
     const term = search.trim().toLowerCase();
     return models.filter((model) => {
-      if (providerFilter !== 'all' && model.providerId !== providerFilter) return false;
+      if (
+        providerFilter !== 'all' &&
+        model.providerId !== providerFilter &&
+        !model.offerings?.some((o) => o.providerId === providerFilter)
+      ) {
+        return false;
+      }
       if (tierFilter !== 'all' && model.tier !== tierFilter) return false;
       if (!term) return true;
       return (

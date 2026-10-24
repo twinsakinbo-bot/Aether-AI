@@ -28,21 +28,31 @@ import { getUserProfile } from '@/lib/auth/user-context';
 
 interface UsageQuota {
   planSlug: string;
-  monthlyTokens: number;
+  /** Null when the plan has no monthly cap. */
+  monthlyTokens: number | null;
   usedTokens: number;
   usedRequests?: number;
-  remainingTokens: number;
+  remainingTokens: number | null;
+  /** Null when the plan has no sign-up grant. */
+  signupTokens: number | null;
+  signupUsedTokens?: number;
+  remainingSignupTokens: number | null;
+  /** Null when the plan has no daily ceiling. */
+  dailyTokens: number | null;
+  dailyUsedTokens?: number;
+  remainingDailyTokens: number | null;
   periodStart: string;
   periodEnd: string;
+  dayStart?: string;
 }
 
 function isUsageQuota(value: unknown): value is UsageQuota {
   if (typeof value !== 'object' || value === null) return false;
   const q = value as Record<string, unknown>;
   return (
-    typeof q.monthlyTokens === 'number' &&
     typeof q.usedTokens === 'number' &&
-    typeof q.remainingTokens === 'number'
+    (q.monthlyTokens === null || typeof q.monthlyTokens === 'number') &&
+    (q.remainingTokens === null || typeof q.remainingTokens === 'number')
   );
 }
 
@@ -140,6 +150,14 @@ export default function BillingPage() {
   const tokenAllowance = quota?.monthlyTokens ?? currentPlan.monthlyTokens;
   const usedTokens = quota?.usedTokens ?? 0;
   const usedRequests = quota?.usedRequests ?? 0;
+
+  // The free plan is a sign-up grant and a daily ceiling, so the page shows
+  // the windows the plan actually has rather than a monthly bar that reads
+  // as unlimited.
+  const dailyAllowance = quota?.dailyTokens ?? currentPlan.dailyTokens ?? null;
+  const dailyUsed = quota?.dailyUsedTokens ?? 0;
+  const signupAllowance = quota?.signupTokens ?? currentPlan.signupTokens ?? null;
+  const signupUsed = quota?.signupUsedTokens ?? 0;
 
   return (
     <GatewayShell width="wide">
@@ -274,8 +292,9 @@ export default function BillingPage() {
                   Tokens
                 </dt>
                 <dd className="text-[12.5px] tabular-nums" style={{ color: 'var(--text-secondary)' }}>
-                  {formatNumber(usedTokens)} of{' '}
-                  {tokenAllowance === null ? 'unlimited' : formatNumber(tokenAllowance)}
+                  {tokenAllowance === null
+                    ? `${formatNumber(usedTokens)} used`
+                    : `${formatNumber(usedTokens)} of ${formatNumber(tokenAllowance)}`}
                 </dd>
               </div>
               <div
@@ -291,6 +310,62 @@ export default function BillingPage() {
                 />
               </div>
             </div>
+
+            {dailyAllowance !== null ? (
+              <div>
+                <div className="flex items-baseline justify-between gap-3 mb-2">
+                  <dt
+                    className="text-[11px] font-mono uppercase tracking-wider"
+                    style={{ color: 'var(--text-muted)' }}
+                  >
+                    Today
+                  </dt>
+                  <dd className="text-[12.5px] tabular-nums" style={{ color: 'var(--text-secondary)' }}>
+                    {formatNumber(dailyUsed)} of {formatNumber(dailyAllowance)}
+                  </dd>
+                </div>
+                <div
+                  className="h-1.5 rounded-full overflow-hidden"
+                  style={{ background: 'var(--border-subtle)' }}
+                >
+                  <div
+                    className="h-full rounded-full transition-[width] duration-500"
+                    style={{
+                      width: `${percent(dailyUsed, dailyAllowance)}%`,
+                      background: 'var(--accent)',
+                    }}
+                  />
+                </div>
+              </div>
+            ) : null}
+
+            {signupAllowance !== null ? (
+              <div>
+                <div className="flex items-baseline justify-between gap-3 mb-2">
+                  <dt
+                    className="text-[11px] font-mono uppercase tracking-wider"
+                    style={{ color: 'var(--text-muted)' }}
+                  >
+                    Sign-up grant
+                  </dt>
+                  <dd className="text-[12.5px] tabular-nums" style={{ color: 'var(--text-secondary)' }}>
+                    {formatNumber(signupUsed)} of {formatNumber(signupAllowance)}
+                  </dd>
+                </div>
+                <div
+                  className="h-1.5 rounded-full overflow-hidden"
+                  style={{ background: 'var(--border-subtle)' }}
+                >
+                  <div
+                    className="h-full rounded-full transition-[width] duration-500"
+                    style={{
+                      width: `${percent(signupUsed, signupAllowance)}%`,
+                      background: 'var(--accent)',
+                    }}
+                  />
+                </div>
+              </div>
+            ) : null}
 
             <div className="flex items-baseline justify-between gap-3">
               <dt
@@ -353,9 +428,22 @@ export default function BillingPage() {
                         Tokens
                       </dt>
                       <dd className="text-[12.5px] tabular-nums">
-                        {plan.monthlyTokens === null
-                          ? 'Unlimited'
-                          : formatNumber(plan.monthlyTokens)}
+                        {plan.signupTokens !== null
+                          ? `${formatNumber(plan.signupTokens)} at sign-up`
+                          : plan.monthlyTokens === null
+                            ? 'Unlimited'
+                            : formatNumber(plan.monthlyTokens)}
+                      </dd>
+                    </div>
+                    <div className="flex items-baseline justify-between gap-2">
+                      <dt
+                        className="text-[10px] font-mono uppercase tracking-wider"
+                        style={{ color: 'var(--text-muted)' }}
+                      >
+                        A day
+                      </dt>
+                      <dd className="text-[12.5px] tabular-nums">
+                        {plan.dailyTokens === null ? 'No limit' : formatNumber(plan.dailyTokens)}
                       </dd>
                     </div>
                   </dl>
@@ -410,6 +498,41 @@ export default function BillingPage() {
               );
             })}
           </div>
+        </section>
+
+        {/* -------------------------------------------- wallet & rewards */}
+        <section
+          className="mt-10 rounded-2xl border p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-5"
+          style={{
+            borderColor: 'var(--border-strong)',
+            background: 'linear-gradient(135deg, var(--accent-subtle), var(--bg-surface))',
+          }}
+        >
+          <div className="space-y-1">
+            <span
+              className="text-[11px] font-mono uppercase tracking-wider block"
+              style={{ color: 'var(--accent)' }}
+            >
+              Pay-As-You-Go Wallet &amp; Rewards
+            </span>
+            <h2 className="font-display text-lg font-semibold">
+              Need reserve tokens when your plan allowance finishes?
+            </h2>
+            <p className="text-[13px] leading-relaxed max-w-2xl" style={{ color: 'var(--text-secondary)' }}>
+              Top up your wallet ($1 = 5M tokens), invite friends for +5M bonus tokens each, or verify your Telegram account to claim a one-time grant of 50,000,000 bonus tokens.
+            </p>
+          </div>
+          <Link
+            href="/dashboard/wallet"
+            className="shrink-0 inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 hover:brightness-110"
+            style={{
+              background: 'var(--accent)',
+              color: 'var(--accent-contrast)',
+            }}
+          >
+            Open Wallet &amp; Rewards
+            <ArrowRight className="w-4 h-4" aria-hidden="true" />
+          </Link>
         </section>
 
         {/* ---------------------------------------------------------- cta */}

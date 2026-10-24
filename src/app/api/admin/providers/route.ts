@@ -1,7 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/db/prisma';
 import { requireAdmin } from '@/lib/gateway/auth';
-import { invalidateProviderCache, listProviders } from '@/lib/gateway/providers';
+import {
+  invalidateProviderCache,
+  listProviders,
+  baseUrlOf,
+  sanitizeProviderApiKey,
+  encryptProviderKey,
+} from '@/lib/gateway/providers';
+import { syncCatalog } from '@/lib/gateway/catalog';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -35,10 +42,17 @@ export async function GET(req: NextRequest) {
   });
   const modelCountByProvider = new Map(counts.map((c) => [c.providerId, c._count._all]));
 
+  const offeringCounts = await prisma.gatewayOffering.groupBy({
+    by: ['providerId'],
+    _count: { _all: true },
+  });
+  const offeringCountByProvider = new Map(offeringCounts.map((c) => [c.providerId, c._count._all]));
+
   return NextResponse.json({
     data: providers.map((p) => ({
       ...redact(p),
       modelCount: modelCountByProvider.get(p.id) ?? 0,
+      offeringCount: offeringCountByProvider.get(p.id) ?? 0,
     })),
   });
 }
@@ -58,6 +72,7 @@ export async function POST(req: NextRequest) {
     apiKey?: string;
     priority?: number;
     isEnabled?: boolean;
+    logoUrl?: string;
   };
 
   try {
@@ -71,7 +86,15 @@ export async function POST(req: NextRequest) {
   const apiUrl = (body.apiUrl || '').trim();
   const model = (body.model || '').trim();
   const type = (body.type || 'openai-compatible').trim();
-  const apiKey = (body.apiKey || '').trim();
+  const keyCheck = sanitizeProviderApiKey(body.apiKey);
+
+  if (!keyCheck.valid) {
+    return NextResponse.json(
+      { error: keyCheck.error || 'The API key format is not valid.' },
+      { status: 400 }
+    );
+  }
+  const apiKey = keyCheck.key ? encryptProviderKey(keyCheck.key) : null;
 
   if (!NAME_PATTERN.test(name)) {
     return NextResponse.json(
@@ -116,16 +139,25 @@ export async function POST(req: NextRequest) {
       name,
       displayName,
       type,
-      apiUrl: apiUrl || null,
+      // The base URL is stored, and the endpoints are built from it. A full
+      // endpoint is accepted and reduced to its base, so both forms work.
+      apiUrl: apiUrl ? baseUrlOf(apiUrl) : null,
       model,
       apiKey: apiKey || null,
       priority,
       isEnabled: body.isEnabled !== false,
       isSystem: false,
+      logoUrl: body.logoUrl?.trim() || null,
     },
   });
 
   invalidateProviderCache();
+
+  if (provider.isEnabled && apiKey) {
+    void syncCatalog().catch((err) => {
+      console.warn('[Gateway] Auto-sync after provider creation failed:', (err as Error).message);
+    });
+  }
 
   return NextResponse.json({ data: redact(provider) }, { status: 201 });
 }

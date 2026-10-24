@@ -41,8 +41,8 @@ describe('the site header', () => {
   });
 });
 
-describe('the dashboard sidebar', () => {
-  const sidebar = read('src', 'components', 'dashboard', 'DashboardSidebar.tsx');
+describe('the application sidebar', () => {
+  const sidebar = read('src', 'components', 'app', 'AppSidebar.tsx');
 
   it('carries the playground', () => {
     expect(sidebar).toContain('/playground');
@@ -63,9 +63,15 @@ describe('the dashboard sidebar', () => {
     expect(sidebar).toMatch(/account\?\.isAdmin/);
   });
 
-  it('is used by the dashboard layout', () => {
-    const layout = read('src', 'app', 'dashboard', 'layout.tsx');
-    expect(layout).toContain('DashboardSidebar');
+  it('can be folded away, and remembers that choice', () => {
+    // A sidebar that resets on every navigation is one nobody folds.
+    expect(sidebar).toMatch(/localStorage/);
+    expect(sidebar).toMatch(/collapsed/);
+  });
+
+  it('is used by the dashboard layout and the playground', () => {
+    expect(read('src', 'app', 'dashboard', 'layout.tsx')).toContain('AppShell');
+    expect(read('src', 'app', 'playground', 'page.tsx')).toContain('AppShell');
   });
 });
 

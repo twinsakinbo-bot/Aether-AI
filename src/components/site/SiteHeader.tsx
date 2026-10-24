@@ -16,8 +16,10 @@ import { Logo } from '@/components/ui/Logo';
 
 const NAV = [
   { label: 'Models', href: '/models' },
+  { label: 'Features', href: '/features' },
   { label: 'Docs', href: '/docs' },
   { label: 'Pricing', href: '/pricing' },
+  { label: 'Security', href: '/security' },
 ];
 
 export function SiteHeader() {
@@ -61,8 +63,8 @@ export function SiteHeader() {
           <Link
             key={item.href}
             href={item.href}
-            className="transition-colors hover:opacity-70"
-            style={{ color: isActive(item.href) ? 'var(--text-primary)' : 'var(--text-secondary)' }}
+            className="nav-link"
+            style={{ color: 'var(--text-secondary)' }}
             aria-current={isActive(item.href) ? 'page' : undefined}
           >
             {item.label}
@@ -81,11 +83,7 @@ export function SiteHeader() {
               <LayoutDashboard className="w-4 h-4" aria-hidden="true" />
               Dashboard
             </Link>
-            <Link
-              href="/dashboard/api-keys"
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border text-sm font-medium transition-all duration-200 hover:brightness-110"
-              style={{ borderColor: 'var(--border-color)', color: 'var(--text-primary)' }}
-            >
+            <Link href="/dashboard/api-keys" className="btn btn-ghost btn-sm">
               <KeyRound className="w-4 h-4" style={{ color: 'var(--text-muted)' }} aria-hidden="true" />
               API keys
             </Link>
@@ -99,15 +97,7 @@ export function SiteHeader() {
             >
               Sign in
             </Link>
-            <Link
-              href="/login?mode=signup"
-              className="px-3.5 py-1.5 rounded-lg font-medium transition-all duration-200 hover:brightness-110"
-              style={{
-                background: 'var(--accent)',
-                color: 'var(--accent-contrast)',
-                boxShadow: '0 4px 14px -4px rgba(0, 102, 255, 0.6)',
-              }}
-            >
+            <Link href="/login?mode=signup" className="btn btn-primary btn-sm">
               Get started
             </Link>
           </>

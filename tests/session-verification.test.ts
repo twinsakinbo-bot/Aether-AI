@@ -90,7 +90,12 @@ describe('a token signed with the shared secret', () => {
   it('is rejected when the signature has been tampered with', async () => {
     const token = mint(validPayload());
     const [header, body, signature] = token.split('.');
-    const flipped = signature.slice(0, -1) + (signature.slice(-1) === 'A' ? 'B' : 'A');
+    // The first character of the signature carries the top bits of the first
+    // byte, so changing it always changes the signature. The last character
+    // cannot be used here: a 32-byte signature is 43 base64url characters
+    // long, so the last one holds only two significant bits and the rest is
+    // discarded when the value is decoded.
+    const flipped = (signature[0] === 'A' ? 'B' : 'A') + signature.slice(1);
     expect(await verifySupabaseToken(`${header}.${body}.${flipped}`)).toBeNull();
   });
 });

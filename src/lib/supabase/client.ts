@@ -30,15 +30,37 @@ export function getSupabase(): SupabaseClient | null {
 export const supabase = getSupabase();
 
 /**
- * Sign in using Google OAuth
+ * Sign in using GitHub OAuth
  */
-export async function signInWithGoogle() {
+export async function signInWithGitHub(nextPath = '/dashboard') {
   const client = getSupabase();
   if (!client) {
     throw new Error('Supabase is not configured. Please set NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY.');
   }
 
-  const redirectTo = typeof window !== 'undefined' ? `${window.location.origin}` : undefined;
+  const redirectTo =
+    typeof window !== 'undefined' ? `${window.location.origin}${nextPath}` : undefined;
+
+  const { data, error } = await client.auth.signInWithOAuth({
+    provider: 'github',
+    options: { redirectTo },
+  });
+
+  if (error) throw error;
+  return data;
+}
+
+/**
+ * Sign in using Google OAuth
+ */
+export async function signInWithGoogle(nextPath = '/dashboard') {
+  const client = getSupabase();
+  if (!client) {
+    throw new Error('Supabase is not configured. Please set NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY.');
+  }
+
+  const redirectTo =
+    typeof window !== 'undefined' ? `${window.location.origin}${nextPath}` : undefined;
 
   const { data, error } = await client.auth.signInWithOAuth({
     provider: 'google',
@@ -46,7 +68,7 @@ export async function signInWithGoogle() {
       redirectTo,
       queryParams: {
         access_type: 'offline',
-        prompt: 'consent',
+        prompt: 'select_account',
       },
     },
   });

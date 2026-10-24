@@ -23,6 +23,10 @@ const prismaMock = vi.hoisted(() => ({
     update: vi.fn(),
     updateMany: vi.fn(),
   },
+  gatewayOffering: {
+    findMany: vi.fn(),
+    updateMany: vi.fn(),
+  },
   $executeRaw: vi.fn(),
 }));
 
@@ -37,6 +41,7 @@ vi.mock('@/lib/gateway/providers', () => providerMock);
 
 const catalogMock = vi.hoisted(() => ({
   disableModel: vi.fn(),
+  markOfferingUnavailable: vi.fn(),
 }));
 
 vi.mock('@/lib/gateway/catalog', () => catalogMock);
@@ -58,6 +63,7 @@ function modelRow(overrides: Record<string, unknown> = {}) {
     upstreamModel: 'llama-3.3-70b-instruct',
     upstreamSignature: 'llama-3-3-70b',
     providerId: 'p1',
+    id: 'm1',
     sortOrder: 1,
     createdAt: new Date(),
     updatedAt: new Date(),
@@ -77,6 +83,7 @@ const RESOLVED = {
   providerName: 'vercel',
   upstreamModel: 'llama-3.3-70b-instruct',
   providerId: 'p1',
+  modelId: 'm1',
 };
 
 /** A provider client that fails with the given error. */
@@ -148,6 +155,10 @@ beforeEach(() => {
     }
     return out as never;
   });
+  // The offering table records which providers serve a model. The rows in
+  // this test have no offering rows, so the catalogue row is what the router
+  // goes on.
+  prismaMock.gatewayOffering.findMany.mockResolvedValue([] as never);
   providerMock.getProviderByName.mockResolvedValue({
     id: 'p1',
     name: 'vercel',
@@ -309,7 +320,24 @@ describe('routeGenerate', () => {
 
     await routeGenerate(RESOLVED, [{ role: 'user', content: 'hi' }]);
 
-    expect(catalogMock.disableModel).toHaveBeenCalledWith('aether-llama-3-3-70b', 'vercel');
+    // The backend is marked as unable to serve this model, rather than the
+    // model being taken out of the catalogue. Another backend serves the same
+    // model, and the model must stay published for it.
+    expect(catalogMock.markOfferingUnavailable).toHaveBeenCalledWith('m1', 'p1');
+  });
+
+  it('marks a backend that refuses the model as unable to serve it', async () => {
+    rows = [modelRow()];
+
+    providerMock.buildProviderClient.mockReturnValue(
+      failingClient(new TemporaryProviderError('not allowed', 'vercel', 403)) as never
+    );
+
+    await routeGenerate(RESOLVED, [{ role: 'user', content: 'hi' }]).catch(() => undefined);
+
+    // A provider on a free tier lists every model and refuses the paid ones.
+    // Asking it first on every request costs a round trip for nothing.
+    expect(catalogMock.markOfferingUnavailable).toHaveBeenCalledWith('m1', 'p1');
   });
 
   it('sends the resolved upstream model, not the provider default', async () => {

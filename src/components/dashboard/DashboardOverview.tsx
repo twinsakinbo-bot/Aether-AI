@@ -131,7 +131,7 @@ export function DashboardOverview() {
   const planName = PLAN_NAMES[quota?.planSlug ?? 'free'] ?? 'Free';
 
   const siteUrl =
-    typeof window !== 'undefined' ? window.location.origin : 'https://obasi-ai.vercel.app';
+    typeof window !== 'undefined' ? window.location.origin : process.env.NEXT_PUBLIC_SITE_URL || 'https://obasi-ai.vercel.app';
 
   const curl = `curl ${siteUrl}/api/v1/chat/completions \\
   -H "Authorization: Bearer aether_live_..." \\
@@ -192,16 +192,16 @@ export function DashboardOverview() {
       icon: KeyRound,
     },
     {
+      title: 'Wallet & Rewards',
+      body: 'Top up your wallet, invite friends (+5M), or verify Telegram (+50M tokens).',
+      href: '/dashboard/wallet',
+      icon: Wallet,
+    },
+    {
       title: 'Usage logs',
       body: 'Inspect requests, errors, and token spend.',
       href: '/dashboard/usage',
       icon: Activity,
-    },
-    {
-      title: 'Pricing',
-      body: 'Review the allowances before you scale up.',
-      href: '/pricing',
-      icon: Wallet,
     },
   ];
 
@@ -444,6 +444,38 @@ export function DashboardOverview() {
             </Link>
           </div>
         </div>
+      </section>
+
+      {/* ------------------------------------------ wallet & 50M bonus banner */}
+      <section
+        className="rounded-2xl border p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4"
+        style={{
+          borderColor: 'var(--border-strong)',
+          background: 'linear-gradient(135deg, var(--accent-subtle), var(--bg-surface))',
+        }}
+        aria-label="Wallet and rewards"
+      >
+        <div>
+          <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider mb-1.5" style={{ color: 'var(--accent)' }}>
+            <Sparkles className="w-3.5 h-3.5" />
+            Reserve &amp; Bonus Tokens
+          </div>
+          <h2 className="font-display text-lg font-semibold tracking-tight">
+            Unlock +50,000,000 tokens with Telegram Verification
+          </h2>
+          <p className="text-[13px] mt-1 max-w-2xl" style={{ color: 'var(--text-secondary)' }}>
+            Verify your Telegram account for 50M free-tier tokens, invite friends for +5M tokens each, or top up your pay-as-you-go wallet so requests keep running when plan tokens finish.
+            {quota?.bonusTokens ? ` Current reserve: ${formatTokens(quota.bonusTokens)} bonus tokens.` : ''}
+          </p>
+        </div>
+        <Link
+          href="/dashboard/wallet"
+          className="shrink-0 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-[13px] font-medium transition-all duration-200 hover:brightness-110"
+          style={{ background: 'var(--accent)', color: 'var(--accent-contrast)' }}
+        >
+          Open Wallet &amp; Rewards
+          <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+        </Link>
       </section>
 
       {/* ------------------------------------------ recommended actions */}

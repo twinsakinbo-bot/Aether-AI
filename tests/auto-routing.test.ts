@@ -42,6 +42,9 @@ function row(overrides: Record<string, unknown> = {}) {
     createdAt: new Date(),
     updatedAt: new Date(),
     provider: { name: 'openrouter', isEnabled: true },
+    // No offering rows, so the model is from before the offering table was
+    // built and is not filtered out.
+    offerings: [],
     ...overrides,
   };
 }

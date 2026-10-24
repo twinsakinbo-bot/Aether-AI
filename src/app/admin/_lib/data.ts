@@ -24,7 +24,7 @@ import type {
 export async function readProviders(): Promise<AdminProvider[]> {
   try {
     const providers = await prisma.provider.findMany({
-      orderBy: [{ priority: 'asc' }, { createdAt: 'asc' }],
+      orderBy: [{ priority: 'asc' }, { isSystem: 'asc' }, { createdAt: 'asc' }],
       select: {
         id: true,
         name: true,
@@ -36,14 +36,22 @@ export async function readProviders(): Promise<AdminProvider[]> {
         priority: true,
         isEnabled: true,
         isSystem: true,
+        logoUrl: true,
       },
     });
 
-    const counts = await prisma.gatewayModel.groupBy({
-      by: ['providerId'],
-      _count: { _all: true },
-    });
+    const [counts, offeringCounts] = await Promise.all([
+      prisma.gatewayModel.groupBy({
+        by: ['providerId'],
+        _count: { _all: true },
+      }),
+      prisma.gatewayOffering.groupBy({
+        by: ['providerId'],
+        _count: { _all: true },
+      }),
+    ]);
     const countByProvider = new Map(counts.map((c) => [c.providerId, c._count._all]));
+    const offeringByProvider = new Map(offeringCounts.map((c) => [c.providerId, c._count._all]));
 
     return providers.map((p) => ({
       id: p.id,
@@ -56,7 +64,9 @@ export async function readProviders(): Promise<AdminProvider[]> {
       priority: p.priority,
       isEnabled: p.isEnabled,
       isSystem: p.isSystem,
+      logoUrl: p.logoUrl,
       modelCount: countByProvider.get(p.id) ?? 0,
+      offeringCount: offeringByProvider.get(p.id) ?? 0,
     }));
   } catch {
     return [];
@@ -100,6 +110,9 @@ export async function readModels(): Promise<AdminModel[]> {
         sortOrder: true,
         provider: {
           select: { id: true, name: true, displayName: true, isEnabled: true },
+        },
+        offerings: {
+          select: { providerId: true, upstreamModel: true, isPrimary: true, isLive: true },
         },
       },
     });
@@ -286,12 +299,18 @@ export async function readRecentRequests(limit = 50): Promise<RecentGatewayReque
         createdAt: true,
         modelSlug: true,
         provider: true,
+        upstreamModel: true,
         status: true,
         statusCode: true,
         latencyMs: true,
         inputTokens: true,
         outputTokens: true,
         totalTokens: true,
+        fallbackTriggered: true,
+        errorMessage: true,
+        endpoint: true,
+        user: { select: { email: true } },
+        apiKey: { select: { name: true } },
       },
     });
 
@@ -300,12 +319,18 @@ export async function readRecentRequests(limit = 50): Promise<RecentGatewayReque
       createdAt: r.createdAt.toISOString(),
       modelSlug: r.modelSlug,
       provider: r.provider,
+      upstreamModel: r.upstreamModel,
       status: r.status,
       statusCode: r.statusCode,
       latencyMs: r.latencyMs,
       inputTokens: r.inputTokens,
       outputTokens: r.outputTokens,
       totalTokens: r.totalTokens,
+      fallbackTriggered: r.fallbackTriggered,
+      errorMessage: r.errorMessage,
+      endpoint: r.endpoint,
+      account: r.user?.email ?? null,
+      keyName: r.apiKey?.name ?? null,
     }));
   } catch {
     return [];

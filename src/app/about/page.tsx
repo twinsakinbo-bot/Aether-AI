@@ -270,7 +270,8 @@ export default function AboutPage() {
               className="text-sm leading-relaxed"
               style={{ color: 'var(--text-secondary)' }}
             >
-              The free plan covers a million tokens a month, with no card.
+              The free plan covers ten million tokens at sign-up and a million
+              a day, with no card.
             </p>
           </div>
           <div className="flex flex-wrap gap-3">

@@ -3,6 +3,9 @@ import Link from 'next/link';
 import { ArrowRight, Check, Plus } from 'lucide-react';
 import { GatewayShell } from '@/components/site/GatewayShell';
 import { PLANS as PLAN_CATALOG } from '@/lib/billing/plans';
+import { listCatalog } from '@/lib/gateway/catalog';
+
+export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
   title: 'Pricing',
@@ -43,7 +46,7 @@ const PLANS = PLAN_CATALOG.map((plan) => ({
 function formatAllowance(value: number): string {
   return value.toLocaleString('en-US');
 }
-const COMPARISON: { label: string; values: string[] }[] = [
+const buildComparison = (freeModels: number, paidModels: number): { label: string; values: string[] }[] => [
   {
     label: 'Price per month',
     values: PLANS.map((plan) => (plan.price === 0 ? '$0' : `$${plan.price}`)),
@@ -56,11 +59,11 @@ const COMPARISON: { label: string; values: string[] }[] = [
   },
   {
     label: 'Free models',
-    values: PLANS.map(() => 'Included'),
+    values: PLANS.map(() => `All ${freeModels} free models`),
   },
   {
     label: 'Metered models',
-    values: PLANS.map((plan) => (plan.reachesPaidModels ? 'Included' : 'Not included')),
+    values: PLANS.map((plan) => (plan.reachesPaidModels ? `All ${paidModels} metered models` : `All ${freeModels} free models`)),
   },
   {
     label: 'Automatic routing with "auto"',
@@ -107,7 +110,17 @@ const FAQ: { q: string; a: string }[] = [
   },
 ];
 
-export default function PricingPage() {
+export default async function PricingPage() {
+  let freeModels = 0;
+  let paidModels = 0;
+  try {
+    const catalog = await listCatalog();
+    freeModels = catalog.filter((m) => m.isFree).length;
+    paidModels = catalog.filter((m) => !m.isFree).length;
+  } catch {
+    // The page still renders without the count.
+  }
+
   return (
     <GatewayShell width="full">
       <div className="pt-14 sm:pt-20 pb-24 sm:pb-32">
@@ -120,13 +133,14 @@ export default function PricingPage() {
             Pricing
           </p>
           <h1 className="font-display text-[2.1rem] sm:text-[2.9rem] font-semibold tracking-tight leading-[1.05] mb-5">
-            One million tokens free
+            Ten million tokens free
           </h1>
           <p
             className="text-[15px] sm:text-[17px] leading-relaxed max-w-[58ch]"
             style={{ color: 'var(--text-secondary)' }}
           >
-            That is the whole free plan: 1,000,000 tokens a month, with no card.
+            Ten million tokens when you sign up, and a million tokens a day
+            after that, with no card.
             The paid plans raise the allowance and change nothing about the API.
             Your base URL, your key, and your model ids are the same on every
             plan, and tokens are the only thing any of them caps.
@@ -241,6 +255,37 @@ export default function PricingPage() {
           before you choose one.
         </p>
 
+        {/* -------------------------------------------- wallet & bonuses */}
+        <section className="mt-14 grid sm:grid-cols-3 gap-4">
+          <div className="aether-card p-6" style={{ borderRadius: 'var(--radius-2xl)' }}>
+            <p className="text-[11px] font-mono uppercase tracking-wider mb-1.5" style={{ color: 'var(--accent)' }}>
+              Telegram Verification
+            </p>
+            <h2 className="font-display text-lg font-semibold mb-1.5">+50,000,000 bonus tokens</h2>
+            <p className="text-[13px] leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+              Verify your Telegram handle in the dashboard to receive a one-time reserve grant of 50M free-tier tokens.
+            </p>
+          </div>
+          <div className="aether-card p-6" style={{ borderRadius: 'var(--radius-2xl)' }}>
+            <p className="text-[11px] font-mono uppercase tracking-wider mb-1.5" style={{ color: 'var(--accent)' }}>
+              Referral Program
+            </p>
+            <h2 className="font-display text-lg font-semibold mb-1.5">+5,000,000 tokens per invite</h2>
+            <p className="text-[13px] leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+              Share your personal referral code with a friend and both accounts get 5M bonus reserve tokens immediately.
+            </p>
+          </div>
+          <div className="aether-card p-6" style={{ borderRadius: 'var(--radius-2xl)' }}>
+            <p className="text-[11px] font-mono uppercase tracking-wider mb-1.5" style={{ color: 'var(--accent)' }}>
+              Pay-As-You-Go Wallet
+            </p>
+            <h2 className="font-display text-lg font-semibold mb-1.5">$1 = 5,000,000 tokens</h2>
+            <p className="text-[13px] leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+              Top up your wallet so your apps keep running seamlessly whenever your daily or monthly plan allowance finishes.
+            </p>
+          </div>
+        </section>
+
         {/* --------------------------------------------------- comparison */}
         <section aria-labelledby="comparison-heading" className="mt-20 sm:mt-24">
           <div className="max-w-2xl mb-8">
@@ -289,7 +334,7 @@ export default function PricingPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {COMPARISON.map((row, index) => (
+                  {buildComparison(freeModels, paidModels).map((row, index) => (
                     <tr
                       key={row.label}
                       style={{

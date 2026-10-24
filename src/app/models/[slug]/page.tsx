@@ -3,7 +3,9 @@ import { notFound } from 'next/navigation';
 import { ArrowLeft, ArrowRight, Cpu, Eye, Brain, Wrench, MessageSquare } from 'lucide-react';
 import { GatewayShell } from '@/components/site/GatewayShell';
 import { CodeBlock } from '@/components/gateway/CodeBlock';
+import { VendorMark } from '@/components/gateway/VendorMark';
 import { getModelBySlug } from '@/lib/gateway/catalog';
+import { SITE_URL } from '@/lib/config/site';
 
 export const dynamic = 'force-dynamic';
 
@@ -54,7 +56,7 @@ export default async function ModelDetailPage({
     notFound();
   }
 
-  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || 'https://obasi-ai.vercel.app';
+  const siteUrl = SITE_URL;
   const capabilities = (model.capabilities || '').split(',').filter(Boolean);
 
   const curl = `curl ${siteUrl}/api/v1/chat/completions \\
@@ -192,7 +194,11 @@ print(completion.choices[0].message.content)`;
                 Specification
               </h2>
               <dl className="space-y-3 text-sm">
-                <SpecRow label="Made by" value={model.vendor || 'Unknown'} />
+                <SpecRow
+                  label="Made by"
+                  value={model.vendor || 'Unknown'}
+                  mark={model.vendor || undefined}
+                />
                 <SpecRow label="Family" value={model.group || 'Other'} />
                 <SpecRow label="Context window" value={formatTokens(model.contextWindow)} />
                 <SpecRow label="Max output" value={formatTokens(model.maxOutputTokens)} />
@@ -236,10 +242,13 @@ function SpecRow({
   label,
   value,
   mono,
+  mark,
 }: {
   label: string;
   value: string;
   mono?: boolean;
+  /** The maker's logo, when the row names a maker. */
+  mark?: string;
 }) {
   return (
     <div className="flex items-baseline justify-between gap-4">
@@ -247,11 +256,12 @@ function SpecRow({
         {label}
       </dt>
       <dd
-        className={`text-right truncate ${mono ? 'text-[11px] font-mono' : 'tabular-nums'}`}
+        className={`flex items-center justify-end gap-2 text-right truncate ${mono ? 'text-[11px] font-mono' : 'tabular-nums'}`}
         title={value}
         style={{ color: 'var(--text-primary)' }}
       >
-        {value}
+        {mark ? <VendorMark vendor={mark} size={16} /> : null}
+        <span className="truncate">{value}</span>
       </dd>
     </div>
   );

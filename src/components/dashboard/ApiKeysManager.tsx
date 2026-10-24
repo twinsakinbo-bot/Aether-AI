@@ -164,7 +164,7 @@ export function ApiKeysManager() {
         </div>
         <p className="text-sm leading-relaxed mb-4" style={{ color: 'var(--text-secondary)' }}>
           A key is the credential your app sends to the gateway. One key is enough to start: the
-          free plan includes 1,000,000 tokens a month.
+          free plan includes ten million tokens at sign-up.
         </p>
 
         <form onSubmit={handleCreate} className="flex flex-col sm:flex-row gap-2">
@@ -437,7 +437,7 @@ export function ApiKeysManager() {
           </li>
           <li>
             Every request is billed against your plan, not against the key. The free plan includes
-            1,000,000 tokens a month.
+            ten million tokens at sign-up.
           </li>
           <li>
             Aether stores a hash of each key. The full key is shown once, at creation.

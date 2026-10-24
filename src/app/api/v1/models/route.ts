@@ -42,6 +42,7 @@ export async function GET(req: NextRequest) {
           vendor: model.vendor,
           group: model.group,
           tier: model.tier,
+          kind: model.kind,
           capabilities: (model.capabilities || '').split(',').filter(Boolean),
           context_window: model.contextWindow,
           max_output_tokens: model.maxOutputTokens,

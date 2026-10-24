@@ -1,0 +1,25 @@
+<svg viewBox="0 0 512 512" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="aether-bg" x1="32" y1="32" x2="480" y2="480" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#0b1528" />
+      <stop offset="0.55" stop-color="#070d19" />
+      <stop offset="1" stop-color="#04070e" />
+    </linearGradient>
+    <linearGradient id="aether-beam" x1="128" y1="96" x2="384" y2="400" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#60a5fa" />
+      <stop offset="0.5" stop-color="#2b8bff" />
+      <stop offset="1" stop-color="#0052cc" />
+    </linearGradient>
+    <linearGradient id="aether-rim" x1="32" y1="32" x2="480" y2="480" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#60a5fa" stop-opacity="0.55" />
+      <stop offset="0.5" stop-color="#2b8bff" stop-opacity="0.22" />
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0.08" />
+    </linearGradient>
+  </defs>
+  <rect x="24" y="24" width="464" height="464" rx="128" fill="url(#aether-bg)" />
+  <rect x="24" y="24" width="464" height="464" rx="128" fill="none" stroke="url(#aether-rim)" stroke-width="16" />
+  <circle cx="256" cy="176" r="104" fill="#2b8bff" fill-opacity="0.16" />
+  <path d="M256 115L134 371H190L256 226L322 371H378L256 115Z" fill="#ffffff" />
+  <path d="M186 294L256 253L326 294L306 333L256 302L206 333L186 294Z" fill="url(#aether-beam)" />
+  <circle cx="256" cy="115" r="23" fill="#60a5fa" />
+</svg>

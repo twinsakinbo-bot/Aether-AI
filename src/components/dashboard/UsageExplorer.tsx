@@ -13,8 +13,9 @@ import {
 } from './format';
 import { DailyTokenChart } from './DailyTokenChart';
 import { FailoverBadge, StatusBadge } from './StatusBadge';
+import { RequestDetail } from '@/components/gateway/RequestDetail';
 import { useDashboardSession } from './DashboardSessionProvider';
-import type { UsagePayload } from './types';
+import type { RequestLogEntry, UsagePayload } from './types';
 
 type StatusFilter = 'all' | 'SUCCESS' | 'FAILURE';
 
@@ -40,6 +41,7 @@ export function UsageExplorer() {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [modelQuery, setModelQuery] = useState('');
   const [page, setPage] = useState(0);
+  const [selected, setSelected] = useState<RequestLogEntry | null>(null);
 
   const load = useCallback(async () => {
     if (!token) return;
@@ -123,14 +125,43 @@ export function UsageExplorer() {
 
   if (!data) return null;
 
-  const tokenRatio = data.quota.monthlyTokens > 0 ? data.quota.usedTokens / data.quota.monthlyTokens : 0;
-
   const cards = [
     { label: 'Tokens used', value: formatNumber(summary.totalTokens), hint: 'this month' },
     { label: 'Requests', value: formatNumber(summary.totalRequests), hint: 'this month' },
     { label: 'Errors', value: formatNumber(summary.errors), hint: 'last 30 days' },
     { label: 'Average latency', value: formatLatency(summary.averageLatency), hint: `last ${data.requests.length} requests` },
   ];
+
+  /**
+   * The windows the plan has, each with what is left in it.
+   *
+   * A plan can have a monthly allowance, a daily ceiling and a sign-up
+   * grant, and the free plan has no monthly allowance at all. Showing one
+   * bar for a window that does not exist reads as an empty allowance.
+   */
+  const windows = [
+    {
+      key: 'month',
+      label: 'This month',
+      used: data.quota.usedTokens,
+      limit: data.quota.monthlyTokens,
+      period: `${formatDay(data.quota.periodStart)} to ${formatDay(data.quota.periodEnd)}`,
+    },
+    {
+      key: 'today',
+      label: 'Today',
+      used: data.quota.dailyUsedTokens,
+      limit: data.quota.dailyTokens,
+      period: formatDay(data.quota.dayStart),
+    },
+    {
+      key: 'signup',
+      label: 'Sign-up grant',
+      used: data.quota.signupUsedTokens,
+      limit: data.quota.signupTokens,
+      period: 'The budget the account was given when it was created',
+    },
+  ].filter((window) => window.limit !== null);
 
   return (
     <div className="space-y-6">
@@ -272,7 +303,20 @@ export function UsageExplorer() {
               </thead>
               <tbody>
                 {visible.map((request) => (
-                  <tr key={request.id} style={{ borderTop: '1px solid var(--border-subtle)' }}>
+                  <tr
+                    key={request.id}
+                    style={{ borderTop: '1px solid var(--border-subtle)' }}
+                    className="cursor-pointer transition-colors hover:bg-[var(--bg-main)]"
+                    onClick={() => setSelected(request)}
+                    tabIndex={0}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter' || event.key === ' ') {
+                        event.preventDefault();
+                        setSelected(request);
+                      }
+                    }}
+                    aria-label={`Open the detail of the request for ${request.modelSlug}`}
+                  >
                     <td className="py-2.5 pr-4 text-xs whitespace-nowrap" style={{ color: 'var(--text-secondary)' }}>
                       {formatTimestamp(request.createdAt)}
                     </td>
@@ -341,21 +385,55 @@ export function UsageExplorer() {
         style={{ background: 'var(--bg-surface)' }}
         aria-labelledby="allowance-heading"
       >
-        <h2 id="allowance-heading" className="font-display text-[15px] font-semibold mb-3">
+        <h2 id="allowance-heading" className="font-display text-[15px] font-semibold mb-4">
           Current allowance
         </h2>
-        <dl className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-sm">
+
+        <div className="space-y-6">
+          {windows.map((window) => {
+            const ratio = window.limit ? window.used / window.limit : 0;
+            const over = ratio >= 1;
+
+            return (
+              <div key={window.key}>
+                <div className="flex items-baseline justify-between gap-3 mb-2">
+                  <dt className="text-[13px] font-medium">{window.label}</dt>
+                  <dd className="text-[12.5px] tabular-nums" style={{ color: 'var(--text-secondary)' }}>
+                    {formatNumber(window.used)} of {formatNumber(window.limit as number)}
+                  </dd>
+                </div>
+
+                <div
+                  className="h-2.5 w-full rounded-full overflow-hidden"
+                  style={{ background: 'var(--border-subtle)' }}
+                  role="progressbar"
+                  aria-valuenow={Math.round(ratio * 100)}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-label={`${window.label} token allowance used`}
+                >
+                  <div
+                    className={`h-full rounded-full transition-[width] duration-500 ${
+                      over ? 'bg-rose-500' : ratio >= 0.85 ? 'bg-amber-500' : 'bg-[var(--accent)]'
+                    }`}
+                    style={{ width: `${Math.min(100, Math.max(0, ratio * 100))}%` }}
+                  />
+                </div>
+
+                <p className="text-[11px] mt-1.5" style={{ color: 'var(--text-muted)' }}>
+                  {formatPercent(ratio)} used · {window.period}
+                </p>
+              </div>
+            );
+          })}
+        </div>
+
+        <dl className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-sm mt-6 pt-5" style={{ borderTop: '1px solid var(--border-subtle)' }}>
           <div>
             <dt className="text-[10px] font-mono uppercase tracking-wider mb-1" style={{ color: 'var(--text-muted)' }}>
               Tokens used
             </dt>
             <dd className="tabular-nums">{formatNumber(data.quota.usedTokens)}</dd>
-          </div>
-          <div>
-            <dt className="text-[10px] font-mono uppercase tracking-wider mb-1" style={{ color: 'var(--text-muted)' }}>
-              Tokens left
-            </dt>
-            <dd className="tabular-nums">{formatNumber(data.quota.remainingTokens)}</dd>
           </div>
           <div>
             <dt className="text-[10px] font-mono uppercase tracking-wider mb-1" style={{ color: 'var(--text-muted)' }}>
@@ -365,34 +443,31 @@ export function UsageExplorer() {
           </div>
           <div>
             <dt className="text-[10px] font-mono uppercase tracking-wider mb-1" style={{ color: 'var(--text-muted)' }}>
+              Plan
+            </dt>
+            <dd>{formatPlanName(data.quota.planSlug)}</dd>
+          </div>
+          <div>
+            <dt className="text-[10px] font-mono uppercase tracking-wider mb-1" style={{ color: 'var(--text-muted)' }}>
               Period
             </dt>
-            <dd>
-              {formatDay(data.quota.periodStart)} to {formatDay(data.quota.periodEnd)}
-            </dd>
+            <dd>{formatDay(data.quota.periodStart)} to {formatDay(data.quota.periodEnd)}</dd>
           </div>
         </dl>
-        <div
-          className="h-2.5 w-full rounded-full overflow-hidden mt-4"
-          style={{ background: 'var(--border-subtle)' }}
-          role="progressbar"
-          aria-valuenow={Math.round(tokenRatio * 100)}
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-label="Monthly token allowance used"
-        >
-          <div
-            className={`h-full rounded-full ${
-              tokenRatio >= 1 ? 'bg-rose-500' : tokenRatio >= 0.85 ? 'bg-amber-500' : 'bg-[var(--accent)]'
-            }`}
-            style={{ width: `${Math.min(100, Math.max(0, tokenRatio * 100))}%` }}
-          />
-        </div>
-        <p className="text-xs mt-2" style={{ color: 'var(--text-secondary)' }}>
-          {formatPercent(tokenRatio)} of the {formatNumber(data.quota.monthlyTokens)} tokens on the{' '}
-          {formatPlanName(data.quota.planSlug)} plan.
-        </p>
       </section>
+
+      {selected ? (
+        <RequestDetail
+          request={{
+            ...selected,
+            createdAt:
+              typeof selected.createdAt === 'string'
+                ? selected.createdAt
+                : new Date(selected.createdAt).toISOString(),
+          }}
+          onClose={() => setSelected(null)}
+        />
+      ) : null}
     </div>
   );
 }

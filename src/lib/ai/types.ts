@@ -54,6 +54,11 @@ export interface ToolCallDelta {
 
 export interface GenerationOptions {
   temperature?: number;
+  topP?: number;
+  stop?: string | string[];
+  responseFormat?: unknown;
+  reasoningEffort?: string;
+  parallelToolCalls?: boolean;
   maxTokens?: number;
   systemPrompt?: string;
   signal?: AbortSignal;
@@ -61,6 +66,7 @@ export interface GenerationOptions {
   userId?: string;
   images?: string[];
   tools?: ToolDefinition[];
+  toolChoice?: unknown;
   model?: string;
 }
 
@@ -81,10 +87,14 @@ export interface AIResponse {
 export type AIStreamChunk = {
   type: 'text' | 'tool_call' | 'error' | 'done' | 'usage';
   content?: string;
+  reasoning?: string;
   provider?: string;
   model?: string;
   finishReason?: string;
   error?: string;
+  /** Internal diagnostic detail for operator logs, never sent to public callers. */
+  upstreamError?: string;
+  statusCode?: number;
   toolCalls?: ToolCallDelta[];
   latencyMs?: number;
   /** True when this chunk was served by a different model than was asked for. */

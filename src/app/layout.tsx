@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from 'next';
 import { Inter, Sora } from 'next/font/google';
 import './globals.css';
 import { ThemeProvider } from '@/components/theme/ThemeProvider';
+import { SITE_URL } from '@/lib/config/site';
 
 const inter = Inter({
   subsets: ['latin'],
@@ -17,7 +18,7 @@ const sora = Sora({
 });
 
 export const metadata: Metadata = {
-  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL || 'https://obasi-ai.vercel.app'),
+  metadataBase: new URL(SITE_URL),
   title: {
     default: 'Aether — AI gateway',
     template: '%s · Aether',

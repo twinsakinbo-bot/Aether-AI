@@ -1,13 +1,12 @@
 import { UsageChart } from '@/components/admin/UsageChart';
+import { AdminUsageTable } from '@/components/admin/AdminUsageTable';
 import { AdminSessionPending } from '@/components/admin/AdminSessionPending';
 import {
-  Badge,
   SectionTitle,
   StatCard,
   formatCompact,
   formatLatency,
   formatNumber,
-  formatTimestamp,
 } from '@/components/admin/ui';
 import { readUsage } from '../_lib/data';
 import { resolveAdminState } from '../_lib/auth';
@@ -81,110 +80,11 @@ export default async function AdminUsagePage() {
       </section>
 
       <section>
-        <SectionTitle hint="The 50 most recent requests the gateway handled.">
+        <SectionTitle hint="The 50 most recent requests the gateway handled. Click a row for the whole story.">
           Recent requests
         </SectionTitle>
 
-        {recent.length === 0 ? (
-          <div
-            className="rounded-2xl border p-6 text-sm"
-            style={{ borderColor: 'var(--border-color)', background: 'var(--bg-surface)' }}
-          >
-            <p style={{ color: 'var(--text-secondary)' }}>No requests recorded yet.</p>
-          </div>
-        ) : (
-          <div
-            className="rounded-2xl border overflow-hidden"
-            style={{ borderColor: 'var(--border-color)', background: 'var(--bg-surface)' }}
-          >
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[520px] md:min-w-[760px] text-sm">
-                <thead>
-                  <tr style={{ borderBottom: '1px solid var(--border-color)' }}>
-                    <th
-                      className="text-left font-mono uppercase tracking-wider text-[10px] px-4 py-3 whitespace-nowrap"
-                      style={{ color: 'var(--text-muted)' }}
-                    >
-                      Time
-                    </th>
-                    <th
-                      className="text-left font-mono uppercase tracking-wider text-[10px] px-4 py-3 whitespace-nowrap"
-                      style={{ color: 'var(--text-muted)' }}
-                    >
-                      Model
-                    </th>
-                    <th
-                      className="text-left font-mono uppercase tracking-wider text-[10px] px-4 py-3 whitespace-nowrap hidden md:table-cell"
-                      style={{ color: 'var(--text-muted)' }}
-                    >
-                      Provider
-                    </th>
-                    <th
-                      className="text-left font-mono uppercase tracking-wider text-[10px] px-4 py-3 whitespace-nowrap"
-                      style={{ color: 'var(--text-muted)' }}
-                    >
-                      Status
-                    </th>
-                    <th
-                      className="text-left font-mono uppercase tracking-wider text-[10px] px-4 py-3 whitespace-nowrap"
-                      style={{ color: 'var(--text-muted)' }}
-                    >
-                      Latency
-                    </th>
-                    <th
-                      className="text-right font-mono uppercase tracking-wider text-[10px] px-4 py-3 whitespace-nowrap"
-                      style={{ color: 'var(--text-muted)' }}
-                    >
-                      Tokens
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {recent.map((request) => (
-                    <tr
-                      key={request.id}
-                      style={{ borderTop: '1px solid var(--border-subtle)' }}
-                      className="align-middle"
-                    >
-                      <td className="px-4 py-3">
-                        <span className="font-mono text-[11px] whitespace-nowrap">
-                          {formatTimestamp(request.createdAt)}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3">
-                        <span className="font-mono text-[11px] block max-w-[220px] truncate">
-                          {request.modelSlug}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 hidden md:table-cell">
-                        <span className="font-mono text-[11px]" style={{ color: 'var(--text-secondary)' }}>
-                          {request.provider}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3">
-                        {request.status === 'SUCCESS' ? (
-                          <Badge tone="success">{request.statusCode ?? 'ok'}</Badge>
-                        ) : (
-                          <Badge>{request.statusCode ?? 'failed'}</Badge>
-                        )}
-                      </td>
-                      <td className="px-4 py-3">
-                        <span className="font-mono text-[11px] tabular-nums whitespace-nowrap">
-                          {formatLatency(request.latencyMs)}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 text-right">
-                        <span className="font-mono text-[11px] tabular-nums whitespace-nowrap">
-                          {formatNumber(request.totalTokens)}
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        )}
+        <AdminUsageTable requests={recent} />
       </section>
     </div>
   );

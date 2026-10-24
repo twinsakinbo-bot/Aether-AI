@@ -44,6 +44,16 @@ function readNumber(value: unknown, fallback = 0): number {
 }
 
 /**
+ * A number that may be absent.
+ *
+ * A plan can have no monthly cap, no daily ceiling and no sign-up grant, and
+ * a missing ceiling is not the same as a ceiling of zero.
+ */
+function readNullableNumber(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+/**
  * Pulls a message out of an error body.
  *
  * The server reports problems as `{ error: "..." }`. A few routes nest the
@@ -65,12 +75,19 @@ function parseQuota(value: unknown): QuotaSnapshot {
   const raw = isRecord(value) ? value : {};
   return {
     planSlug: readString(raw.planSlug, 'free'),
-    monthlyTokens: readNumber(raw.monthlyTokens),
+    monthlyTokens: readNullableNumber(raw.monthlyTokens),
     usedTokens: readNumber(raw.usedTokens),
-    remainingTokens: readNumber(raw.remainingTokens),
+    remainingTokens: readNullableNumber(raw.remainingTokens),
+    signupTokens: readNullableNumber(raw.signupTokens),
+    signupUsedTokens: readNumber(raw.signupUsedTokens),
+    remainingSignupTokens: readNullableNumber(raw.remainingSignupTokens),
+    dailyTokens: readNullableNumber(raw.dailyTokens),
+    dailyUsedTokens: readNumber(raw.dailyUsedTokens),
+    remainingDailyTokens: readNullableNumber(raw.remainingDailyTokens),
     usedRequests: readNumber(raw.usedRequests),
     periodStart: readString(raw.periodStart),
     periodEnd: readString(raw.periodEnd),
+    dayStart: readString(raw.dayStart),
   };
 }
 
@@ -98,6 +115,7 @@ function parseRequestEntry(value: unknown): RequestLogEntry {
     totalTokens: readNumber(raw.totalTokens),
     fallbackTriggered: raw.fallbackTriggered === true,
     errorMessage: readNullableString(raw.errorMessage),
+    endpoint: readNullableString(raw.endpoint),
     createdAt: readString(raw.createdAt),
   };
 }

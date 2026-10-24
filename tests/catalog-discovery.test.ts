@@ -25,6 +25,11 @@ const prismaMock = vi.hoisted(() => ({
     update: vi.fn(),
     updateMany: vi.fn(),
   },
+  gatewayOffering: {
+    findMany: vi.fn(),
+    deleteMany: vi.fn(),
+    updateMany: vi.fn(),
+  },
   $executeRaw: vi.fn(),
 }));
 
@@ -32,9 +37,16 @@ vi.mock('@/lib/db/prisma', () => ({
   prisma: prismaMock,
 }));
 
-vi.mock('@/lib/gateway/providers', () => ({
-  getEnabledProviders: vi.fn(),
-}));
+// Only the provider list is faked. The URL helpers are the real ones,
+// because how a provider's endpoints are derived is part of what these
+// tests check.
+vi.mock('@/lib/gateway/providers', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/gateway/providers')>();
+  return {
+    ...actual,
+    getEnabledProviders: vi.fn(),
+  };
+});
 
 import { discoverModels, syncCatalog } from '@/lib/gateway/catalog';
 import { getEnabledProviders } from '@/lib/gateway/providers';
@@ -74,6 +86,42 @@ const groqRow = {
   model: 'x',
   apiKey: 'key-groq',
   priority: 2,
+  isEnabled: true,
+  isSystem: true,
+};
+
+/**
+ * A provider configured the way the admin form configures one: with the base
+ * URL, ending at the version, and nothing else.
+ */
+const xkiroRow = {
+  id: 'p4',
+  name: 'xkiro',
+  displayName: 'xKiro',
+  type: 'openai-compatible',
+  apiUrl: 'https://api.xkiro.com/v1',
+  model: 'x',
+  apiKey: 'key-xkiro',
+  priority: 1,
+  isEnabled: true,
+  isSystem: false,
+};
+
+/**
+ * A provider that lists another company's model under its own name.
+ *
+ * Its "owned_by" field says who serves the model, which is the supplier, not
+ * the maker.
+ */
+const cerebrasRow = {
+  id: 'p5',
+  name: 'cerebras',
+  displayName: 'Cerebras',
+  type: 'openai-compatible',
+  apiUrl: 'https://api.cerebras.ai/v1',
+  model: 'x',
+  apiKey: 'key-cerebras',
+  priority: 3,
   isEnabled: true,
   isSystem: true,
 };
@@ -205,6 +253,79 @@ const GROQ_RESPONSE = {
   ],
 };
 
+/**
+ * A provider that quotes its prices per million tokens, says so in a unit
+ * field, and reports its capabilities as an object of booleans rather than
+ * as a list of tags.
+ *
+ * The shape is worth pinning because reading it the other way round turns a
+ * model that costs 75 cents a million into one that costs 750,000 a million.
+ */
+const XKIRO_RESPONSE = {
+  object: 'list',
+  data: [
+    {
+      id: 'google/gemini-3.6-flash',
+      object: 'model',
+      type: 'model',
+      display_name: 'Gemini 3.6 Flash',
+      created: 1,
+      owned_by: 'google',
+      modality: 'chat',
+      access_tier: 'paid',
+      pricing: {
+        currency: 'USD',
+        unit: 'per_1m_tokens',
+        input: 0.75,
+        output: 3.75,
+      },
+      capabilities: { vision: true, tools: true, reasoning: true },
+      context_length: 1000000,
+      max_output_tokens: 65536,
+    },
+    {
+      id: 'mistralai/ministral-14b',
+      object: 'model',
+      type: 'model',
+      display_name: 'Ministral 3 14B',
+      created: 1,
+      owned_by: 'mistral',
+      modality: 'chat',
+      access_tier: 'free',
+      pricing: { currency: 'USD', unit: 'per_1m_tokens', input: 0, output: 0 },
+      capabilities: { vision: true, tools: true, reasoning: false },
+      context_length: 256000,
+      max_output_tokens: 8192,
+    },
+  ],
+};
+
+/**
+ * A provider that lists another company's model under its own name.
+ *
+ * The id has no vendor prefix and the "owned_by" field names the provider.
+ * Publishing that as the maker would tell a user which supplier serves the
+ * model.
+ */
+const CEREBRAS_RESPONSE = {
+  object: 'list',
+  data: [
+    {
+      id: 'qwen-3.8-27b',
+      object: 'model',
+      type: 'model',
+      display_name: 'Qwen 3.8 27b',
+      owned_by: 'Cerebras',
+      modality: 'chat',
+      access_tier: 'paid',
+      pricing: { currency: 'USD', unit: 'per_1m_tokens', input: 0.29, output: 0.59 },
+      capabilities: { vision: false, tools: true, reasoning: false },
+      context_length: 262144,
+      max_output_tokens: 16384,
+    },
+  ],
+};
+
 function mockFetch() {
   return vi.fn(async (url: string) => {
     if (String(url).includes('ai-gateway.vercel.sh')) {
@@ -228,6 +349,20 @@ function mockFetch() {
         json: async () => GROQ_RESPONSE,
       } as unknown as Response;
     }
+    if (String(url).includes('api.xkiro.com')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => XKIRO_RESPONSE,
+      } as unknown as Response;
+    }
+    if (String(url).includes('api.cerebras.ai')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => CEREBRAS_RESPONSE,
+      } as unknown as Response;
+    }
     return { ok: false, status: 404, json: async () => ({}) } as unknown as Response;
   });
 }
@@ -240,6 +375,11 @@ beforeEach(() => {
   prismaMock.gatewayModel.create.mockResolvedValue({} as never);
   prismaMock.gatewayModel.update.mockResolvedValue({} as never);
   prismaMock.gatewayModel.updateMany.mockResolvedValue({ count: 0 } as never);
+  // No provider has been switched off.
+  prismaMock.provider.findMany.mockResolvedValue([] as never);
+  prismaMock.gatewayOffering.findMany.mockResolvedValue([] as never);
+  prismaMock.gatewayOffering.deleteMany.mockResolvedValue({ count: 0 } as never);
+  prismaMock.gatewayOffering.updateMany.mockResolvedValue({ count: 0 } as never);
   prismaMock.$executeRaw.mockResolvedValue(0 as never);
 });
 
@@ -352,27 +492,39 @@ describe('discoverModels', () => {
     expect(models.find((m) => m.slug === 'aether-auto')).toBeUndefined();
   });
 
-  it('publishes only models that can answer a chat completion', async () => {
+  it('publishes the image, audio and video models with their kind', async () => {
     const { models } = await discoverModels();
 
-    // The gateway serves video, image, embedding, reranking, speech,
-    // transcription, evaluation, and realtime models as well. None of them
-    // can answer a chat request, and the automatic picker will pick one if
-    // it is in the catalogue.
-    expect(models.find((m) => m.upstreamModel === 'bytedance/seedance-v1.0-pro')).toBeUndefined();
+    // The gateway serves more than chat. The image, speech and video models
+    // are published too, each with the kind that decides which endpoint can
+    // call it.
+    const video = models.find((m) => m.upstreamModel === 'bytedance/seedance-v1.0-pro');
+    const image = models.find((m) => m.upstreamModel === 'some/image-model');
+    const speech = models.find((m) => m.upstreamModel === 'orpheus-v1-english');
+    const transcription = models.find((m) => m.upstreamModel === 'whisper-large-v3');
+
+    expect(video?.kind).toBe('video');
+    expect(image?.kind).toBe('image');
+    expect(speech?.kind).toBe('audio');
+    expect(speech?.capabilities).toContain('speech');
+    expect(transcription?.kind).toBe('audio');
+    expect(transcription?.capabilities).toContain('transcription');
+  });
+
+  it('keeps the kinds that cannot be called out of the catalogue', async () => {
+    const { models } = await discoverModels();
+
+    // Reranking and evaluation are not something a caller can reach with a
+    // request, so they would only be a listing that leads nowhere.
     expect(models.find((m) => m.upstreamModel === 'alibaba/qwen3-embedding-0.6b')).toBeUndefined();
   });
 
-  it('drops a model whose output is not text, whichever field reported it', async () => {
+  it('marks a chat model as chat whatever field reported it', async () => {
     const { models } = await discoverModels();
+    const llama = models.find((m) => m.upstreamSignature === 'llama-3-3-70b');
 
-    // OpenRouter describes the output modality rather than a model type.
-    expect(models.find((m) => m.upstreamModel === 'some/image-model')).toBeUndefined();
-
-    // Groq reports the modalities at the top level. A speech or transcription
-    // model cannot answer a chat request.
-    expect(models.find((m) => m.upstreamModel === 'whisper-large-v3')).toBeUndefined();
-    expect(models.find((m) => m.upstreamModel === 'orpheus-v1-english')).toBeUndefined();
+    expect(llama?.kind).toBe('chat');
+    expect(llama?.capabilities).toContain('chat');
   });
 
   it('detects vision from a top-level input modality', async () => {
@@ -401,9 +553,12 @@ describe('syncCatalog', () => {
 
     const result = await syncCatalog();
 
-    // The one it already had is updated. The others are new.
+    // The one it already had is updated. The others are new. The fixture
+    // carries chat, image, audio and video models, and every kind is
+    // published, so the count is what the listing holds rather than what can
+    // answer a chat request.
     expect(result.updated).toBe(1);
-    expect(result.added).toBe(4);
+    expect(result.added).toBe(8);
   });
 
   it('disables a published model whose upstream listing is gone', async () => {
@@ -459,5 +614,176 @@ describe('syncCatalog', () => {
 
     expect(result.disabled).toBe(0);
     expect(prismaMock.gatewayModel.updateMany).not.toHaveBeenCalled();
+  });
+});
+
+describe('a provider configured with a base URL', () => {
+  beforeEach(() => {
+    vi.mocked(getEnabledProviders).mockResolvedValue([xkiroRow] as never);
+  });
+
+  it('finds the models endpoint from the base URL alone', async () => {
+    const { models } = await discoverModels();
+
+    // The operator gives "https://api.xkiro.com/v1" because that is what the
+    // provider's documentation shows. The models endpoint is built from it.
+    expect(models).toHaveLength(2);
+    expect(vi.mocked(fetch).mock.calls[0][0]).toBe('https://api.xkiro.com/v1/models');
+  });
+
+  it('reads a price quoted per million tokens as a per-million figure', async () => {
+    const { models } = await discoverModels();
+    const gemini = models.find((m) => m.upstreamSignature === 'gemini-3-6-flash');
+
+    // The provider quotes 0.75 per million and says so in the unit field.
+    // Reading it as a per-token price would make it 750,000 per million.
+    expect(gemini?.inputPricePerMillion).toBe(0.75);
+    expect(gemini?.outputPricePerMillion).toBe(3.75);
+    expect(gemini?.isFree).toBe(false);
+  });
+
+  it('reads the capabilities the provider reported as an object', async () => {
+    const { models } = await discoverModels();
+    const gemini = models.find((m) => m.upstreamSignature === 'gemini-3-6-flash');
+    const ministral = models.find((m) => m.upstreamSignature === 'ministral-14b');
+
+    expect(gemini?.capabilities).toContain('vision');
+    expect(gemini?.capabilities).toContain('tools');
+    expect(gemini?.capabilities).toContain('reasoning');
+    expect(ministral?.capabilities).not.toContain('reasoning');
+  });
+
+  it('takes the model kind from the modality rather than the type', async () => {
+    const { models } = await discoverModels();
+
+    // The provider says "type": "model" and "modality": "chat". Neither the
+    // OpenAI type nor the output modality would have identified these.
+    expect(models).toHaveLength(2);
+  });
+
+  it('takes the display name and the maker from the provider', async () => {
+    const { models } = await discoverModels();
+    const gemini = models.find((m) => m.upstreamSignature === 'gemini-3-6-flash');
+
+    expect(gemini?.displayName).toBe('Gemini 3.6 Flash');
+    expect(gemini?.vendor).toBe('Google');
+  });
+
+  it('marks a model the provider calls free as free', async () => {
+    const { models } = await discoverModels();
+    const ministral = models.find((m) => m.upstreamSignature === 'ministral-14b');
+
+    expect(ministral?.isFree).toBe(true);
+  });
+
+  it('reads the output limit from the field the provider used', async () => {
+    const { models } = await discoverModels();
+    const gemini = models.find((m) => m.upstreamSignature === 'gemini-3-6-flash');
+
+    expect(gemini?.maxOutputTokens).toBe(65536);
+    expect(gemini?.contextWindow).toBe(1000000);
+  });
+
+  it('reports how many models it lists and how many it serves', async () => {
+    const { perProvider } = await discoverModels();
+
+    // The breakdown is what answers "why is my new provider serving
+    // nothing", which the totals alone do not.
+    expect(perProvider).toEqual([
+      { name: 'xkiro', listed: 2, serving: 2, reachable: true },
+    ]);
+  });
+});
+
+describe('a provider that lists a model under its own name', () => {
+  beforeEach(() => {
+    vi.mocked(getEnabledProviders).mockResolvedValue([cerebrasRow] as never);
+  });
+
+  it('does not publish the supplier as the maker of the model', async () => {
+    const { models } = await discoverModels();
+    const qwen = models.find((m) => m.upstreamSignature === 'qwen-3-8-27b');
+
+    // The provider's own field says "Cerebras". That is who serves the
+    // model, and the catalogue must not say so. The maker is Alibaba.
+    expect(qwen?.vendor).toBe('Alibaba');
+    expect(qwen?.vendor).not.toBe('Cerebras');
+  });
+
+  it('still names the family', async () => {
+    const { models } = await discoverModels();
+    const qwen = models.find((m) => m.upstreamSignature === 'qwen-3-8-27b');
+
+    expect(qwen?.group).toBe('Qwen');
+  });
+});
+
+describe('a provider that fails to answer', () => {
+  it('is asked once, and its models are left alone', async () => {
+    // The first request fails and the second would have succeeded. Before,
+    // the second request was what decided the provider had answered, so one
+    // blip emptied that provider's part of the catalogue and every model on
+    // it came back as "unknown model" until the next sync.
+    let vercelCalls = 0;
+    const fetchMock = vi.fn(async (url: string) => {
+      if (String(url).includes('ai-gateway.vercel.sh')) {
+        vercelCalls += 1;
+        if (vercelCalls === 1) {
+          return { ok: false, status: 503, json: async () => ({}) } as unknown as Response;
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => VERCEL_RESPONSE,
+        } as unknown as Response;
+      }
+      return { ok: false, status: 503, json: async () => ({}) } as unknown as Response;
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    prismaMock.gatewayModel.findMany.mockResolvedValue([
+      { id: 'kept', slug: 'aether-llama-3-3-70b', upstreamModel: 'meta-llama/llama-3.3-70b-instruct', providerId: 'p1' },
+    ] as never);
+    prismaMock.gatewayModel.updateMany.mockImplementation(async (args: unknown) => {
+      const where = (args as { where: { id: { in: string[] } } }).where;
+      return { count: where.id.in.length } as never;
+    });
+
+    const result = await syncCatalog();
+
+    // The provider did not answer, so its models are not treated as gone.
+    expect(result.disabled).toBe(0);
+    expect(prismaMock.gatewayModel.updateMany).not.toHaveBeenCalled();
+
+    // And it is asked once. A second request to find out whether it
+    // answered is what turned a blip into an empty catalogue.
+    expect(vercelCalls).toBe(1);
+  });
+
+  it('is reported as unreachable rather than as serving no models', async () => {
+    let vercelCalls = 0;
+    const fetchMock = vi.fn(async (url: string) => {
+      if (String(url).includes('ai-gateway.vercel.sh')) {
+        vercelCalls += 1;
+        if (vercelCalls === 1) {
+          return { ok: false, status: 503, json: async () => ({}) } as unknown as Response;
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => VERCEL_RESPONSE,
+        } as unknown as Response;
+      }
+      return { ok: false, status: 503, json: async () => ({}) } as unknown as Response;
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const { perProvider } = await discoverModels();
+    const vercel = perProvider.find((p) => p.name === 'vercel');
+
+    // The provider listed nothing because the request failed, not because it
+    // serves nothing. The operator needs to tell those apart.
+    expect(vercel?.reachable).toBe(false);
+    expect(vercel?.listed).toBe(0);
   });
 });

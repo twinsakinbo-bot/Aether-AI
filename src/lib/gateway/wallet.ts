@@ -1,0 +1,291 @@
+import { createHash } from 'crypto';
+import { prisma } from '@/lib/db/prisma';
+
+/** 50,000,000 bonus tokens granted when a user verifies their Telegram account. */
+export const TELEGRAM_BONUS_TOKENS = 50_000_000;
+
+/** 5,000,000 bonus tokens granted to both referrer and friend on referral redemption. */
+export const REFERRAL_BONUS_TOKENS = 5_000_000;
+
+/** $1.00 (100 cents) = 5,000,000 pay-as-you-go tokens (50,000 tokens per cent). */
+export const TOKENS_PER_CENT = 50_000;
+
+export interface WalletTransactionItem {
+  id: string;
+  type: string;
+  amountCents: number;
+  tokensGranted: number;
+  description: string;
+  reference: string | null;
+  createdAt: string;
+}
+
+export interface WalletState {
+  walletBalanceCents: number;
+  walletTokens: number;
+  bonusTokens: number;
+  totalExtraTokens: number;
+  referralCode: string;
+  referralCount: number;
+  hasRedeemedReferral: boolean;
+  telegramVerified: boolean;
+  telegramUsername: string | null;
+  telegramVerifiedAt: string | null;
+  telegramVerificationCode: string;
+  transactions: WalletTransactionItem[];
+}
+
+/** Deterministic referral code derived from userId so it never collides. */
+export function buildReferralCode(userId: string): string {
+  const hash = createHash('sha256').update(`aether-ref:${userId}`).digest('hex').slice(0, 6).toUpperCase();
+  return `AETHER-${hash}`;
+}
+
+/** Deterministic Telegram verification token for the user's account. */
+export function buildTelegramVerificationCode(userId: string): string {
+  const secret = process.env.TELEGRAM_BOT_SECRET || process.env.NEXTAUTH_SECRET || 'aether-tg-verify-v1';
+  const digest = createHash('sha256').update(`${secret}:${userId}`).digest('hex').slice(0, 6).toUpperCase();
+  return `TG-${digest}`;
+}
+
+/** Normalizes a Telegram @username. */
+export function normalizeTelegramHandle(raw: string): string {
+  const cleaned = raw.trim().replace(/^https?:\/\/t\.me\//i, '').replace(/^@+/, '').trim();
+  return cleaned ? `@${cleaned.toLowerCase()}` : '';
+}
+
+/** Ensures the user record exists and has a referral code populated. */
+async function ensureUserWalletRecord(userId: string) {
+  const code = buildReferralCode(userId);
+  const existing = await prisma.user.findUnique({ where: { id: userId } });
+  if (!existing) {
+    return prisma.user.create({
+      data: {
+        id: userId,
+        name: 'Developer',
+        plan: 'free',
+        referralCode: code,
+      },
+    });
+  }
+  if (!existing.referralCode) {
+    return prisma.user.update({
+      where: { id: userId },
+      data: { referralCode: code },
+    });
+  }
+  return existing;
+}
+
+/** Fetches the complete wallet, referral, and Telegram verification state for a user. */
+export async function getWalletState(userId: string): Promise<WalletState> {
+  const user = await ensureUserWalletRecord(userId);
+
+  const [referralCount, transactions] = await Promise.all([
+    prisma.user.count({ where: { referredById: userId } }),
+    prisma.walletTransaction.findMany({
+      where: { userId },
+      orderBy: { createdAt: 'desc' },
+      take: 30,
+    }),
+  ]);
+
+  const walletBalanceCents = user.walletBalanceCents ?? 0;
+  const walletTokens = walletBalanceCents * TOKENS_PER_CENT;
+  const bonusTokens = user.bonusTokens ?? 0;
+
+  return {
+    walletBalanceCents,
+    walletTokens,
+    bonusTokens,
+    totalExtraTokens: bonusTokens,
+    referralCode: user.referralCode || buildReferralCode(userId),
+    referralCount,
+    hasRedeemedReferral: Boolean(user.referredById),
+    telegramVerified: Boolean(user.telegramVerifiedAt),
+    telegramUsername: user.telegramUsername ?? null,
+    telegramVerifiedAt: user.telegramVerifiedAt ? user.telegramVerifiedAt.toISOString() : null,
+    telegramVerificationCode: buildTelegramVerificationCode(userId),
+    transactions: transactions.map((tx) => ({
+      id: tx.id,
+      type: tx.type,
+      amountCents: tx.amountCents,
+      tokensGranted: tx.tokensGranted,
+      description: tx.description,
+      reference: tx.reference,
+      createdAt: tx.createdAt.toISOString(),
+    })),
+  };
+}
+
+/**
+ * Credits a user's wallet balance and grants the corresponding pay-as-you-go
+ * fallback tokens (`$1 = 5,000,000 tokens`).
+ */
+export async function topUpWallet(
+  userId: string,
+  amountCents: number,
+  paymentMethod = 'card',
+  reference?: string
+): Promise<WalletState> {
+  const cents = Math.floor(Number(amountCents));
+  if (!Number.isFinite(cents) || cents < 100 || cents > 100_000) {
+    throw new Error('Top-up amount must be between $1.00 and $1,000.00.');
+  }
+
+  await ensureUserWalletRecord(userId);
+  // Flash Deal: $3.00 (300 cents) grants 30,000,000 tokens (2x standard rate) + metered model access!
+  const tokensGranted = cents === 300 ? 30_000_000 : cents * TOKENS_PER_CENT;
+  const ref = reference?.trim() || `topup_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  const dollars = (cents / 100).toFixed(2);
+  const label =
+    cents === 300
+      ? `Telegram Flash Deal ($${dollars} via ${paymentMethod.toUpperCase()} -> +30M tokens & metered access)`
+      : `Wallet top-up ($${dollars} via ${paymentMethod.toUpperCase()})`;
+
+  await prisma.$transaction([
+    prisma.user.update({
+      where: { id: userId },
+      data: {
+        walletBalanceCents: { increment: cents },
+        bonusTokens: { increment: tokensGranted },
+      },
+    }),
+    prisma.walletTransaction.create({
+      data: {
+        userId,
+        type: 'TOPUP',
+        amountCents: cents,
+        tokensGranted,
+        description: label,
+        reference: ref,
+      },
+    }),
+  ]);
+
+  return getWalletState(userId);
+}
+
+/**
+ * Redeems a referral code. Grants 5,000,000 bonus tokens to both the referrer
+ * and the invited user. Each user can only redeem one referral code.
+ */
+export async function redeemReferralCode(userId: string, rawCode: string): Promise<WalletState> {
+  const code = rawCode.trim().toUpperCase();
+  if (!code) {
+    throw new Error('Please enter a referral code.');
+  }
+
+  const user = await ensureUserWalletRecord(userId);
+  if (user.referredById) {
+    throw new Error('You have already redeemed a referral code on this account.');
+  }
+  if (user.referralCode?.toUpperCase() === code) {
+    throw new Error('You cannot redeem your own referral code.');
+  }
+
+  const referrer = await prisma.user.findFirst({
+    where: { referralCode: { equals: code, mode: 'insensitive' } },
+  });
+
+  if (!referrer || referrer.id === userId) {
+    throw new Error('Referral code not found. Double-check the code and try again.');
+  }
+
+  await prisma.$transaction([
+    prisma.user.update({
+      where: { id: userId },
+      data: {
+        referredById: referrer.id,
+        bonusTokens: { increment: REFERRAL_BONUS_TOKENS },
+      },
+    }),
+    prisma.user.update({
+      where: { id: referrer.id },
+      data: {
+        bonusTokens: { increment: REFERRAL_BONUS_TOKENS },
+      },
+    }),
+    prisma.walletTransaction.create({
+      data: {
+        userId,
+        type: 'REFERRAL_BONUS',
+        amountCents: 0,
+        tokensGranted: REFERRAL_BONUS_TOKENS,
+        description: `Redeemed referral code ${code} (+5M bonus tokens)`,
+        reference: `ref_redeem_${userId}`,
+      },
+    }),
+    prisma.walletTransaction.create({
+      data: {
+        userId: referrer.id,
+        type: 'REFERRAL_BONUS',
+        amountCents: 0,
+        tokensGranted: REFERRAL_BONUS_TOKENS,
+        description: `Referral reward from ${user.name || 'a new developer'} (+5M bonus tokens)`,
+        reference: `ref_reward_${referrer.id}_${userId}`,
+      },
+    }),
+  ]);
+
+  return getWalletState(userId);
+}
+
+/**
+ * Verifies a user's Telegram membership/handle and grants 50,000,000 bonus tokens
+ * once per account and once per unique Telegram username.
+ */
+export async function verifyTelegramReward(
+  userId: string,
+  rawHandle: string,
+  verificationCode: string
+): Promise<WalletState> {
+  const handle = normalizeTelegramHandle(rawHandle);
+  if (!handle || !/^@[a-z0-9_]{3,32}$/i.test(handle)) {
+    throw new Error('Enter a valid Telegram username (e.g. @yourhandle).');
+  }
+
+  const user = await ensureUserWalletRecord(userId);
+  if (user.telegramVerifiedAt) {
+    throw new Error('Telegram verification has already been completed for this account.');
+  }
+
+  const expectedCode = buildTelegramVerificationCode(userId);
+  if (verificationCode.trim().toUpperCase() !== expectedCode) {
+    throw new Error(`Invalid verification code. Copy your code (${expectedCode}) after joining the Telegram channel.`);
+  }
+
+  const handleTaken = await prisma.user.findFirst({
+    where: {
+      telegramUsername: { equals: handle, mode: 'insensitive' },
+      NOT: { id: userId },
+    },
+  });
+
+  if (handleTaken) {
+    throw new Error('This Telegram username has already been linked to another account.');
+  }
+
+  await prisma.$transaction([
+    prisma.user.update({
+      where: { id: userId },
+      data: {
+        telegramUsername: handle,
+        telegramVerifiedAt: new Date(),
+        bonusTokens: { increment: TELEGRAM_BONUS_TOKENS },
+      },
+    }),
+    prisma.walletTransaction.create({
+      data: {
+        userId,
+        type: 'TELEGRAM_BONUS',
+        amountCents: 0,
+        tokensGranted: TELEGRAM_BONUS_TOKENS,
+        description: `Telegram verification bonus for ${handle} (+50M free-tier tokens)`,
+        reference: `tg_bonus_${userId}`,
+      },
+    }),
+  ]);
+
+  return getWalletState(userId);
+}

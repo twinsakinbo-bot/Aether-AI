@@ -1,7 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/db/prisma';
 import { requireAdmin } from '@/lib/gateway/auth';
-import { invalidateProviderCache } from '@/lib/gateway/providers';
+import {
+  invalidateProviderCache,
+  baseUrlOf,
+  sanitizeProviderApiKey,
+  encryptProviderKey,
+} from '@/lib/gateway/providers';
+import { syncCatalog } from '@/lib/gateway/catalog';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -42,6 +48,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     priority?: number;
     isEnabled?: boolean;
     name?: string;
+    logoUrl?: string | null;
   };
 
   try {
@@ -92,7 +99,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         { status: 400 }
       );
     }
-    data.apiUrl = apiUrl || null;
+    data.apiUrl = apiUrl ? baseUrlOf(apiUrl) : null;
   }
 
   if (typeof body.model === 'string') {
@@ -103,18 +110,33 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     data.model = model;
   }
 
+  let shouldSync = false;
+
   if (body.apiKey !== undefined) {
     if (body.apiKey === null) {
       data.apiKey = null;
     } else {
-      const apiKey = String(body.apiKey).trim();
+      const keyCheck = sanitizeProviderApiKey(body.apiKey);
+      if (!keyCheck.valid) {
+        return NextResponse.json(
+          { error: keyCheck.error || 'The API key format is not valid.' },
+          { status: 400 }
+        );
+      }
       // An empty string means "leave it as it is", not "clear it".
-      if (apiKey) data.apiKey = apiKey;
+      if (keyCheck.key) {
+        data.apiKey = encryptProviderKey(keyCheck.key);
+        shouldSync = true;
+      }
     }
   }
 
   if (typeof body.priority === 'number' && Number.isFinite(body.priority)) {
     data.priority = Math.trunc(body.priority);
+  }
+
+  if (body.logoUrl !== undefined) {
+    data.logoUrl = body.logoUrl ? String(body.logoUrl).trim() : null;
   }
 
   if (typeof body.isEnabled === 'boolean') {
@@ -135,6 +157,13 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     await prisma.gatewayModel.updateMany({
       where: { providerId: id },
       data: { isEnabled: body.isEnabled, isAutoSelectable: body.isEnabled },
+    });
+    if (body.isEnabled) shouldSync = true;
+  }
+
+  if (shouldSync || body.apiUrl !== undefined) {
+    void syncCatalog().catch((err) => {
+      console.warn('[Gateway] Auto-sync after provider update failed:', (err as Error).message);
     });
   }
 

@@ -16,6 +16,7 @@ import { Logo } from '@/components/ui/Logo';
 import { listCatalog } from '@/lib/gateway/catalog';
 import { listProviders } from '@/lib/gateway/providers';
 import { PLANS as PLAN_CATALOG } from '@/lib/billing/plans';
+import { SITE_URL } from '@/lib/config/site';
 
 export const dynamic = 'force-dynamic';
 
@@ -34,7 +35,7 @@ export const dynamic = 'force-dynamic';
  * actually publishes, and the provider list is the seeded registry.
  */
 
-const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'https://obasi-ai.vercel.app';
+// SITE_URL is now imported from @/lib/config/site
 
 /**
  * The steps a request takes.
@@ -238,23 +239,11 @@ export default async function LandingPage() {
               className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3"
               style={{ animation: 'fade-up 0.5s cubic-bezier(0.16,1,0.3,1) 0.12s both' }}
             >
-              <Link
-                href="/login?mode=signup"
-                className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 hover:brightness-110"
-                style={{
-                  background: 'var(--accent)',
-                  color: 'var(--accent-contrast)',
-                  boxShadow: '0 8px 24px -8px rgba(0, 102, 255, 0.7)',
-                }}
-              >
+              <Link href="/login?mode=signup" className="btn btn-primary btn-lg">
                 Get started
                 <ArrowRight className="w-4 h-4" aria-hidden="true" />
               </Link>
-              <Link
-                href="/docs"
-                className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl border text-sm font-medium transition-all duration-200"
-                style={{ borderColor: 'var(--border-color)', color: 'var(--text-primary)' }}
-              >
+              <Link href="/docs" className="btn btn-ghost btn-lg">
                 <Terminal className="w-4 h-4" style={{ color: 'var(--text-muted)' }} aria-hidden="true" />
                 Read the docs
               </Link>
@@ -684,8 +673,8 @@ export default async function LandingPage() {
               className="text-[15px] leading-relaxed max-w-[56ch]"
               style={{ color: 'var(--text-secondary)' }}
             >
-              1,000,000 tokens a month, per account, resetting on the first of the
-              month in UTC. No card, and no trial clock. The free plan reaches
+              Ten million tokens when you sign up, and a million tokens a day
+              after that. No card, and no trial clock. The free plan reaches
               the models that cost nothing; every paid plan opens the metered
               ones as well.
             </p>
@@ -716,7 +705,37 @@ export default async function LandingPage() {
             ))}
           </div>
 
-          <div className="mt-8">
+          <div className="mt-6 grid sm:grid-cols-3 gap-3">
+            <div className="aether-card p-5" style={{ borderRadius: 'var(--radius-2xl)' }}>
+              <p className="text-[11px] font-mono uppercase tracking-wider mb-1" style={{ color: 'var(--accent)' }}>
+                Telegram Verification
+              </p>
+              <h3 className="font-display text-[15px] font-semibold mb-1">+50,000,000 bonus tokens</h3>
+              <p className="text-[12.5px] leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+                Verify your Telegram handle in the dashboard to unlock fifty million reserve tokens for free-tier models.
+              </p>
+            </div>
+            <div className="aether-card p-5" style={{ borderRadius: 'var(--radius-2xl)' }}>
+              <p className="text-[11px] font-mono uppercase tracking-wider mb-1" style={{ color: 'var(--accent)' }}>
+                Developer Referrals
+              </p>
+              <h3 className="font-display text-[15px] font-semibold mb-1">+5,000,000 tokens each</h3>
+              <p className="text-[12.5px] leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+                Share your referral code with another developer and both accounts receive five million reserve tokens.
+              </p>
+            </div>
+            <div className="aether-card p-5" style={{ borderRadius: 'var(--radius-2xl)' }}>
+              <p className="text-[11px] font-mono uppercase tracking-wider mb-1" style={{ color: 'var(--accent)' }}>
+                Pay-As-You-Go Wallet
+              </p>
+              <h3 className="font-display text-[15px] font-semibold mb-1">$1 = 5,000,000 tokens</h3>
+              <p className="text-[12.5px] leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+                Top up your wallet at any time. Wallet credit never expires and kicks in automatically when plan tokens finish.
+              </p>
+            </div>
+          </div>
+
+          <div className="mt-8 flex flex-wrap items-center gap-3">
             <Link
               href="/pricing"
               className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border text-sm font-medium transition-all duration-200"
@@ -725,12 +744,20 @@ export default async function LandingPage() {
               See the full plans
               <ArrowUpRight className="w-4 h-4" style={{ color: 'var(--text-muted)' }} aria-hidden="true" />
             </Link>
+            <Link
+              href="/dashboard/wallet"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium transition-all duration-200"
+              style={{ background: 'var(--accent-subtle)', color: 'var(--accent)' }}
+            >
+              Wallet &amp; 50M Telegram bonus
+              <ArrowRight className="w-4 h-4" aria-hidden="true" />
+            </Link>
           </div>
         </div>
       </section>
 
       {/* ------------------------------------------------------- FINAL CTA */}
-      <section className="pb-24 sm:pb-32">
+      <section className="reveal pb-24 sm:pb-32">
         <div
           className="relative overflow-hidden rounded-2xl border p-8 sm:p-12"
           style={{

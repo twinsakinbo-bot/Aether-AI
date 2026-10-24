@@ -83,9 +83,15 @@ describe('the shared shell components exist and are used', () => {
       ['src', 'app', 'models', 'page.tsx'],
       ['src', 'app', 'docs', 'page.tsx'],
       ['src', 'app', 'pricing', 'page.tsx'],
-      ['src', 'app', 'playground', 'page.tsx'],
     ]) {
       expect(read(...page)).toMatch(/GatewayShell/);
     }
+  });
+
+  it('the application pages render inside the application shell', () => {
+    // The playground is a place to work, not a page to read. It gets the
+    // sidebar and the command bar rather than the marketing header.
+    expect(() => read('src', 'components', 'app', 'AppShell.tsx')).not.toThrow();
+    expect(read('src', 'app', 'playground', 'page.tsx')).toMatch(/AppShell/);
   });
 });

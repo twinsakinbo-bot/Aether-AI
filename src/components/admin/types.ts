@@ -24,6 +24,9 @@ export interface AdminProvider {
   /** Seeded providers cannot be deleted. */
   isSystem: boolean;
   modelCount: number;
+  /** Offerings this provider serves, including alternates and fallbacks. */
+  offeringCount?: number;
+  logoUrl?: string | null;
 }
 
 export interface AdminModel {
@@ -52,6 +55,12 @@ export interface AdminModel {
     displayName: string;
     isEnabled: boolean;
   };
+  offerings?: Array<{
+    providerId: string;
+    upstreamModel: string;
+    isPrimary: boolean;
+    isLive: boolean;
+  }>;
 }
 
 export interface AdminProviderOption {
@@ -81,12 +90,20 @@ export interface RecentGatewayRequest {
   createdAt: string;
   modelSlug: string;
   provider: string;
+  upstreamModel: string | null;
   status: string;
   statusCode: number | null;
   latencyMs: number;
   inputTokens: number;
   outputTokens: number;
   totalTokens: number;
+  fallbackTriggered: boolean;
+  errorMessage: string | null;
+  endpoint: string | null;
+  /** The account the request was made on. */
+  account: string | null;
+  /** The key the request was made with. */
+  keyName: string | null;
 }
 
 export interface ProviderEventRow {

@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { ArrowRight, BookOpen, KeyRound, Terminal, Layers, AlertCircle, Gauge } from 'lucide-react';
 import { GatewayShell } from '@/components/site/GatewayShell';
 import { CodeBlock } from '@/components/gateway/CodeBlock';
+import { SITE_URL } from '@/lib/config/site';
 
 export const metadata = {
   title: 'Documentation',
@@ -20,6 +21,10 @@ const SECTIONS = [
   { id: 'authentication', label: 'Authentication', icon: KeyRound },
   { id: 'base-url', label: 'Base URL', icon: Terminal },
   { id: 'chat', label: 'Chat completions', icon: Layers },
+  { id: 'messages', label: 'Messages API', icon: Layers },
+  { id: 'images', label: 'Image generation', icon: BookOpen },
+  { id: 'audio', label: 'Audio', icon: Terminal },
+  { id: 'video', label: 'Video', icon: Terminal },
   { id: 'models', label: 'Models', icon: BookOpen },
   { id: 'auto', label: 'Automatic routing', icon: Gauge },
   { id: 'streaming', label: 'Streaming', icon: Terminal },
@@ -28,7 +33,7 @@ const SECTIONS = [
 ];
 
 export default function DocsPage() {
-  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || 'https://obasi-ai.vercel.app';
+  const siteUrl = SITE_URL;
 
   const authCurl = `curl ${siteUrl}/api/v1/models \\
   -H "Authorization: Bearer aether_live_your_key_here"`;
@@ -94,6 +99,78 @@ data: {"id":"aether-2f3c","object":"chat.completion.chunk","choices":[{"index":0
 
 data: [DONE]`;
 
+  const messagesCurl = `curl ${siteUrl}/api/v1/messages \\
+  -H "x-api-key: aether_live_your_key_here" \\
+  -H "anthropic-version: 2023-06-01" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "model": "aether-llama-3-3-70b",
+    "max_tokens": 512,
+    "system": "You are terse.",
+    "messages": [
+      { "role": "user", "content": "What is a rate limiter?" }
+    ]
+  }'`;
+
+  const messagesResponse = `{
+  "id": "msg_9f2c1a4b7d3e",
+  "type": "message",
+  "role": "assistant",
+  "model": "aether-llama-3-3-70b",
+  "content": [
+    { "type": "text", "text": "A rate limiter caps how many requests..." }
+  ],
+  "stop_reason": "end_turn",
+  "stop_sequence": null,
+  "usage": { "input_tokens": 24, "output_tokens": 96 }
+}`;
+
+  const imageCurl = `curl ${siteUrl}/api/v1/images/generations \\
+  -H "Authorization: Bearer aether_live_your_key_here" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "model": "aether-your-image-model",
+    "prompt": "A brass telescope on a windowsill at dawn",
+    "n": 1,
+    "size": "1024x1024"
+  }'`;
+
+  const imageResponse = `{
+  "created": 1767225600,
+  "data": [ { "b64_json": "iVBORw0KGgoAAAANSUhEUg..." } ]
+}`;
+
+  const speechCurl = `curl ${siteUrl}/api/v1/audio/speech \\
+  -H "Authorization: Bearer aether_live_your_key_here" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "model": "aether-your-speech-model",
+    "input": "The gateway is live.",
+    "voice": "alloy",
+    "response_format": "mp3"
+  }' --output speech.mp3`;
+
+  const transcribeCurl = `curl ${siteUrl}/api/v1/audio/transcriptions \\
+  -H "Authorization: Bearer aether_live_your_key_here" \\
+  -F model=aether-your-transcription-model \\
+  -F file=@speech.mp3`;
+
+  const videoCurl = `curl ${siteUrl}/api/v1/videos/generations \\
+  -H "Authorization: Bearer aether_live_your_key_here" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "model": "aether-your-video-model",
+    "prompt": "Waves breaking over a black sand beach"
+  }'`;
+
+  const videoResponse = `{
+  "id": "job_5d81f0",
+  "object": "video.generation",
+  "created": 1767225600,
+  "model": "aether-your-video-model",
+  "status": "queued"
+}`;
+
   const errorsTable = [
     { code: '400', name: 'invalid_request_error', what: 'The body is malformed or `messages` is empty.' },
     { code: '401', name: 'authentication_error', what: 'The key is missing, revoked, or wrong.' },
@@ -116,9 +193,18 @@ data: [DONE]`;
           <h1 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight mb-3">
             The gateway API
           </h1>
+          <p className="text-sm sm:text-base leading-relaxed mb-4" style={{ color: 'var(--text-secondary)' }}>
+            One gateway in front of every backend we run, speaking both wire formats
+            the ecosystem already uses. Point an OpenAI client at{' '}
+            <code className="font-mono text-[13px]">/api/v1/chat/completions</code> or an
+            Anthropic client at{' '}
+            <code className="font-mono text-[13px]">/api/v1/messages</code>, change the
+            base URL and the key, and the rest of your code stays where it is.
+          </p>
           <p className="text-sm sm:text-base leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-            One OpenAI-shaped endpoint in front of every backend we run. Change the base
-            URL and the key in your existing code and it keeps working.
+            Beyond text the same key and the same allowance cover image generation,
+            speech, transcription and video. Each kind has its own route, and a model
+            only serves the kind it was published for.
           </p>
         </div>
 
@@ -225,6 +311,96 @@ data: [DONE]`;
                 <code className="font-mono text-[13px]">1</code> when a different model
                 answered than the one you asked for, which happens when the model you
                 asked for was unavailable and the gateway moved to another one.
+              </p>
+            </Section>
+
+            {/* Anthropic Messages */}
+            <Section id="messages" title="Messages API" icon={Layers}>
+              <p>
+                <code className="font-mono text-[13px]">POST /messages</code> speaks
+                Anthropic&apos;s format, so a client written against Claude works by
+                changing the base URL and the key and nothing else. The key goes in{' '}
+                <code className="font-mono text-[13px]">x-api-key</code> or in{' '}
+                <code className="font-mono text-[13px]">Authorization: Bearer</code>;
+                either is accepted.
+              </p>
+              <p>
+                <code className="font-mono text-[13px]">max_tokens</code> is required
+                here, as it is on Anthropic&apos;s own endpoint.{' '}
+                <code className="font-mono text-[13px]">system</code> takes a string or
+                an array of text blocks. Images ride inside a content block as base64,
+                and a request that carries one is routed to a model that can see.
+              </p>
+              <CodeBlock code={messagesCurl} language="bash" label="Request" />
+              <CodeBlock code={messagesResponse} language="json" label="Response" />
+              <p>
+                Errors use Anthropic&apos;s envelope:{' '}
+                <code className="font-mono text-[13px]">{'{ "type": "error", "error": { … } }'}</code>.
+                A streaming flag is accepted and returns an event stream in the same
+                shape.
+              </p>
+            </Section>
+
+            {/* Images */}
+            <Section id="images" title="Image generation" icon={BookOpen}>
+              <p>
+                <code className="font-mono text-[13px]">POST /images/generations</code>{' '}
+                takes the OpenAI body: <code className="font-mono text-[13px]">model</code>,{' '}
+                <code className="font-mono text-[13px]">prompt</code>,{' '}
+                <code className="font-mono text-[13px]">n</code> (capped at four) and{' '}
+                <code className="font-mono text-[13px]">size</code>. The images come back
+                base64 encoded in <code className="font-mono text-[13px]">data[].b64_json</code>,
+                which is what the OpenAI endpoint returns when it is asked for base64.
+              </p>
+              <CodeBlock code={imageCurl} language="bash" label="Request" />
+              <CodeBlock code={imageResponse} language="json" label="Response" />
+              <p>
+                Only a model the catalogue marks as an image model will serve this
+                route. Asking for a chat model here is a 400 with{' '}
+                <code className="font-mono text-[13px]">not_an_image_model</code>.
+              </p>
+            </Section>
+
+            {/* Audio */}
+            <Section id="audio" title="Audio" icon={Terminal}>
+              <p>
+                Two directions, two routes.{' '}
+                <code className="font-mono text-[13px]">POST /audio/speech</code> turns
+                text into audio and answers with the audio itself, so{' '}
+                <code className="font-mono text-[13px]">--output</code> writes a file.{' '}
+                <code className="font-mono text-[13px]">response_format</code> picks the
+                container: mp3, opus, aac, flac, wav, or pcm.
+              </p>
+              <CodeBlock code={speechCurl} language="bash" label="Text to speech" />
+              <p>
+                <code className="font-mono text-[13px]">POST /audio/transcriptions</code>{' '}
+                takes a multipart body with the file under{' '}
+                <code className="font-mono text-[13px]">file</code> and the model under{' '}
+                <code className="font-mono text-[13px]">model</code>. The answer is{' '}
+                <code className="font-mono text-[13px]">{'{ "text": "…" }'}</code>.
+              </p>
+              <CodeBlock code={transcribeCurl} language="bash" label="Transcription" />
+              <p>
+                Speech is metered on the characters in the input and transcription on
+                the length of the audio, both counted as tokens against the same plan
+                allowance.
+              </p>
+            </Section>
+
+            {/* Video */}
+            <Section id="video" title="Video" icon={Terminal}>
+              <p>
+                <code className="font-mono text-[13px]">POST /videos/generations</code>{' '}
+                takes a model and a prompt. Video takes longer than a request can stay
+                open, so the backend accepts the job and answers with its id. The same
+                id collects the finished file from the backend.
+              </p>
+              <CodeBlock code={videoCurl} language="bash" label="Request" />
+              <CodeBlock code={videoResponse} language="json" label="Response" />
+              <p>
+                A job is charged when it is accepted, because the work has already
+                started. A rejected request, such as a chat model asked for video, is
+                refused before it reaches a backend and costs nothing.
               </p>
             </Section>
 

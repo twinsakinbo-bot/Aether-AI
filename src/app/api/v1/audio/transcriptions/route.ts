@@ -1,0 +1,160 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { authenticateGatewayClient } from '@/lib/gateway/auth';
+import { resolveModel, routeMedia } from '@/lib/gateway/router';
+import {
+  checkQuota,
+  estimateRequestTokens,
+  planCanUsePaidModels,
+  recordRequest,
+} from '@/lib/gateway/usage';
+import { resolvePlanId } from '@/lib/billing/plans';
+
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+
+/**
+ * Speech to text.
+ *
+ * The request is a form with the audio in it, the way OpenAI's endpoint takes
+ * it. The answer is the transcript.
+ */
+
+export async function POST(req: NextRequest) {
+  const client = await authenticateGatewayClient(req);
+  if (!client) {
+    return NextResponse.json(
+      { error: { message: 'A valid API key is required.', type: 'invalid_request_error' } },
+      { status: 401 }
+    );
+  }
+
+  let form: FormData;
+  try {
+    form = await req.formData();
+  } catch {
+    return NextResponse.json(
+      { error: { message: 'The request must be a form with a file in it.', type: 'invalid_request_error' } },
+      { status: 400 }
+    );
+  }
+
+  const modelSlug = String(form.get('model') || '').trim();
+  const file = form.get('file');
+
+  if (!modelSlug) {
+    return NextResponse.json(
+      { error: { message: 'A model is required.', type: 'invalid_request_error' } },
+      { status: 400 }
+    );
+  }
+  if (!file || typeof file === 'string') {
+    return NextResponse.json(
+      { error: { message: 'An audio file is required.', type: 'invalid_request_error' } },
+      { status: 400 }
+    );
+  }
+
+  const audioFile = file as File;
+  const mediaType = audioFile.type || 'audio/wav';
+  const data = Buffer.from(await audioFile.arrayBuffer()).toString('base64');
+
+  const plan = resolvePlanId(client.planOverride || client.user.plan || 'free');
+  const model = await resolveModel(modelSlug);
+  if (!model) {
+    return NextResponse.json(
+      { error: { message: `Unknown model "${modelSlug}".`, type: 'invalid_request_error' } },
+      { status: 404 }
+    );
+  }
+
+  if (!model.capabilities.includes('transcription')) {
+    return NextResponse.json(
+      {
+        error: {
+          message: `"${model.slug}" is not a transcription model.`,
+          type: 'invalid_request_error',
+          code: 'not_a_transcription_model',
+        },
+      },
+      { status: 400 }
+    );
+  }
+
+  if (!model.isFree && !planCanUsePaidModels(plan)) {
+    return NextResponse.json(
+      {
+        error: {
+          message: `"${model.slug}" is a metered model. Upgrade the plan to call it.`,
+          type: 'insufficient_quota',
+          code: 'model_upgrade_required',
+        },
+        required_plan: 'pro',
+      },
+      { status: 402 }
+    );
+  }
+
+  // Transcription is priced by the length of the audio, and the gateway
+  // counts characters rather than milliseconds, so the estimate is rough. The
+  // provider's own count is what gets recorded when it sends one.
+  const estimate = Math.max(1, Math.ceil(audioFile.size / 1000));
+  const { allowed, quota, limit } = await checkQuota(client.userId, plan, estimate);
+  if (!allowed) {
+    return NextResponse.json(
+      {
+        error: {
+          message:
+            limit === 'daily'
+              ? "You have used today's token allowance for this plan."
+              : 'Your token allowance is used up.',
+          type: 'insufficient_quota',
+          code: 'insufficient_quota',
+        },
+        usage: { plan: quota.planSlug, remaining_tokens: quota.remainingTokens },
+      },
+      { status: 402 }
+    );
+  }
+
+  const startedAt = Date.now();
+
+  try {
+    const result = await routeMedia(model, 'transcription', {
+      audio: { data, mediaType },
+    });
+
+    await recordRequest({
+      userId: client.userId,
+      apiKeyId: client.id,
+      modelSlug: model.slug,
+      provider: result.provider,
+      upstreamModel: model.upstreamModel,
+      status: 'SUCCESS',
+      statusCode: 200,
+      latencyMs: Date.now() - startedAt,
+      inputTokens: estimate,
+      totalTokens: estimate,
+      endpoint: '/api/v1/audio/transcriptions',
+    });
+
+    return NextResponse.json({ text: result.text ?? '' });
+  } catch (err: unknown) {
+    await recordRequest({
+      userId: client.userId,
+      apiKeyId: client.id,
+      modelSlug: model.slug,
+      provider: model.providerName,
+      upstreamModel: model.upstreamModel,
+      status: 'FAILURE',
+      statusCode: 502,
+      latencyMs: Date.now() - startedAt,
+      errorMessage: (err as Error).message,
+      endpoint: '/api/v1/audio/transcriptions',
+    });
+
+    return NextResponse.json(
+      { error: { message: 'The audio could not be transcribed.', type: 'server_error' } },
+      { status: 502 }
+    );
+  }
+}

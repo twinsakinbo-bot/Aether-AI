@@ -101,7 +101,7 @@ export function getClientIp(req: {
 
 export function checkRateLimit(
   identifier: string,
-  limit: number = 30,
+  limit: number = 15,
   windowMs: number = 60_000
 ): RateLimitResult {
   const now = Date.now();

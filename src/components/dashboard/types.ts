@@ -31,15 +31,27 @@ export interface CreatedApiKey {
  *
  * Tokens are the only limit. `usedRequests` is a statistic, the number of
  * calls made this period, not a ceiling.
+ *
+ * A plan can have a monthly allowance, a daily ceiling, and a sign-up grant.
+ * A null means that window has no ceiling.
  */
 export interface QuotaSnapshot {
   planSlug: string;
-  monthlyTokens: number;
+  monthlyTokens: number | null;
   usedTokens: number;
-  remainingTokens: number;
+  remainingTokens: number | null;
+  signupTokens: number | null;
+  signupUsedTokens: number;
+  remainingSignupTokens: number | null;
+  dailyTokens: number | null;
+  dailyUsedTokens: number;
+  remainingDailyTokens: number | null;
   usedRequests: number;
   periodStart: string;
   periodEnd: string;
+  dayStart: string;
+  bonusTokens?: number;
+  walletBalanceCents?: number;
 }
 
 /** One day of the daily history. */
@@ -64,6 +76,7 @@ export interface RequestLogEntry {
   totalTokens: number;
   fallbackTriggered: boolean;
   errorMessage: string | null;
+  endpoint: string | null;
   createdAt: string;
 }
 

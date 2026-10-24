@@ -10,10 +10,11 @@ import { invalidateModelStats } from './stats';
  * sum over the current calendar month, which is what the plan's token ceiling
  * is checked against.
  *
- * The free plan ships with one million tokens a month. That is a real budget,
- * so it is enforced before the request is sent, not after. A request that
- * would push the caller past the ceiling is refused with a 402 and the
- * remaining balance, so a client can back off rather than guess.
+ * The free plan ships with ten million tokens when the account is created and
+ * a million tokens a day after that. That is a real budget, so it is enforced
+ * before the request is sent, not after. A request that would push the caller
+ * past a ceiling is refused with a 402 and the remaining balance, so a client
+ * can back off rather than guess.
  */
 
 export interface GatewayQuota {
@@ -24,12 +25,33 @@ export interface GatewayQuota {
   /** Null when the plan has no monthly cap. */
   remainingTokens: number | null;
   /**
+   * The one-time grant the account got when it was created, or null when the
+   * plan has no sign-up grant.
+   */
+  signupTokens: number | null;
+  /** Tokens the account has spent since it was created. */
+  signupUsedTokens: number;
+  /** Null when the plan has no sign-up grant. */
+  remainingSignupTokens: number | null;
+  /** The daily ceiling, or null when the plan has none. */
+  dailyTokens: number | null;
+  /** Tokens the account has spent today. */
+  dailyUsedTokens: number;
+  /** Null when the plan has no daily ceiling. */
+  remainingDailyTokens: number | null;
+  /**
    * How many calls were made this period. A statistic rather than a limit:
    * the only thing a plan caps monthly is tokens.
    */
   usedRequests: number;
   periodStart: string;
   periodEnd: string;
+  /** The day the daily ceiling is measured over. */
+  dayStart: string;
+  /** Extra bonus + wallet tokens available when plan tokens run out. */
+  bonusTokens?: number;
+  /** Wallet balance in USD cents ($1.00 = 100 cents). */
+  walletBalanceCents?: number;
 }
 
 /** First day of the current UTC month, as YYYY-MM-DD. */
@@ -41,6 +63,11 @@ export function monthStart(now: Date = new Date()): string {
 export function nextMonthStart(now: Date = new Date()): string {
   const next = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
   return next.toISOString().slice(0, 10);
+}
+
+/** Today, as YYYY-MM-DD. */
+export function dayStart(now: Date = new Date()): string {
+  return now.toISOString().slice(0, 10);
 }
 
 /**
@@ -57,8 +84,14 @@ export function nextMonthStart(now: Date = new Date()): string {
  * one that sends few large ones. The per-minute limits are a different thing:
  * they are the guard that keeps one account from taking the service down.
  */
-export const DEFAULT_PLAN_LIMITS: Record<string, { tokens: number | null }> = Object.fromEntries(
-  PLANS.map((plan) => [plan.id, { tokens: plan.monthlyTokens }])
+export const DEFAULT_PLAN_LIMITS: Record<
+  string,
+  { tokens: number | null; daily: number | null; signup: number | null }
+> = Object.fromEntries(
+  PLANS.map((plan) => [
+    plan.id,
+    { tokens: plan.monthlyTokens, daily: plan.dailyTokens, signup: plan.signupTokens },
+  ])
 );
 
 /**
@@ -78,6 +111,25 @@ export function planCanUsePaidModels(planSlug: string): boolean {
 }
 
 /**
+ * True when the user has a positive pre-paid wallet balance (`walletBalanceCents > 0`),
+ * which unlocks metered models and Starter-tier RPM (30 RPM) even on the free plan.
+ * Note: Free 50M Telegram bonus tokens alone (`bonusTokens` with $0 wallet balance)
+ * NEVER unlock paid models, ensuring $0.00 upstream cost on free-tier rewards.
+ */
+export async function userHasWalletBalance(userId: string): Promise<boolean> {
+  if (!userId || !prisma.user?.findUnique) return false;
+  try {
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { walletBalanceCents: true },
+    });
+    return (user?.walletBalanceCents ?? 0) > 0;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * The per-minute guards for a plan.
  *
  * These bound how fast an account may spend, which is what keeps the free
@@ -88,24 +140,58 @@ export interface RateLimits {
   tokensPerMinute: number;
 }
 
-const DEFAULT_RATE_LIMITS: RateLimits = { requestsPerMinute: 60, tokensPerMinute: 100_000 };
+const DEFAULT_RATE_LIMITS: RateLimits = { requestsPerMinute: 15, tokensPerMinute: 60_000 };
+
+interface CachedPlanRow {
+  monthlyTokens: number | null;
+  dailyTokens: number | null;
+  signupTokens: number | null;
+  rateLimitPerMinute: number;
+  tokensPerMinute: number;
+}
+
+const PLAN_CACHE_TTL_MS = 60_000;
+const planCache = new Map<string, { row: CachedPlanRow | null; expiresAt: number }>();
+
+/** Drops the cached plan limits so changes take effect immediately. */
+export function invalidatePlanCache(): void {
+  planCache.clear();
+}
+
+async function fetchPlanRow(slug: string): Promise<CachedPlanRow | null> {
+  const now = Date.now();
+  const cached = planCache.get(slug);
+  if (cached && cached.expiresAt > now) {
+    return cached.row;
+  }
+
+  try {
+    const plan = await prisma.plan.findUnique({
+      where: { slug },
+      select: {
+        monthlyTokens: true,
+        dailyTokens: true,
+        signupTokens: true,
+        rateLimitPerMinute: true,
+        tokensPerMinute: true,
+      },
+    });
+    planCache.set(slug, { row: plan ?? null, expiresAt: now + PLAN_CACHE_TTL_MS });
+    return plan ?? null;
+  } catch {
+    return null;
+  }
+}
 
 /** The rate limits for a plan, from the database when there is a row. */
 export async function rateLimitsFor(planSlug: string): Promise<RateLimits> {
   const slug = resolvePlanId(planSlug);
-  try {
-    const plan = await prisma.plan.findUnique({
-      where: { slug },
-      select: { rateLimitPerMinute: true, tokensPerMinute: true },
-    });
-    if (plan) {
-      return {
-        requestsPerMinute: plan.rateLimitPerMinute,
-        tokensPerMinute: plan.tokensPerMinute,
-      };
-    }
-  } catch {
-    // Fall through to the catalogue.
+  const dbPlan = await fetchPlanRow(slug);
+  if (dbPlan) {
+    return {
+      requestsPerMinute: dbPlan.rateLimitPerMinute,
+      tokensPerMinute: dbPlan.tokensPerMinute,
+    };
   }
 
   const plan = PLANS.find((p) => p.id === slug);
@@ -122,16 +208,17 @@ export function invalidateModelStatsFromSync(): void {
   invalidateModelStats();
 }
 
-async function limitsFor(planSlug: string): Promise<{ tokens: number | null }> {
+async function limitsFor(
+  planSlug: string
+): Promise<{ tokens: number | null; daily: number | null; signup: number | null }> {
   const slug = resolvePlanId(planSlug);
-  try {
-    const plan = await prisma.plan.findUnique({
-      where: { slug },
-      select: { monthlyTokens: true },
-    });
-    if (plan) return { tokens: plan.monthlyTokens };
-  } catch {
-    // Fall through to the defaults.
+  const dbPlan = await fetchPlanRow(slug);
+  if (dbPlan) {
+    return {
+      tokens: dbPlan.monthlyTokens,
+      daily: dbPlan.dailyTokens,
+      signup: dbPlan.signupTokens,
+    };
   }
   return DEFAULT_PLAN_LIMITS[slug] ?? DEFAULT_PLAN_LIMITS.free;
 }
@@ -141,18 +228,51 @@ export async function getQuota(userId: string, planSlug: string): Promise<Gatewa
   const limits = await limitsFor(planSlug);
   const start = monthStart();
   const end = nextMonthStart();
+  const today = dayStart();
 
   let usedTokens = 0;
   let usedRequests = 0;
+  let dailyUsedTokens = 0;
+  let signupUsedTokens = 0;
+  let bonusTokens = 0;
+  let walletBalanceCents = 0;
 
+  // Run all required window aggregates in parallel to minimize pre-flight latency.
   try {
-    const agg = await prisma.gatewayRequest.aggregate({
-      where: { userId, createdAt: { gte: new Date(`${start}T00:00:00.000Z`) } },
-      _sum: { totalTokens: true },
-      _count: { _all: true },
-    });
-    usedTokens = agg._sum.totalTokens ?? 0;
-    usedRequests = agg._count._all;
+    const [monthlyAgg, dailyAgg, lifetimeAgg, userWallet] = await Promise.all([
+      prisma.gatewayRequest.aggregate({
+        where: { userId, createdAt: { gte: new Date(`${start}T00:00:00.000Z`) } },
+        _sum: { totalTokens: true },
+        _count: { _all: true },
+      }),
+      limits.daily !== null
+        ? prisma.gatewayRequest.aggregate({
+            where: { userId, createdAt: { gte: new Date(`${today}T00:00:00.000Z`) } },
+            _sum: { totalTokens: true },
+          })
+        : Promise.resolve(null),
+      limits.signup !== null
+        ? prisma.gatewayRequest.aggregate({
+            where: { userId },
+            _sum: { totalTokens: true },
+          })
+        : Promise.resolve(null),
+      prisma.user?.findUnique
+        ? prisma.user
+            .findUnique({
+              where: { id: userId },
+              select: { bonusTokens: true, walletBalanceCents: true },
+            })
+            .catch(() => null)
+        : Promise.resolve(null),
+    ]);
+
+    usedTokens = monthlyAgg._sum.totalTokens ?? 0;
+    usedRequests = monthlyAgg._count._all;
+    dailyUsedTokens = dailyAgg?._sum.totalTokens ?? 0;
+    signupUsedTokens = lifetimeAgg?._sum.totalTokens ?? 0;
+    bonusTokens = userWallet?.bonusTokens ?? 0;
+    walletBalanceCents = userWallet?.walletBalanceCents ?? 0;
   } catch {
     // Fail open on a read error. Blocking every paying user because the
     // analytics query failed is worse than briefly overshooting.
@@ -162,14 +282,28 @@ export async function getQuota(userId: string, planSlug: string): Promise<Gatewa
     planSlug: resolvePlanId(planSlug),
     monthlyTokens: limits.tokens,
     usedTokens,
-    usedRequests,
     // Null means the plan has no monthly cap.
     remainingTokens:
       limits.tokens === null ? null : Math.max(0, limits.tokens - usedTokens),
+    signupTokens: limits.signup,
+    signupUsedTokens,
+    remainingSignupTokens:
+      limits.signup === null ? null : Math.max(0, limits.signup - signupUsedTokens),
+    dailyTokens: limits.daily,
+    dailyUsedTokens,
+    remainingDailyTokens:
+      limits.daily === null ? null : Math.max(0, limits.daily - dailyUsedTokens),
+    usedRequests,
     periodStart: start,
     periodEnd: end,
+    dayStart: today,
+    bonusTokens,
+    walletBalanceCents,
   };
 }
+
+/** Which ceiling a request ran into. */
+export type QuotaLimit = 'monthly' | 'daily' | 'signup';
 
 /**
  * Checks whether a user may spend roughly `estimatedTokens` more tokens.
@@ -182,13 +316,31 @@ export async function checkQuota(
   userId: string,
   planSlug: string,
   estimatedTokens: number
-): Promise<{ allowed: boolean; quota: GatewayQuota }> {
+): Promise<{ allowed: boolean; quota: GatewayQuota; limit?: QuotaLimit }> {
   const quota = await getQuota(userId, planSlug);
+
   // Tokens are the only limit. The number of calls is a statistic, not a
   // ceiling, so a caller who sends many small requests is not punished.
-  // A plan with no monthly cap is always allowed.
-  const allowed = quota.remainingTokens === null || quota.remainingTokens >= estimatedTokens;
-  return { allowed, quota };
+  // A plan with no ceiling on a window is always allowed on that window.
+  const extraPool = quota.bonusTokens ?? 0;
+  const monthly =
+    quota.monthlyTokens === null ||
+    quota.remainingTokens! >= estimatedTokens ||
+    quota.usedTokens + estimatedTokens <= quota.monthlyTokens + extraPool;
+  const daily =
+    quota.dailyTokens === null ||
+    quota.remainingDailyTokens! >= estimatedTokens ||
+    quota.dailyUsedTokens + estimatedTokens <= quota.dailyTokens + extraPool;
+  const signup =
+    quota.signupTokens === null ||
+    quota.remainingSignupTokens! >= estimatedTokens ||
+    quota.signupUsedTokens + estimatedTokens <= quota.signupTokens + extraPool;
+
+  if (!monthly) return { allowed: false, quota, limit: 'monthly' };
+  if (!daily) return { allowed: false, quota, limit: 'daily' };
+  if (!signup) return { allowed: false, quota, limit: 'signup' };
+
+  return { allowed: true, quota };
 }
 
 export interface RequestLogInput {
@@ -206,6 +358,7 @@ export interface RequestLogInput {
   fallbackTriggered?: boolean;
   errorMessage?: string;
   endpoint?: string;
+  conversationId?: string | null;
 }
 
 /** Writes one request row. Failures here must never fail the request. */
@@ -227,6 +380,7 @@ export async function recordRequest(input: RequestLogInput): Promise<void> {
         fallbackTriggered: input.fallbackTriggered ?? false,
         errorMessage: input.errorMessage?.slice(0, 500) ?? null,
         endpoint: input.endpoint ?? null,
+        conversationId: input.conversationId ?? null,
       },
     });
   } catch (err: unknown) {
@@ -296,7 +450,9 @@ export async function getDailyUsage(userId: string, days = 30) {
  * know which supplier answered, and telling them is telling a competitor.
  */
 export async function getRecentRequests(userId: string, limit = 50) {
-  return prisma.gatewayRequest.findMany({
+  const terms = await supplierTerms();
+
+  const rows = await prisma.gatewayRequest.findMany({
     where: { userId },
     orderBy: { createdAt: 'desc' },
     take: Math.min(200, Math.max(1, limit)),
@@ -311,7 +467,84 @@ export async function getRecentRequests(userId: string, limit = 50) {
       totalTokens: true,
       fallbackTriggered: true,
       errorMessage: true,
+      endpoint: true,
       createdAt: true,
     },
   });
+
+  return rows.map((row) => ({
+    id: row.id,
+    modelSlug: row.modelSlug,
+    status: row.status,
+    statusCode: row.statusCode,
+    latencyMs: row.latencyMs,
+    inputTokens: row.inputTokens,
+    outputTokens: row.outputTokens,
+    totalTokens: row.totalTokens,
+    fallbackTriggered: row.fallbackTriggered,
+    // The error body often carries the supplier's own site or its name. Both
+    // are the operator's business, so they are scrubbed before the row is
+    // shown to the user.
+    errorMessage: scrub(row.errorMessage, terms),
+    endpoint: row.endpoint,
+    createdAt: row.createdAt,
+  }));
+}
+
+/**
+ * The words that would name a supplier.
+ *
+ * Read from the provider rows rather than hardcoded, because a provider can
+ * be added at any time and the list has to keep up with it.
+ */
+async function supplierTerms(): Promise<string[]> {
+  try {
+    const providers = await prisma.provider.findMany({
+      select: { name: true, displayName: true, apiUrl: true },
+    });
+
+    const terms = new Set<string>();
+    for (const provider of providers) {
+      terms.add(provider.name.toLowerCase());
+      if (provider.displayName) terms.add(provider.displayName.toLowerCase());
+
+      const host = provider.apiUrl ? hostOf(provider.apiUrl) : null;
+      if (!host) continue;
+      terms.add(host);
+      const parts = host.split('.').filter(Boolean);
+      if (parts.length >= 2) terms.add(parts.slice(-2).join('.'));
+    }
+
+    // Anything short is too likely to be an ordinary word.
+    return [...terms].filter((term) => term.length > 4);
+  } catch {
+    return [];
+  }
+}
+
+/** The host of a URL, without the scheme. */
+function hostOf(url: string): string | null {
+  try {
+    return new URL(url).hostname.toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Removes the supplier's name from a message.
+ *
+ * The text is kept because most of it is useful to whoever made the call, and
+ * only the parts that name a supplier are taken out.
+ */
+function scrub(message: string | null | undefined, terms: string[]): string | null {
+  if (!message) return null;
+
+  let text = message;
+  for (const term of terms) {
+    if (!term) continue;
+    const pattern = new RegExp(term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
+    text = text.replace(pattern, 'the provider');
+  }
+  return text.slice(0, 500);
 }

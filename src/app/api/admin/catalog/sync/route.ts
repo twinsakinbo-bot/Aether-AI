@@ -11,6 +11,9 @@ export const dynamic = 'force-dynamic';
  *
  * Duplicates are collapsed, so running this twice does not double the
  * catalogue. The operator runs it after adding a provider, or on a schedule.
+ *
+ * The response carries a per-provider breakdown, because the totals alone do
+ * not say which provider the catalogue is actually serving from.
  */
 export async function POST(req: NextRequest) {
   const admin = await requireAdmin(req);

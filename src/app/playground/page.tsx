@@ -1,5 +1,5 @@
 import { Suspense } from 'react';
-import { GatewayShell } from '@/components/site/GatewayShell';
+import { AppShell } from '@/components/app/AppShell';
 import { PlaygroundClient } from '@/components/gateway/PlaygroundClient';
 import { listCatalog } from '@/lib/gateway/catalog';
 
@@ -19,37 +19,23 @@ export default async function PlaygroundPage() {
     displayName: model.displayName,
     tier: model.tier,
     isFree: model.isFree,
+    // The kind decides which tab the model belongs to. A chat tab that lists
+    // an image model is a tab that offers a request the gateway will refuse.
+    kind: model.kind,
+    vendor: model.vendor,
   }));
 
   return (
-    <GatewayShell>
-      <div className="py-12 sm:py-16">
-        <div className="max-w-2xl mb-8">
-          <p
-            className="text-[11px] font-mono uppercase tracking-wider mb-3"
-            style={{ color: 'var(--accent)' }}
-          >
-            Playground
-          </p>
-          <h1 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight mb-3">
-            Send a prompt, read the response
-          </h1>
-          <p className="text-sm sm:text-base leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-            Same routing, same failover, same metering as the public endpoint. The
-            model that answered is shown underneath the output.
-          </p>
-        </div>
-
-        <Suspense
-          fallback={
-            <div className="text-sm" style={{ color: 'var(--text-muted)' }}>
-              Loading the playground.
-            </div>
-          }
-        >
-          <PlaygroundClient models={options} />
-        </Suspense>
-      </div>
-    </GatewayShell>
+    <AppShell fill>
+      <Suspense
+        fallback={
+          <div className="text-sm p-8" style={{ color: 'var(--text-muted)' }}>
+            Loading the playground.
+          </div>
+        }
+      >
+        <PlaygroundClient models={options} />
+      </Suspense>
+    </AppShell>
   );
 }

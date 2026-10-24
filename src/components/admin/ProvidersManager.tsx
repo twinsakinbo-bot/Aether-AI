@@ -7,6 +7,7 @@ import { adminRequest } from './api';
 import { Modal } from './Modal';
 import { CatalogSyncButton } from './CatalogSyncButton';
 import { ProviderFormModal, ProviderFormValues } from './ProviderFormModal';
+import { ProviderMark } from './ProviderMark';
 import type { AdminProvider } from './types';
 import { Badge, EmptyState, StatusMessage, Toggle } from './ui';
 
@@ -250,12 +251,23 @@ export function ProvidersManager({ providers }: { providers: AdminProvider[] }) 
                     className="align-middle"
                   >
                     <td className="px-4 py-3">
-                      <div className="font-medium">{provider.displayName}</div>
-                      <div
-                        className="font-mono text-[11px] mt-0.5"
-                        style={{ color: 'var(--text-muted)' }}
-                      >
-                        {provider.name}
+                      <div className="flex items-center gap-2.5">
+                        <ProviderMark
+                          name={provider.name}
+                          displayName={provider.displayName}
+                          apiUrl={provider.apiUrl}
+                          logoUrl={provider.logoUrl}
+                          size={28}
+                        />
+                        <div className="min-w-0">
+                          <div className="font-medium truncate">{provider.displayName}</div>
+                          <div
+                            className="font-mono text-[11px] mt-0.5"
+                            style={{ color: 'var(--text-muted)' }}
+                          >
+                            {provider.name}
+                          </div>
+                        </div>
                       </div>
                     </td>
 
@@ -282,9 +294,32 @@ export function ProvidersManager({ providers }: { providers: AdminProvider[] }) 
                     </td>
 
                     <td className="px-4 py-3 hidden lg:table-cell">
-                      <span className="font-mono text-[11px] tabular-nums">
-                        {provider.modelCount}
-                      </span>
+                      <div className="font-mono text-[11px] tabular-nums">
+                        {provider.modelCount > 0 ? (
+                          <span>{provider.modelCount}</span>
+                        ) : (
+                          <span style={{ color: (provider.offeringCount ?? 0) > 0 ? 'var(--accent)' : 'var(--text-muted)' }}>
+                            0
+                          </span>
+                        )}
+                        {(provider.offeringCount ?? 0) > provider.modelCount ? (
+                          <div
+                            className="text-[10px] tracking-tight mt-0.5"
+                            style={{ color: 'var(--text-muted)' }}
+                            title={`${provider.modelCount} primary, ${(provider.offeringCount ?? 0) - provider.modelCount} fallback`}
+                          >
+                            +{(provider.offeringCount ?? 0) - provider.modelCount} fallback
+                          </div>
+                        ) : (provider.offeringCount ?? 0) > 0 && provider.modelCount === 0 ? (
+                          <div
+                            className="text-[10px] tracking-tight mt-0.5"
+                            style={{ color: 'var(--accent)' }}
+                            title="Active fallback provider for 2 models"
+                          >
+                            {provider.offeringCount} fallback
+                          </div>
+                        ) : null}
+                      </div>
                     </td>
 
                     <td className="px-4 py-3">

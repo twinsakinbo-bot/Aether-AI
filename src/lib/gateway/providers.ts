@@ -1,6 +1,102 @@
+import crypto from 'crypto';
 import { prisma } from '@/lib/db/prisma';
 import { DynamicProvider } from '@/lib/ai/providers/dynamic';
 import { AIProvider } from '@/lib/ai/types';
+
+const ENC_PREFIX = 'enc:v1:';
+
+function deriveEncryptionKey(): Buffer {
+  const secret =
+    process.env.PROVIDER_ENCRYPTION_KEY ||
+    process.env.NEXTAUTH_SECRET ||
+    process.env.AUTH_SECRET ||
+    process.env.SUPABASE_SERVICE_ROLE_KEY ||
+    'aether-gateway-provider-secret-v1';
+  return crypto.createHash('sha256').update(secret).digest();
+}
+
+/**
+ * Encrypts a provider API key at rest using AES-256-GCM.
+ * Already-encrypted values (`enc:v1:...`) are returned unchanged.
+ */
+export function encryptProviderKey(plaintext: string | null | undefined): string | null {
+  const trimmed = (plaintext || '').trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith(ENC_PREFIX)) return trimmed;
+
+  try {
+    const key = deriveEncryptionKey();
+    const iv = crypto.randomBytes(12);
+    const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+    const encrypted = Buffer.concat([cipher.update(trimmed, 'utf8'), cipher.final()]);
+    const tag = cipher.getAuthTag();
+    return `${ENC_PREFIX}${iv.toString('base64')}:${tag.toString('base64')}:${encrypted.toString('base64')}`;
+  } catch {
+    return trimmed;
+  }
+}
+
+/**
+ * Transparently decrypts a stored provider API key.
+ * Plaintext keys stored before encryption was enabled are returned as-is.
+ */
+export function decryptProviderKey(stored: string | null | undefined): string | null {
+  const trimmed = (stored || '').trim();
+  if (!trimmed) return null;
+  if (!trimmed.startsWith(ENC_PREFIX)) return trimmed;
+
+  try {
+    const payload = trimmed.slice(ENC_PREFIX.length);
+    const [ivB64, tagB64, cipherB64] = payload.split(':');
+    if (!ivB64 || !tagB64 || !cipherB64) return null;
+
+    const key = deriveEncryptionKey();
+    const decipher = crypto.createDecipheriv(
+      'aes-256-gcm',
+      key,
+      Buffer.from(ivB64, 'base64')
+    );
+    decipher.setAuthTag(Buffer.from(tagB64, 'base64'));
+    const decrypted = Buffer.concat([
+      decipher.update(Buffer.from(cipherB64, 'base64')),
+      decipher.final(),
+    ]);
+    return decrypted.toString('utf8');
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Cleans and validates an API key string before saving.
+ * Strips surrounding quotes/Bearer prefix and rejects multiline or whitespace-containing pastes.
+ */
+export function sanitizeProviderApiKey(raw: string | null | undefined): {
+  valid: boolean;
+  key: string | null;
+  error?: string;
+} {
+  if (raw === null || raw === undefined) return { valid: true, key: null };
+  let cleaned = String(raw).trim();
+  if (!cleaned) return { valid: true, key: null };
+
+  // Strip accidental "Bearer " prefix or wrapping quotes
+  cleaned = cleaned.replace(/^Bearer\s+/i, '').replace(/^["']+|["']+$/g, '').trim();
+
+  if (/[\r\n\s]/.test(cleaned)) {
+    return {
+      valid: false,
+      key: null,
+      error: 'The API key cannot contain spaces or multiple lines.',
+    };
+  }
+
+  return { valid: true, key: cleaned };
+}
+
+function withDecryptedKey<T extends { apiKey: string | null }>(row: T): T {
+  return { ...row, apiKey: decryptProviderKey(row.apiKey) };
+}
 
 /**
  * Provider registry.
@@ -32,6 +128,53 @@ export interface ProviderRecord {
   priority: number;
   isEnabled: boolean;
   isSystem: boolean;
+}
+
+/**
+ * The base URL of a provider.
+ *
+ * A provider's documentation shows a base URL, ending at the version. A full
+ * chat endpoint is reduced to its base so both forms end up stored the same
+ * way, and the endpoints are built from the base when they are needed.
+ */
+export function baseUrlOf(apiUrl: string | null | undefined): string | null {
+  const url = (apiUrl || '').trim().replace(/\/+$/, '');
+  if (!url) return null;
+  if (/\/chat\/completions$/.test(url)) {
+    return url.replace(/\/chat\/completions$/, '');
+  }
+  return url;
+}
+
+/**
+ * The chat completions endpoint for a provider.
+ *
+ * The admin form asks for a base URL, because that is what a provider's
+ * documentation shows. A base URL ends at the version, so the endpoint is
+ * built from it. A full endpoint is left alone, so a provider whose endpoint
+ * is not the conventional one still works.
+ */
+export function chatCompletionsUrl(apiUrl: string | null | undefined): string | null {
+  const url = (apiUrl || '').trim().replace(/\/+$/, '');
+  if (!url) return null;
+  if (/\/chat\/completions$/.test(url)) return url;
+  return `${url}/chat/completions`;
+}
+
+/**
+ * The models endpoint for a provider.
+ *
+ * Derived from the same base URL. A provider that does not publish a model
+ * list returns null, and the catalogue simply has nothing from it.
+ */
+export function modelsUrl(apiUrl: string | null | undefined): string | null {
+  const url = (apiUrl || '').trim().replace(/\/+$/, '');
+  if (!url) return null;
+  if (/\/models$/.test(url)) return url;
+  if (/\/chat\/completions$/.test(url)) {
+    return url.replace(/\/chat\/completions$/, '/models');
+  }
+  return `${url}/models`;
 }
 
 const REGISTRY_TTL_MS = 15_000;
@@ -132,10 +275,17 @@ export function invalidateProviderCache(): void {
   cachedAt = 0;
 }
 
+/** Forces a fresh read from the database, bypassing the in-process cache. */
+export async function refreshProviders(): Promise<ProviderRecord[]> {
+  cached = null;
+  cachedAt = 0;
+  return listProviders();
+}
+
 /** All provider rows, enabled or not, ordered by priority. */
 export async function listProviders(): Promise<ProviderRecord[]> {
-  return prisma.provider.findMany({
-    orderBy: [{ priority: 'asc' }, { createdAt: 'asc' }],
+  const rows = await prisma.provider.findMany({
+    orderBy: [{ priority: 'asc' }, { isSystem: 'asc' }, { createdAt: 'asc' }],
     select: {
       id: true,
       name: true,
@@ -149,6 +299,7 @@ export async function listProviders(): Promise<ProviderRecord[]> {
       isSystem: true,
     },
   });
+  return rows.map(withDecryptedKey);
 }
 
 /** Enabled provider rows, cached briefly so hot paths do not hammer the DB. */
@@ -159,36 +310,63 @@ export async function getEnabledProviders(): Promise<ProviderRecord[]> {
 
   inFlight = (async () => {
     try {
-      // A fresh database has no providers. Seed it from the environment so
-      // the gateway works on first boot, before anyone opens the admin UI.
       const count = await prisma.provider.count();
-      if (count === 0) {
-        await seedProvidersFromEnv();
+
+      // If the database already has providers, read from it exclusively.
+      // Do NOT seed from environment variables, because those are meant only
+      // for the initial bootstrapping when the table is empty.
+      if (count > 0) {
+        const rows = (
+          await prisma.provider.findMany({
+            where: { isEnabled: true },
+            orderBy: [{ priority: 'asc' }, { isSystem: 'asc' }, { createdAt: 'asc' }],
+            select: {
+              id: true,
+              name: true,
+              displayName: true,
+              type: true,
+              apiUrl: true,
+              model: true,
+              apiKey: true,
+              priority: true,
+              isEnabled: true,
+              isSystem: true,
+            },
+          })
+        ).map(withDecryptedKey);
+        cached = rows;
+        cachedAt = Date.now();
+        return rows;
       }
 
-      const rows = await prisma.provider.findMany({
-        where: { isEnabled: true },
-        orderBy: [{ priority: 'asc' }, { createdAt: 'asc' }],
-        select: {
-          id: true,
-          name: true,
-          displayName: true,
-          type: true,
-          apiUrl: true,
-          model: true,
-          apiKey: true,
-          priority: true,
-          isEnabled: true,
-          isSystem: true,
-        },
-      });
+      // Database is empty – seed from environment so the gateway works on first boot.
+      await seedProvidersFromEnv();
+
+      const rows = (
+        await prisma.provider.findMany({
+          where: { isEnabled: true },
+          orderBy: [{ priority: 'asc' }, { isSystem: 'asc' }, { createdAt: 'asc' }],
+          select: {
+            id: true,
+            name: true,
+            displayName: true,
+            type: true,
+            apiUrl: true,
+            model: true,
+            apiKey: true,
+            priority: true,
+            isEnabled: true,
+            isSystem: true,
+          },
+        })
+      ).map(withDecryptedKey);
       cached = rows;
       cachedAt = Date.now();
       return rows;
     } catch (err: unknown) {
       console.warn('[Gateway] Could not load providers from database:', (err as Error).message);
-      // Fall back to the env seeds so a database outage does not take the
-      // gateway down entirely.
+      // As a last resort, fall back to environment seeds so the gateway
+      // does not completely die when the database is temporarily unavailable.
       return ENV_SEEDS.map((seed, index) => ({
         id: `env-${seed.name}`,
         name: seed.name,
@@ -214,13 +392,17 @@ export async function getEnabledProviders(): Promise<ProviderRecord[]> {
  * no API key, because an unauthenticated provider can only ever fail.
  */
 export function buildProviderClient(row: ProviderRecord): AIProvider | null {
-  if (!row.apiKey || !row.apiKey.trim()) return null;
+  const plainKey = decryptProviderKey(row.apiKey);
+  if (!plainKey || !plainKey.trim()) return null;
 
   return new DynamicProvider({
     name: row.name,
     model: row.model,
-    apiUrl: row.apiUrl || undefined,
-    apiKey: row.apiKey,
+    // The operator may have given a base URL, so the endpoint is built from it
+    // here rather than at save time. A row that was written before this
+    // existed works too.
+    apiUrl: chatCompletionsUrl(row.apiUrl) || undefined,
+    apiKey: plainKey,
     type: row.type,
   });
 }
@@ -238,7 +420,12 @@ export async function getProviderClients(): Promise<Array<{ row: ProviderRecord;
 
 /** A provider row by its slug, including disabled ones. */
 export async function getProviderByName(name: string): Promise<ProviderRecord | null> {
-  return prisma.provider.findUnique({
+  if (cached && Date.now() - cachedAt < REGISTRY_TTL_MS) {
+    const found = cached.find((p) => p.name === name);
+    if (found) return found;
+  }
+
+  const row = await prisma.provider.findUnique({
     where: { name },
     select: {
       id: true,
@@ -253,4 +440,5 @@ export async function getProviderByName(name: string): Promise<ProviderRecord | 
       isSystem: true,
     },
   });
+  return row ? withDecryptedKey(row) : null;
 }

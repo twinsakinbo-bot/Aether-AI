@@ -9,6 +9,7 @@ import { Logo } from '@/components/ui/Logo';
 import { ThemeToggle } from '@/components/theme/ThemeToggle';
 import {
   isSupabaseConfigured,
+  signInWithGitHub,
   signInWithGoogle,
   signInWithEmail,
   signUpWithEmail,
@@ -46,6 +47,11 @@ function LoginForm() {
   useEffect(() => {
     const m = searchParams.get('mode');
     if (m === 'signup' || m === 'magic' || m === 'signin') setMode(m);
+
+    const refCode = searchParams.get('ref');
+    if (refCode && typeof window !== 'undefined') {
+      localStorage.setItem('aether.pending_referral', refCode.trim().toUpperCase());
+    }
 
     // A confirmed account comes back from the email link with a session
     // already in the URL hash. Send it on to where it was headed instead of
@@ -85,14 +91,41 @@ function LoginForm() {
     }
     try {
       setLoading(true);
-      await signInWithGoogle();
+      await signInWithGoogle(nextPath);
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Google sign in failed.';
-      // The Google provider is switched off on some projects. Saying so is
+      if (/provider is not enabled|Unsupported provider/i.test(message)) {
+        setErrorMessage(
+          'Google sign-in is not enabled yet in Supabase Auth -> Providers -> Google. Enable it there or sign in with email below.'
+        );
+      } else {
+        setErrorMessage(message);
+      }
+      setLoading(false);
+    }
+  };
+
+  const handleGitHub = async () => {
+    setErrorMessage(null);
+    setSuccessMessage(null);
+    if (!isSupabaseConfigured) {
+      persistAndRedirect({
+        name: 'GitHub User',
+        email: 'user@github.com',
+        isGuest: false,
+      });
+      return;
+    }
+    try {
+      setLoading(true);
+      await signInWithGitHub(nextPath);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'GitHub sign in failed.';
+      // The GitHub provider is switched off on some projects. Saying so is
       // more useful than a bare failure, and the email form below still works.
       if (/provider is not enabled|Unsupported provider/i.test(message)) {
         setErrorMessage(
-          'Google sign-in is not enabled for this site. Use an email address instead.'
+          'GitHub sign-in is not enabled for this site. Use an email address instead.'
         );
       } else {
         setErrorMessage(message);
@@ -163,7 +196,7 @@ function LoginForm() {
 
   const subheading =
     mode === 'signup'
-      ? 'A free account comes with 1,000,000 tokens a month and no card.'
+      ? 'A free account comes with ten million tokens to start and a million a day, with no card.'
       : 'Sign in to manage your API keys and see your usage.';
 
   const inputClass =
@@ -242,25 +275,46 @@ function LoginForm() {
             </div>
           )}
 
-          <button
-            type="button"
-            onClick={handleGoogle}
-            disabled={loading}
-            className="w-full flex items-center justify-center gap-3 py-2.5 px-4 rounded-xl text-sm font-medium transition-colors disabled:opacity-60"
-            style={{
-              background: 'var(--bg-surface)',
-              border: '1px solid var(--border-color)',
-              color: 'var(--text-primary)',
-            }}
-          >
-            <svg className="w-4 h-4" viewBox="0 0 24 24" aria-hidden="true">
-              <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
-              <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
-              <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" />
-              <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z" />
-            </svg>
-            Continue with Google
-          </button>
+          <div className="space-y-2.5">
+            <button
+              type="button"
+              onClick={handleGoogle}
+              disabled={loading}
+              className="btn w-full"
+            >
+              <svg className="w-4 h-4" viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  fill="#4285F4"
+                  d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82Z"
+                />
+                <path
+                  fill="#34A853"
+                  d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.09C3.26 21.3 7.31 24 12 24Z"
+                />
+                <path
+                  fill="#FBBC05"
+                  d="M5.27 14.29c-.25-.72-.38-1.49-.38-2.29s.13-1.57.38-2.29V6.62H1.29a11.99 11.99 0 0 0 0 10.76l3.98-3.09Z"
+                />
+                <path
+                  fill="#EA4335"
+                  d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96Z"
+                />
+              </svg>
+              Continue with Google
+            </button>
+
+            <button
+              type="button"
+              onClick={handleGitHub}
+              disabled={loading}
+              className="btn btn-github w-full"
+            >
+              <svg className="w-4 h-4" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.1.79-.25.79-.56v-2c-3.2.7-3.87-1.37-3.87-1.37-.52-1.33-1.28-1.69-1.28-1.69-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.18 1.76 1.18 1.03 1.76 2.69 1.25 3.35.96.1-.74.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.29 1.18-3.1-.12-.29-.51-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.18 1.84 1.18 3.1 0 4.42-2.69 5.39-5.26 5.68.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z" />
+              </svg>
+              Continue with GitHub
+            </button>
+          </div>
 
           <div className="relative flex items-center justify-center my-5" aria-hidden="true">
             <div className="border-t border-[var(--border-color)] w-full" />
@@ -366,8 +420,7 @@ function LoginForm() {
             <button
               type="submit"
               disabled={loading}
-              className="w-full py-2.5 rounded-xl text-sm font-medium transition-opacity hover:opacity-90 disabled:opacity-60 flex items-center justify-center gap-2"
-              style={{ background: 'var(--accent)', color: 'var(--accent-contrast)' }}
+              className="btn btn-primary w-full"
             >
               {loading && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}
               {mode === 'signup' ? 'Create account' : mode === 'magic' ? 'Send magic link' : 'Sign in'}
@@ -416,7 +469,7 @@ function LoginForm() {
               />
               <p className="text-[12px] leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
                 Your key is shown once when you create it, and only a hash of it is
-                kept. Free accounts get a million tokens a month.
+                kept. Free accounts get ten million tokens to start.
               </p>
             </div>
           )}

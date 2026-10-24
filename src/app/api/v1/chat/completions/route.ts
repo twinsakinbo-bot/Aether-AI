@@ -2,12 +2,13 @@ import { NextRequest, NextResponse } from 'next/server';
 import { authenticateGatewayClient } from '@/lib/gateway/auth';
 import {
   autoSelectModel,
+  findModel,
   resolveModel,
   routeGenerate,
   routeStream,
   ResolvedModel,
 } from '@/lib/gateway/router';
-import { checkQuota, estimateRequestTokens, planCanUsePaidModels, rateLimitsFor, recordRequest } from '@/lib/gateway/usage';
+import { checkQuota, estimateRequestTokens, planCanUsePaidModels, rateLimitsFor, recordRequest, userHasWalletBalance } from '@/lib/gateway/usage';
 import { touchApiKey } from '@/lib/gateway/keys';
 import { resolvePlanId } from '@/lib/billing/plans';
 import { getClientIp, checkRateLimit } from '@/lib/security/rate-limiter';
@@ -34,7 +35,7 @@ export const dynamic = 'force-dynamic';
  */
 
 interface ChatMessage {
-  role: 'system' | 'user' | 'assistant' | 'tool';
+  role: 'system' | 'developer' | 'user' | 'assistant' | 'tool';
   content?: string | Array<Record<string, unknown>> | null;
   name?: string;
   tool_call_id?: string;
@@ -49,12 +50,15 @@ interface ChatRequestBody {
   model?: string;
   messages?: ChatMessage[];
   temperature?: number;
+  top_p?: number;
   max_tokens?: number;
   max_completion_tokens?: number;
   stream?: boolean;
   stop?: string | string[];
+  response_format?: unknown;
   tools?: unknown[];
   tool_choice?: unknown;
+  parallel_tool_calls?: boolean;
   reasoning_effort?: string;
 }
 
@@ -67,9 +71,11 @@ function normaliseMessages(messages: ChatMessage[]): {
   const out: Message[] = [];
 
   for (const message of messages) {
+    const role = message.role === 'developer' ? 'system' : message.role;
+
     if (typeof message.content === 'string') {
       out.push({
-        role: message.role,
+        role,
         content: message.content,
         name: message.name,
         tool_call_id: message.tool_call_id,
@@ -89,7 +95,7 @@ function normaliseMessages(messages: ChatMessage[]): {
         }
       }
       out.push({
-        role: message.role,
+        role,
         content: textParts.join('\n'),
         name: message.name,
         tool_call_id: message.tool_call_id,
@@ -99,7 +105,7 @@ function normaliseMessages(messages: ChatMessage[]): {
     }
 
     out.push({
-      role: message.role,
+      role,
       content: '',
       name: message.name,
       tool_call_id: message.tool_call_id,
@@ -197,6 +203,17 @@ export async function POST(req: NextRequest) {
   } else {
     model = await resolveModel(requested);
     if (!model) {
+      // A model the gateway published and then took out of rotation is a
+      // different thing from one it never had. The first is worth retrying.
+      const known = await findModel(requested);
+      if (known) {
+        return errorResponse(
+          `Model "${requested}" is not currently available. Fetch the published list at GET /api/v1/models.`,
+          404,
+          'invalid_request_error',
+          'model_not_found'
+        );
+      }
       return errorResponse(
         `Unknown model "${requested}". Fetch the published list at GET /api/v1/models.`,
         404,
@@ -219,13 +236,14 @@ export async function POST(req: NextRequest) {
   }
 
   // The free plan reaches the free models. A paid model on the free plan
-  // would spend the operator's money, so it is refused with the same code a
-  // client already handles for an exhausted allowance.
-  if (!model.isFree && !planCanUsePaidModels(plan)) {
+  // would spend the operator's money, so it is refused unless the user has
+  // topped up their wallet balance.
+  const canUsePaid = planCanUsePaidModels(plan) || (await userHasWalletBalance(client.userId));
+  if (!model.isFree && !canUsePaid) {
     return NextResponse.json(
       {
         error: {
-          message: `"${model.slug}" is a metered model. Upgrade the plan to call it.`,
+          message: `"${model.slug}" is a metered model. Upgrade the plan or top up your wallet to call it.`,
           type: 'insufficient_quota',
           code: 'model_upgrade_required',
         },
@@ -238,24 +256,40 @@ export async function POST(req: NextRequest) {
 
   // Enforce the plan's token ceiling before spending anything.
   const estimate = estimateRequestTokens(body.messages as Array<{ content?: unknown }>);
-  const { allowed, quota } = await checkQuota(client.userId, plan, estimate);
+  const { allowed, quota, limit } = await checkQuota(client.userId, plan, estimate);
 
   if (!allowed) {
+    // Which ceiling was hit decides what the caller is told. A monthly
+    // allowance and a daily ceiling are different problems with different
+    // answers.
+    const message =
+      limit === 'daily'
+        ? 'You have used today\'s token allowance for this plan. It resets at midnight UTC.'
+        : limit === 'signup'
+          ? 'You have used the tokens your account was given when you signed up. Choose a plan to keep going.'
+          : quota.remainingTokens !== null && quota.remainingTokens <= 0
+            ? 'Your monthly token allowance for this plan is used up.'
+            : 'This request would exceed your monthly token allowance.';
+
     return NextResponse.json(
       {
         error: {
-          message:
-            quota.remainingTokens !== null && quota.remainingTokens <= 0
-              ? 'Your monthly token allowance for this plan is used up.'
-              : 'This request would exceed your monthly token allowance.',
+          message,
           type: 'insufficient_quota',
           code: 'insufficient_quota',
+          limit: limit ?? 'monthly',
         },
         usage: {
           plan: quota.planSlug,
           monthly_tokens: quota.monthlyTokens,
           used_tokens: quota.usedTokens,
           remaining_tokens: quota.remainingTokens,
+          daily_tokens: quota.dailyTokens,
+          daily_used_tokens: quota.dailyUsedTokens,
+          remaining_daily_tokens: quota.remainingDailyTokens,
+          signup_tokens: quota.signupTokens,
+          signup_used_tokens: quota.signupUsedTokens,
+          remaining_signup_tokens: quota.remainingSignupTokens,
         },
       },
       { status: 402 }
@@ -264,6 +298,12 @@ export async function POST(req: NextRequest) {
 
   const options = {
     temperature: typeof body.temperature === 'number' ? body.temperature : undefined,
+    topP: typeof body.top_p === 'number' ? body.top_p : undefined,
+    stop: body.stop,
+    responseFormat: body.response_format,
+    reasoningEffort: typeof body.reasoning_effort === 'string' ? body.reasoning_effort : undefined,
+    parallelToolCalls:
+      typeof body.parallel_tool_calls === 'boolean' ? body.parallel_tool_calls : undefined,
     maxTokens:
       typeof body.max_completion_tokens === 'number'
         ? body.max_completion_tokens
@@ -271,11 +311,11 @@ export async function POST(req: NextRequest) {
           ? body.max_tokens
           : undefined,
     images: images.length > 0 ? images : undefined,
-    systemPrompt: messages.find((m) => m.role === 'system')?.content,
     tools: Array.isArray(body.tools) ? (body.tools as never[]) : undefined,
+    toolChoice: body.tool_choice,
   };
 
-  await touchApiKey(client.id);
+  void touchApiKey(client.id);
 
   if (body.stream) {
     return streamResponse({
@@ -408,6 +448,8 @@ function streamResponse({
   const encoder = new TextEncoder();
   const startedAt = Date.now();
   const completionId = `aether-${crypto.randomUUID()}`;
+  // The rough input count, used when the provider sends no usage block.
+  const estimate = estimateRequestTokens(messages as Array<{ content?: unknown }>);
 
   let providerName = model.providerName;
   let upstreamModel = model.upstreamModel;
@@ -415,8 +457,11 @@ function streamResponse({
   let inputTokens = 0;
   let outputTokens = 0;
   let totalTokens = 0;
+  let answer = '';
   let failure: string | null = null;
+  let upstreamFailure: string | null = null;
   let statusCode: number | undefined;
+  let sentFinishReason = false;
 
   const stream = new ReadableStream({
     async start(controller) {
@@ -434,9 +479,14 @@ function streamResponse({
 
       try {
         for await (const event of routeStream(model, messages, options as never)) {
-          if (event.type === 'text' && event.content) {
+          if (event.type === 'text') {
             if (event.substituted) usedSubstitute = true;
-            send(chunk({ content: event.content }));
+            if (event.content) {
+              answer += event.content;
+              send(chunk({ content: event.content }));
+            } else if (event.reasoning) {
+              send(chunk({ reasoning_content: event.reasoning }));
+            }
             continue;
           }
 
@@ -455,7 +505,10 @@ function streamResponse({
             if (event.provider) providerName = event.provider;
             if (event.model) upstreamModel = event.model;
             if (event.substituted) usedSubstitute = true;
-            if (event.finishReason) send(chunk({}, event.finishReason));
+            if (event.finishReason) {
+              sentFinishReason = true;
+              send(chunk({}, event.finishReason));
+            }
             continue;
           }
 
@@ -470,16 +523,27 @@ function streamResponse({
 
           if (event.type === 'error') {
             failure = event.error || 'The request failed.';
+            upstreamFailure = event.upstreamError || failure;
+            statusCode = event.statusCode;
             break;
           }
         }
       } catch (err: unknown) {
         const error = err as Error & { statusCode?: number };
-        failure = error.message;
+        failure = 'The request could not be completed.';
+        upstreamFailure = error.message;
         statusCode = error.statusCode;
       }
 
-      if (!failure) {
+      if (failure) {
+        send({
+          error: {
+            message: failure,
+            type: 'server_error',
+            code: 'upstream_error',
+          },
+        });
+      } else if (!sentFinishReason) {
         send(chunk({}, 'stop'));
       }
 
@@ -510,6 +574,14 @@ function streamResponse({
 
       const latencyMs = Date.now() - startedAt;
 
+      // The provider's numbers are authoritative. A provider that sends no
+      // usage block would otherwise record zero, which makes the caller's
+      // usage read as nothing when they spent something.
+      const reported = totalTokens > 0;
+      const countedInput = reported ? inputTokens : estimate;
+      const countedOutput = reported ? outputTokens : Math.ceil(answer.length / 4);
+      const countedTotal = reported ? totalTokens : countedInput + countedOutput;
+
       await recordRequest({
         userId: client.userId,
         apiKeyId: client.id,
@@ -519,11 +591,11 @@ function streamResponse({
         status: failure ? 'FAILURE' : 'SUCCESS',
         statusCode: failure ? statusCode ?? 502 : 200,
         latencyMs,
-        inputTokens,
-        outputTokens,
-        totalTokens,
+        inputTokens: countedInput,
+        outputTokens: countedOutput,
+        totalTokens: countedTotal,
         fallbackTriggered: usedSubstitute,
-        errorMessage: failure ?? undefined,
+        errorMessage: upstreamFailure ?? failure ?? undefined,
         endpoint: '/api/v1/chat/completions',
       });
     },

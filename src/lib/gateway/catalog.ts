@@ -1,6 +1,6 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/db/prisma';
-import { ProviderRecord, getEnabledProviders } from './providers';
+import { ProviderRecord, getEnabledProviders, modelsUrl } from './providers';
 
 /**
  * The model catalogue.
@@ -32,19 +32,28 @@ import { ProviderRecord, getEnabledProviders } from './providers';
  *                      modalities.{input,output}, tags[], supported_parameters[]
  *   OpenRouter:        context_length, pricing.{prompt,completion},
  *                      architecture.{modality,input_modalities}
+ *   xKiro and friends: context_length, max_output_tokens,
+ *                      pricing.{input,output} quoted per million tokens with a
+ *                      unit field, capabilities as an object of booleans,
+ *                      modality, display_name, access_tier, owned_by
  */
 export interface LiveModel {
   id: string;
   name?: string;
+  display_name?: string;
   description?: string;
   context_length?: number;
   context_window?: number;
   max_tokens?: number;
+  max_output_tokens?: number;
   pricing?: {
     prompt?: string;
     completion?: string;
-    input?: string;
-    output?: string;
+    input?: string | number;
+    output?: string | number;
+    /** The unit the prices are quoted in, e.g. "per_1m_tokens". */
+    unit?: string;
+    currency?: string;
   };
   architecture?: { modality?: string; input_modalities?: string[]; output_modalities?: string[] };
   /** Groq reports the modalities at the top level rather than under architecture. */
@@ -52,9 +61,23 @@ export interface LiveModel {
   output_modalities?: string[];
   modalities?: { input?: string[]; output?: string[] };
   tags?: string[];
+  /** Some providers report capabilities as an object of booleans. */
+  capabilities?: Record<string, boolean> | string[];
   supported_parameters?: string[];
   top_provider?: { context_length?: number };
   type?: string;
+  /** The kind of model, e.g. "chat". */
+  modality?: string;
+  /** "free", "paid" or "premium". */
+  access_tier?: string;
+  /**
+   * The provider's own attribution field.
+   *
+   * It is not the maker. On a reseller it names the reseller, and on a
+   * gateway it names whichever backend serves the model. It is read for
+   * diagnostics only and never published.
+   */
+  owned_by?: string;
 }
 
 export interface DiscoveredModel {
@@ -70,6 +93,8 @@ export interface DiscoveredModel {
   vendor: string;
   /** The model family, used to group the catalogue. */
   group: string;
+  /** The kind of work the model does. */
+  kind: ModelKind;
   contextWindow: number;
   maxOutputTokens: number;
   inputPricePerMillion: number;
@@ -80,6 +105,23 @@ export interface DiscoveredModel {
   tier: string;
   capabilities: string[];
   sortOrder: number;
+  /**
+   * Every provider that serves this model.
+   *
+   * The first entry is the one the catalogue points at. The rest are the
+   * fallback order for the same model, which is what the gateway needs when
+   * the first provider refuses the request.
+   */
+  offerings: ProviderOffering[];
+}
+
+/** One provider serving a model, and the id it uses there. */
+export interface ProviderOffering {
+  providerId: string;
+  providerName: string;
+  upstreamModel: string;
+  /** Whether this is the provider the catalogue points at. */
+  isPrimary: boolean;
 }
 
 /**
@@ -116,7 +158,6 @@ export function canonicalSignature(rawId: string): string {
     '-exp',
     '-high',
     '-low',
-    '-thinking',
   ];
   for (const suffix of variantSuffixes) {
     if (id.endsWith(suffix)) {
@@ -229,20 +270,58 @@ function titleCase(part: string): string {
 }
 
 /**
- * Whether a model can answer a chat completion.
+ * The kinds of work a model can do.
  *
  * The Vercel AI Gateway serves nine kinds of model, and only one of them is
  * a language model. The rest are video generation, image generation,
  * embedding, reranking, speech, transcription, evaluation, and realtime voice.
- * A catalogue that lists them all is not a list of models a chat request can
- * be sent to, and the automatic picker will happily choose one: a text to
- * video model was picked for a chat request before this filter existed.
  *
- * Vercel states the kind of model outright in `type`. OpenRouter describes
- * the output modality instead.
+ * Each kind has its own endpoint, so the catalogue has to say which is which.
+ * A request for one kind is refused for the others, and the automatic picker
+ * only ever considers a chat model.
  */
-function isChatModel(model: LiveModel): boolean {
-  if (model.type) return model.type === 'language';
+export type ModelKind = 'chat' | 'image' | 'audio' | 'video' | 'other';
+
+/**
+ * The kind of work a model does.
+ *
+ * Vercel states the kind outright in `type`. xKiro uses `modality`. Everyone
+ * else describes the output, and a listing that says nothing is a chat model,
+ * because that is what a model is unless it says otherwise.
+ */
+export function modelKind(model: LiveModel): ModelKind {
+  const stated = (model.type || model.modality || '').toLowerCase();
+
+  switch (stated) {
+    case 'language':
+    case 'model':
+    case 'chat':
+      return 'chat';
+    case 'image':
+    case 'image_generation':
+      return 'image';
+    case 'video':
+    case 'video_generation':
+      return 'video';
+    case 'embedding':
+    case 'embeddings':
+      return 'other';
+    case 'realtime':
+    case 'live':
+      // Realtime voice is a live conversation over a socket, not a request
+      // with an answer at the end of it. It is not something the gateway has
+      // an endpoint for yet.
+      return 'other';
+    case 'speech':
+    case 'text_to_speech':
+    case 'tts':
+    case 'transcription':
+    case 'speech_to_text':
+    case 'stt':
+      return 'audio';
+    default:
+      break;
+  }
 
   // The output modality is the signal. Vercel puts it in `modalities`, and
   // OpenRouter and Groq report it as a list of strings.
@@ -251,34 +330,88 @@ function isChatModel(model: LiveModel): boolean {
     model.architecture?.output_modalities ||
     (model.modalities?.output?.length ? model.modalities.output : undefined);
 
-  if (output?.length) return output.includes('text');
+  if (output?.length) {
+    if (output.includes('audio') || output.includes('speech')) return 'audio';
+    if (output.includes('image')) return 'image';
+    if (output.includes('video')) return 'video';
+    // A transcription is text out, but it is an audio model: the request has
+    // audio in it and the answer is not a conversation.
+    if (output.includes('transcription')) return 'audio';
+    if (output.includes('text')) return 'chat';
+  }
 
-  // Nothing to go on. Keep it, and let the tier and capability detection
-  // decide what it is.
-  return true;
+  const input =
+    model.input_modalities ||
+    model.architecture?.input_modalities ||
+    (model.modalities?.input?.length ? model.modalities.input : undefined);
+
+  if (input?.includes('audio') && !output?.includes('text')) return 'audio';
+
+  // Nothing to go on, so it is a chat model. That is what a model is unless
+  // it says otherwise.
+  return 'chat';
 }
 
 /**
- * Reads a provider's price per token into a per-million figure.
+ * Which way the audio goes.
  *
- * Provider APIs quote strings like "0.00000012" (dollars per token). Anything
- * unparseable is treated as free rather than as a cost we silently charge.
+ * A speech model turns text into audio. A transcription model turns audio
+ * into text. They share an endpoint shape but not a direction.
  */
-function pricePerMillion(value: string | undefined): number {
-  if (!value) return 0;
-  const parsed = Number.parseFloat(value);
+export function audioDirection(model: LiveModel): 'speech' | 'transcription' {
+  const stated = (model.type || model.modality || '').toLowerCase();
+  if (stated.includes('transcription') || stated.includes('speech_to_text')) {
+    return 'transcription';
+  }
+
+  const input =
+    model.input_modalities ||
+    model.architecture?.input_modalities ||
+    (model.modalities?.input?.length ? model.modalities.input : undefined);
+
+  if (input?.includes('audio')) return 'transcription';
+  return 'speech';
+}
+
+/** Whether a model can answer a chat completion. Exported for the probes. */
+export function isChatModel(model: LiveModel): boolean {
+  return modelKind(model) === 'chat';
+}
+
+/**
+ * Reads a provider's price into a per-million figure.
+ *
+ * Two conventions are in the wild. The OpenAI one quotes dollars per token as
+ * a string, like "0.00000012". The other quotes dollars per million tokens as
+ * a number, and says so in a unit field.
+ *
+ * Getting this backwards is expensive: a price of 0.75 read as a per-token
+ * figure becomes 750,000 per million, and a free model looks like an
+ * expensive one.
+ */
+function pricePerMillion(value: string | number | undefined, unit?: string): number {
+  if (value === undefined || value === null || value === '') return 0;
+  const parsed = typeof value === 'number' ? value : Number.parseFloat(value);
   if (!Number.isFinite(parsed) || parsed <= 0) return 0;
+
+  // The provider says the price is already per million.
+  if (unit && /1m|million/i.test(unit)) {
+    return Number(parsed.toFixed(4));
+  }
+
   return Number((parsed * 1_000_000).toFixed(4));
 }
 
-/** The input price per million tokens, whichever field the provider used. */
-function inputPrice(model: LiveModel): number {
-  return pricePerMillion(model.pricing?.prompt ?? model.pricing?.input);
+/** The input price per million tokens. Exported for the probes. */
+export function inputPrice(model: LiveModel): number {
+  const pricing = model.pricing;
+  return pricePerMillion(pricing?.prompt ?? pricing?.input, pricing?.unit);
 }
 
-/** The output price per million tokens, whichever field the provider used. */
-function outputPrice(model: LiveModel): number {
-  return pricePerMillion(model.pricing?.completion ?? model.pricing?.output);
+/** The output price per million tokens. Exported for the probes. */
+export function outputPrice(model: LiveModel): number {
+  const pricing = model.pricing;
+  return pricePerMillion(pricing?.completion ?? pricing?.output, pricing?.unit);
 }
 
 /** The context window, whichever field the provider used. */
@@ -312,19 +445,49 @@ function inferCapabilities(model: LiveModel): string[] {
   ].map((m) => m.toLowerCase());
   const parameters = (model.supported_parameters || []).map((p) => p.toLowerCase());
 
-  if (tags.includes('vision') || modalities.includes('image') || modalities.includes('video')) {
+  // Some providers report capabilities as an object of booleans.
+  const flags =
+    model.capabilities && !Array.isArray(model.capabilities)
+      ? (Object.entries(model.capabilities)
+          .filter(([, on]) => on === true)
+          .map(([name]) => name.toLowerCase()))
+      : [];
+  const flagList = Array.isArray(model.capabilities)
+    ? model.capabilities.map((c) => c.toLowerCase())
+    : [];
+
+  if (
+    tags.includes('vision') ||
+    flags.includes('vision') ||
+    flagList.includes('vision') ||
+    modalities.includes('image') ||
+    modalities.includes('video')
+  ) {
     caps.add('vision');
   }
-  if (tags.includes('reasoning') || parameters.includes('reasoning') || parameters.includes('include_reasoning')) {
+  if (
+    tags.includes('reasoning') ||
+    flags.includes('reasoning') ||
+    flagList.includes('reasoning') ||
+    parameters.includes('reasoning') ||
+    parameters.includes('include_reasoning')
+  ) {
     caps.add('reasoning');
   }
-  if (tags.includes('tool-use') || parameters.includes('tools') || parameters.includes('tool_choice')) {
+  if (
+    tags.includes('tool-use') ||
+    tags.includes('tools') ||
+    flags.includes('tools') ||
+    flagList.includes('tools') ||
+    parameters.includes('tools') ||
+    parameters.includes('tool_choice')
+  ) {
     caps.add('tools');
   }
 
   // Fall back to the id when the provider published no metadata at all.
-  if (tags.length === 0 && modalities.length === 0 && parameters.length === 0) {
-    const haystack = `${model.id} ${model.name || ''} ${model.architecture?.modality || ''}`.toLowerCase();
+  if (tags.length === 0 && flags.length === 0 && modalities.length === 0 && parameters.length === 0) {
+    const haystack = `${model.id} ${model.name || ''} ${model.display_name || ''} ${model.architecture?.modality || ''}`.toLowerCase();
     if (/vision|image|[-_]vl|llava|pixtral|gemma-3|gpt-4o/.test(haystack)) caps.add('vision');
     if (/thinking|reason|(^|[-_])o[13]([-_]|$)|deepseek-r/.test(haystack)) caps.add('reasoning');
     if (/gpt-4|claude|tool|function/.test(haystack)) caps.add('tools');
@@ -375,11 +538,28 @@ const VENDOR_NAMES: Record<string, string> = {
   'tencent-hunyuan': 'Tencent',
   'nomic-ai': 'Nomic',
   ai21: 'AI21',
+  ai21labs: 'AI21',
   '01-ai': '01.AI',
   'a16z-infra': 'Inflection',
   mistral: 'Mistral',
+  'nv-mistralai': 'Mistral',
   nousresearch: 'Nous',
   'nous-research': 'Nous',
+  spacexai: 'xAI',
+  thinkingmachines: 'Thinking Machines',
+  'thinking-machines': 'Thinking Machines',
+  quiverai: 'QuiverAI',
+  'deepseek-ai': 'DeepSeek',
+  deepseekai: 'DeepSeek',
+  snowflake: 'Snowflake',
+  databricks: 'Databricks',
+  adept: 'Adept',
+  aisingapore: 'AI Singapore',
+  bigcode: 'BigCode',
+  zyphra: 'Zyphra',
+  poolside: 'Poolside',
+  'inference-net': 'Inference Net',
+  sensenova: 'SenseNova',
   'a11y-labs': 'A11y Labs',
   arcee: 'Arcee',
   'arcee-ai': 'Arcee',
@@ -443,11 +623,66 @@ const FAMILY_NAMES: Record<string, string> = {
 };
 
 /**
+ * The maker of a model family, for the listings whose id carries no vendor
+ * prefix.
+ *
+ * A reseller lists other people's models without a prefix, so the prefix
+ * cannot be used. The family name is the next best thing, and these are the
+ * families whose maker is not in doubt.
+ */
+const FAMILY_VENDORS: Record<string, string> = {
+  gpt: 'OpenAI',
+  chatgpt: 'OpenAI',
+  dall: 'OpenAI',
+  whisper: 'OpenAI',
+  text: 'OpenAI',
+  o1: 'OpenAI',
+  o3: 'OpenAI',
+  claude: 'Anthropic',
+  gemini: 'Google',
+  gemma: 'Google',
+  palm: 'Google',
+  llama: 'Meta',
+  codellama: 'Meta',
+  mistral: 'Mistral',
+  mixtral: 'Mistral',
+  ministral: 'Mistral',
+  magistral: 'Mistral',
+  devstral: 'Mistral',
+  codestral: 'Mistral',
+  qwen: 'Alibaba',
+  qwq: 'Alibaba',
+  deepseek: 'DeepSeek',
+  glm: 'Zhipu',
+  kimi: 'Moonshot',
+  minimax: 'MiniMax',
+  nemotron: 'NVIDIA',
+  doubao: 'ByteDance',
+  step: 'StepFun',
+  command: 'Cohere',
+  aya: 'Cohere',
+  north: 'Cohere',
+  tiny: 'Cohere',
+  grok: 'xAI',
+  flux: 'Black Forest Labs',
+  recraft: 'Recraft',
+  ideogram: 'Ideogram',
+  stable: 'Stability AI',
+  sdxl: 'Stability AI',
+  allam: 'SDAIA',
+  mimo: 'Xiaomi',
+  longcat: 'Meituan',
+};
+
+/**
  * Works out who makes a model and which family it belongs to, from its id.
  *
  * The id looks like "meta-llama/llama-3.3-70b-instruct" at one provider and
  * "llama-3.3-70b-versatile" at another, so the vendor is taken from the
  * prefix when there is one and the family from the model name.
+ *
+ * When there is no prefix the family decides, and a family that is not in the
+ * table is left unsaid rather than guessed at.
  */
 export function deriveVendorAndGroup(upstreamModel: string): {
   vendor: string;
@@ -458,14 +693,19 @@ export function deriveVendorAndGroup(upstreamModel: string): {
   const rawVendor = slash > 0 ? id.slice(0, slash) : '';
   const modelPart = slash > 0 ? id.slice(slash + 1) : id;
 
-  const vendor =
-    VENDOR_NAMES[rawVendor] || (rawVendor ? titleCase(rawVendor.replace(/-/g, ' ')) : 'Unknown');
-
   // The family is the leading alphabetic run of the model name, so
   // "llama-3.3-70b" is Llama and "gpt-4o" is GPT.
   const head = modelPart.split(/[-_.]/).find((part) => /^[a-z]/.test(part)) || '';
   const key = head.replace(/\d+$/, '');
   const group = FAMILY_NAMES[key] || titleCase(key) || 'Other';
+
+  // The maker comes from the prefix when there is one. Without a prefix the
+  // family is used, and only for families whose maker is known.
+  const vendor =
+    VENDOR_NAMES[rawVendor] ||
+    (rawVendor
+      ? titleCase(rawVendor.replace(/-/g, ' '))
+      : FAMILY_VENDORS[key] || 'Unknown');
 
   return { vendor, group };
 }
@@ -557,83 +797,95 @@ const TIER_ORDER: Record<string, number> = {
  * The endpoints are OpenAI-shaped: `GET {base}/models` returning
  * `{ data: [...] }`. Vercel AI Gateway and OpenRouter both answer to that.
  */
-export async function fetchLiveModels(row: ProviderRecord): Promise<LiveModel[]> {
-  if (!row.apiKey) return [];
+/**
+ * What a provider said when it was asked for its model list.
+ *
+ * The distinction between "answered with no models" and "did not answer" is
+ * the difference between a catalogue that shrinks and one that stays put.
+ */
+export interface LiveListing {
+  /** The models the provider listed. */
+  models: LiveModel[];
+  /**
+   * Whether the provider answered.
+   *
+   * A provider that could not be reached is not evidence that its models are
+   * gone. Treating a timeout as an empty listing took every model off a
+   * provider at once, and the next request for one of them came back as
+   * "unknown model".
+   */
+  reached: boolean;
+}
+
+/**
+ * Asks a provider what it serves.
+ *
+ * A provider that cannot be reached returns no models and says so, rather
+ * than returning an empty list that looks like a provider with nothing.
+ */
+export async function fetchLiveModels(row: ProviderRecord): Promise<LiveListing> {
+  if (!row.apiKey) return { models: [], reached: false };
 
   const endpoint = modelsEndpointFor(row);
-  if (!endpoint) return [];
+  if (!endpoint) return { models: [], reached: false };
 
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 8000);
+  const timeout = setTimeout(() => controller.abort(), 12000);
 
   try {
     const res = await fetch(endpoint, {
       headers: {
         Authorization: `Bearer ${row.apiKey}`,
-        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        'User-Agent': 'Mozilla/5.0 (compatible; AetherGateway/1.0)',
       },
       signal: controller.signal,
       cache: 'no-store',
     });
 
-    if (!res.ok) return [];
+    if (!res.ok) {
+      console.warn(`[Gateway] Provider ${row.name} returned ${res.status} for ${endpoint}`);
+      return { models: [], reached: false };
+    }
 
     const json = (await res.json()) as { data?: LiveModel[]; models?: LiveModel[] };
-    const list = json.data || json.models || [];
-    return Array.isArray(list) ? list : [];
-  } catch {
-    // A provider that cannot be reached contributes no models. The catalogue
-    // still works for every other provider.
-    return [];
+    const list = json.data || json.models;
+
+    // A body without a model list is not a provider with no models. It is a
+    // response the gateway cannot read, and it says nothing about what the
+    // provider serves.
+    if (!Array.isArray(list)) {
+      console.warn(`[Gateway] Provider ${row.name} response has no model list`);
+      return { models: [], reached: false };
+    }
+
+    return { models: list, reached: true };
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : String(err);
+    console.warn(`[Gateway] Failed to fetch models from ${row.name}: ${message}`);
+    return { models: [], reached: false };
   } finally {
     clearTimeout(timeout);
   }
 }
 
-/** Derives the models endpoint from the provider's chat endpoint. */
+/**
+ * Derives the models endpoint from the provider's URL.
+ *
+ * The operator gives a base URL, so the models endpoint is built from it the
+ * same way the chat endpoint is. A provider that does not publish a model
+ * list returns null, and the catalogue has nothing from it.
+ */
 function modelsEndpointFor(row: ProviderRecord): string | null {
   const url = row.apiUrl || '';
 
   if (row.name === 'vercel' || url.includes('ai-gateway.vercel.sh')) {
     return 'https://ai-gateway.vercel.sh/v1/models';
   }
-  if (url.includes('/chat/completions')) {
-    return url.replace('/chat/completions', '/models');
-  }
   if (url.includes('/ai/run')) {
     return null; // Cloudflare's Workers AI has no OpenAI-shaped model list.
   }
-  return null;
-}
-
-/**
- * Whether a provider's models endpoint can be reached.
- *
- * A provider that serves no models and a provider that could not be reached
- * both come back as an empty list. The difference matters, because one of them
- * means the catalogue should shrink and the other means the request failed.
- */
-async function providerReachable(row: ProviderRecord): Promise<boolean> {
-  const endpoint = modelsEndpointFor(row);
-  if (!endpoint) return false;
-
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 5000);
-  try {
-    const res = await fetch(endpoint, {
-      headers: {
-        Authorization: `Bearer ${row.apiKey}`,
-        'Content-Type': 'application/json',
-      },
-      signal: controller.signal,
-      cache: 'no-store',
-    });
-    return res.ok;
-  } catch {
-    return false;
-  } finally {
-    clearTimeout(timeout);
-  }
+  return modelsUrl(url);
 }
 
 export interface DiscoveryResult {
@@ -645,6 +897,8 @@ export interface DiscoveryResult {
   answeredProviders: string[];
   /** The providers that could not be reached. */
   failedProviders: string[];
+  /** How many models each provider lists, and how many the catalogue serves. */
+  perProvider: ProviderSyncReport[];
 }
 
 /**
@@ -658,16 +912,18 @@ export async function discoverModels(): Promise<DiscoveryResult> {
   const providers = await getEnabledProviders();
   const usable = providers.filter((p) => p.apiKey && p.apiKey.trim());
   if (usable.length === 0) {
-    return { models: [], answeredProviders: [], failedProviders: [] };
+    return {
+      models: [],
+      answeredProviders: [],
+      failedProviders: [],
+      perProvider: [],
+    };
   }
 
   const results = await Promise.all(
     usable.map(async (row) => {
-      const models = await fetchLiveModels(row);
-      // An empty list is either a provider that serves no models, or one that
-      // could not be reached. The two are told apart by whether the request
-      // worked at all.
-      return { row, models, reached: models.length > 0 || await providerReachable(row) };
+      const listing = await fetchLiveModels(row);
+      return { row, models: listing.models, reached: listing.reached };
     })
   );
 
@@ -686,44 +942,114 @@ export async function discoverModels(): Promise<DiscoveryResult> {
       // "aether-auto" free for the gateway's own auto-selection sentinel.
       if (model.id.toLowerCase().startsWith('openrouter/')) continue;
 
-      // Only language models can answer a chat completion.
-      if (!isChatModel(model)) continue;
+      // The kind of work the model does. Every kind is published, because a
+      // gateway that serves speech and pictures needs to list them. Each has
+      // its own endpoint, and the endpoint refuses a model of the wrong kind.
+      const kind = modelKind(model);
+
+      // Reranking, evaluation, embedding and realtime voice are not something
+      // a caller can reach with a request yet, so they stay out of the
+      // catalogue rather than being listed as something they cannot call.
+      if (kind === 'other') continue;
 
       const signature = canonicalSignature(model.id);
       if (!signature) continue;
-      if (bySignature.has(signature)) continue;
 
       const input = inputPrice(model);
       const output = outputPrice(model);
-      const capabilities = inferCapabilities(model);
+      const capabilities =
+        kind === 'chat'
+          ? inferCapabilities(model)
+          : kind === 'audio'
+            ? [audioDirection(model)]
+            : [kind];
       const tier = inferTier(model, input, output);
       const slug = buildOurSlug(model.id);
+      // The vendor comes from the model id and nothing else.
+      //
+      // The provider's own "owned_by" field is not the maker. On a reseller
+      // it names the reseller, and on the gateway it names whichever backend
+      // serves the model. Publishing it tells a user who serves a model,
+      // which is the one thing the catalogue must not say.
       const { vendor, group } = deriveVendorAndGroup(model.id);
 
       // The gateway reserves "auto" and "aether-auto" for automatic model
       // selection, so a model that would claim either id is not published.
       if (slug === 'aether-auto') continue;
 
+      // A provider that marks a model as free is believed, because it knows
+      // what it charges and the price may be rounded to nothing.
+      const isFree =
+        model.access_tier === 'free' || (input === 0 && output === 0);
+
+      // Another provider serves this model too. It is kept as a fallback, and
+      // its listing is sometimes the one that says who made the model: a
+      // reseller lists a model without a prefix, and the maker lists it with
+      // one.
+      const seen = bySignature.get(signature);
+      if (seen) {
+        if (seen.vendor === 'Unknown' && vendor !== 'Unknown') {
+          seen.vendor = vendor;
+        }
+        if (!seen.offerings.some((o) => o.providerId === row.id)) {
+          seen.offerings.push({
+            providerId: row.id,
+            providerName: row.name,
+            upstreamModel: model.id,
+            isPrimary: false,
+          });
+        }
+        continue;
+      }
+
       bySignature.set(signature, {
         slug,
         vendor,
         group,
-        displayName: humanizeModelName(model.id),
+        kind,
+        displayName: model.display_name?.trim() || humanizeModelName(model.id),
         description: cleanDescription(model.description)?.slice(0, 400) || null,
         providerId: row.id,
         providerName: row.name,
         upstreamModel: model.id,
         upstreamSignature: signature,
         contextWindow: contextWindow(model),
-        maxOutputTokens: model.max_tokens || 8192,
+        maxOutputTokens: model.max_tokens || model.max_output_tokens || 8192,
         inputPricePerMillion: input,
         outputPricePerMillion: output,
-        isFree: input === 0 && output === 0,
+        isFree,
         isAutoSelectable: true,
         tier,
         capabilities,
         sortOrder: TIER_ORDER[tier] ?? 1,
+        offerings: [
+          {
+            providerId: row.id,
+            providerName: row.name,
+            upstreamModel: model.id,
+            isPrimary: true,
+          },
+        ],
       });
+    }
+  }
+
+  // A model that no listing names a maker for takes the maker of its family,
+  // when the family has exactly one. A reseller lists a model without a
+  // prefix, and the maker lists the same model with one, so the maker is
+  // known from the other listing even when the reseller's own is not.
+  const makersByGroup = new Map<string, Set<string>>();
+  for (const model of bySignature.values()) {
+    if (model.vendor === 'Unknown' || !model.group) continue;
+    const makers = makersByGroup.get(model.group) || new Set<string>();
+    makers.add(model.vendor);
+    makersByGroup.set(model.group, makers);
+  }
+  for (const model of bySignature.values()) {
+    if (model.vendor !== 'Unknown' || !model.group) continue;
+    const makers = makersByGroup.get(model.group);
+    if (makers && makers.size === 1) {
+      model.vendor = [...makers][0];
     }
   }
 
@@ -733,6 +1059,12 @@ export async function discoverModels(): Promise<DiscoveryResult> {
     ),
     answeredProviders: results.filter((r) => r.reached).map((r) => r.row.id),
     failedProviders: results.filter((r) => !r.reached).map((r) => r.row.id),
+    perProvider: results.map(({ row, models, reached }) => ({
+      name: row.name,
+      listed: models.length,
+      serving: [...bySignature.values()].filter((m) => m.providerId === row.id).length,
+      reachable: reached,
+    })),
   };
 }
 
@@ -748,10 +1080,17 @@ export async function discoverModels(): Promise<DiscoveryResult> {
  * connection to a pooled database took minutes, which is long enough for the
  * request that triggered it to time out.
  */
-export async function syncCatalog(): Promise<{ added: number; updated: number; disabled: number }> {
+export async function syncCatalog(): Promise<{
+  added: number;
+  updated: number;
+  disabled: number;
+  perProvider: ProviderSyncReport[];
+}> {
   const discovery = await discoverModels();
   const discovered = discovery.models;
-  if (discovered.length === 0) return { added: 0, updated: 0, disabled: 0 };
+  if (discovered.length === 0) {
+    return { added: 0, updated: 0, disabled: 0, perProvider: discovery.perProvider };
+  }
 
   const existingModels = await prisma.gatewayModel.findMany({
     select: { id: true, slug: true, providerId: true },
@@ -775,6 +1114,7 @@ export async function syncCatalog(): Promise<{ added: number; updated: number; d
     ${model.upstreamSignature},
     ${model.vendor},
     ${model.group},
+    ${model.kind},
     ${model.contextWindow},
     ${model.maxOutputTokens},
     ${model.inputPricePerMillion},
@@ -792,7 +1132,7 @@ export async function syncCatalog(): Promise<{ added: number; updated: number; d
   await prisma.$executeRaw`
     INSERT INTO "GatewayModel" (
       "id", "slug", "displayName", "description", "providerId", "upstreamModel",
-      "upstreamSignature", "vendor", "group", "contextWindow", "maxOutputTokens",
+      "upstreamSignature", "vendor", "group", "kind", "contextWindow", "maxOutputTokens",
       "inputPricePerMillion", "outputPricePerMillion", "isFree", "isEnabled",
       "isAutoSelectable", "tier", "capabilities", "sortOrder", "createdAt", "updatedAt"
     ) VALUES ${Prisma.join(rows)}
@@ -804,6 +1144,7 @@ export async function syncCatalog(): Promise<{ added: number; updated: number; d
       "upstreamSignature" = EXCLUDED."upstreamSignature",
       "vendor" = EXCLUDED."vendor",
       "group" = EXCLUDED."group",
+      "kind" = EXCLUDED."kind",
       "contextWindow" = EXCLUDED."contextWindow",
       "maxOutputTokens" = EXCLUDED."maxOutputTokens",
       "inputPricePerMillion" = EXCLUDED."inputPricePerMillion",
@@ -828,8 +1169,18 @@ export async function syncCatalog(): Promise<{ added: number; updated: number; d
   const liveSlugs = new Set(discovered.map((d) => d.slug));
   const answered = new Set(discovery.answeredProviders);
 
+  // A provider that has been switched off has withdrawn its models for good.
+  // They are not waiting for a network to come back.
+  const switchedOff = new Set(
+    (await prisma.provider.findMany({
+      where: { isEnabled: false },
+      select: { id: true },
+    })).map((p) => p.id)
+  );
+
   const stale = existingModels.filter((m) => {
     if (liveSlugs.has(m.slug)) return false;
+    if (switchedOff.has(m.providerId)) return true;
     // A model whose provider did not answer keeps whatever state it had.
     return answered.has(m.providerId);
   });
@@ -843,6 +1194,10 @@ export async function syncCatalog(): Promise<{ added: number; updated: number; d
     disabled = result.count;
   }
 
+  // Record which providers serve each published model, so the gateway can
+  // fail over to the same model on a different backend.
+  await writeOfferings(discovered);
+
   if (discovery.failedProviders.length > 0) {
     console.warn(
       `[Gateway] ${discovery.failedProviders.length} provider(s) could not be reached. ` +
@@ -850,7 +1205,77 @@ export async function syncCatalog(): Promise<{ added: number; updated: number; d
     );
   }
 
-  return { added, updated, disabled };
+  return { added, updated, disabled, perProvider: discovery.perProvider };
+}
+
+/**
+ * Writes the list of providers that serve each published model.
+ *
+ * The published model keeps one catalogue row, so this table is the only
+ * record of the other backends that serve the same model. It is what lets the
+ * gateway answer a request for one model with the same model on a different
+ * backend, rather than with something else entirely.
+ */
+async function writeOfferings(discovered: DiscoveredModel[]): Promise<void> {
+  const synced = await prisma.gatewayModel.findMany({
+    where: { slug: { in: discovered.map((d) => d.slug) } },
+    select: { id: true, slug: true },
+  });
+  const idBySlug = new Map(synced.map((m) => [m.slug, m.id]));
+  if (idBySlug.size === 0) return;
+
+  // Only the offerings for the models this sync touched are replaced. A
+  // provider that could not be reached keeps the offerings it had.
+  const modelIds = [...idBySlug.values()];
+  await prisma.gatewayOffering.deleteMany({ where: { modelId: { in: modelIds } } });
+
+  const rows = discovered.flatMap((model) => {
+    const modelId = idBySlug.get(model.slug);
+    if (!modelId) return [];
+    return model.offerings.map((offering) =>
+      Prisma.sql`(
+        ${crypto.randomUUID()},
+        ${modelId},
+        ${offering.providerId},
+        ${offering.upstreamModel},
+        ${offering.isPrimary},
+        true,
+        ${new Date()},
+        ${new Date()}
+      )`
+    );
+  });
+  if (rows.length === 0) return;
+
+  await prisma.$executeRaw`
+    INSERT INTO "GatewayOffering" (
+      "id", "modelId", "providerId", "upstreamModel", "isPrimary", "isLive",
+      "createdAt", "updatedAt"
+    ) VALUES ${Prisma.join(rows)}
+    ON CONFLICT ("modelId", "providerId") DO UPDATE SET
+      "upstreamModel" = EXCLUDED."upstreamModel",
+      "isPrimary" = EXCLUDED."isPrimary",
+      "isLive" = true,
+      "updatedAt" = EXCLUDED."updatedAt"
+  `;
+}
+
+export interface ProviderSyncReport {
+  /** The provider's name. */
+  name: string;
+  /** How many models it lists. */
+  listed: number;
+  /**
+   * How many of them the catalogue is serving from it.
+   *
+   * A provider that lists a model another provider also lists does not get
+   * credit for it. The higher-priority provider wins, so this number is
+   * usually lower than the listed one, and the difference is the answer to
+   * "why is my new provider not serving anything".
+   */
+  serving: number;
+  /** Whether the provider answered at all. */
+  reachable: boolean;
 }
 
 /**
@@ -901,25 +1326,27 @@ async function bootstrapCatalogIfEmpty(): Promise<void> {
 }
 
 /**
- * Takes a published model out of the catalogue.
+ * Marks a provider as unable to serve a published model.
  *
- * A provider can list a model in its catalogue and then stop serving it, and
- * the listing stays until the next sync. When that happens at request time
- * the entry is worthless: the catalogue maps the slug to one provider, so if
- * that provider will not serve the model, nothing will. Taking it out stops
- * the automatic picker from choosing it again.
+ * A provider can list a model and still refuse it. A gateway on a free tier
+ * lists every model it knows about and refuses the paid ones, and every
+ * request for one of them paid for a rejected call before it reached a
+ * backend that could serve it. Marking the offering keeps that from
+ * happening on every request.
+ *
+ * The model stays in the catalogue. What the providers list is what the
+ * catalogue publishes, and a refusal at request time is not a withdrawal.
+ * The automatic picker skips a model no provider can serve, so it is not
+ * picked for a request that would fail.
  */
-export async function disableModel(slug: string, providerName: string): Promise<void> {
+export async function markOfferingUnavailable(
+  modelId: string,
+  providerId: string
+): Promise<void> {
   try {
-    const model = await prisma.gatewayModel.findUnique({
-      where: { slug },
-      select: { id: true, provider: { select: { name: true } } },
-    });
-    if (!model || model.provider.name !== providerName) return;
-
-    await prisma.gatewayModel.update({
-      where: { id: model.id },
-      data: { isEnabled: false, isAutoSelectable: false },
+    await prisma.gatewayOffering.updateMany({
+      where: { modelId, providerId, isLive: true },
+      data: { isLive: false },
     });
   } catch {
     // Failing to tidy the catalogue must not fail the request.

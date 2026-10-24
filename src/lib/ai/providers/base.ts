@@ -2,6 +2,43 @@ import { AIProvider, AIResponse, AIStreamChunk, GenerationOptions, Message } fro
 import { PermanentProviderError, TemporaryProviderError, isFailoverStatus } from '../errors';
 import { toOpenAITools } from '../tool-schema';
 
+/**
+ * The text of an answer, wherever the provider put it.
+ *
+ * A reasoning model writes its answer into a reasoning field and leaves the
+ * content empty. Returning the empty string would hand the caller a reply
+ * with nothing in it, so the reasoning is used when there is nothing else.
+ */
+function readContent(message: Record<string, unknown> | undefined): string {
+  if (!message) return '';
+  const content = message.content;
+  if (typeof content === 'string' && content.trim()) return content;
+
+  for (const field of ['reasoning_content', 'reasoning']) {
+    const value = message[field];
+    if (typeof value === 'string' && value.trim()) return value;
+  }
+  return typeof content === 'string' ? content : '';
+}
+
+/**
+ * The text of one streamed chunk.
+ */
+function readDeltaContent(delta: Record<string, unknown> | undefined): string {
+  if (!delta) return '';
+  const content = delta.content;
+  return typeof content === 'string' ? content : '';
+}
+
+function readDeltaReasoning(delta: Record<string, unknown> | undefined): string {
+  if (!delta) return '';
+  for (const field of ['reasoning_content', 'reasoning']) {
+    const value = delta[field];
+    if (typeof value === 'string' && value) return value;
+  }
+  return '';
+}
+
 export abstract class BaseOpenAIProvider implements AIProvider {
   public abstract readonly name: string;
   public abstract readonly model: string;
@@ -22,7 +59,10 @@ export abstract class BaseOpenAIProvider implements AIProvider {
 
   protected formatMessages(messages: Message[], systemPrompt?: string, images?: string[]) {
     const formatted: Array<Record<string, unknown>> = [];
-    if (systemPrompt) {
+    const hasSystemAlready = messages.some(
+      (m) => m.role === 'system' && m.content === systemPrompt
+    );
+    if (systemPrompt && !hasSystemAlready) {
       formatted.push({ role: 'system', content: systemPrompt });
     }
 
@@ -81,17 +121,30 @@ export abstract class BaseOpenAIProvider implements AIProvider {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
+          Accept: 'application/json',
+          'User-Agent': 'Mozilla/5.0 (compatible; AetherGateway/1.0)',
           Authorization: `Bearer ${apiKey}`,
           ...this.getExtraHeaders(),
         },
         body: JSON.stringify({
           model: options?.model || this.model,
           messages: this.formatMessages(messages, options?.systemPrompt, options?.images),
-          temperature: options?.temperature ?? 0.7,
-          max_tokens: options?.maxTokens ?? 2048,
+          // A temperature is only sent when the caller asked for one. A model
+          // that does not take a temperature rejects the whole request over
+          // it, and a default of 0.7 was doing exactly that.
+          temperature: options?.temperature,
+          top_p: options?.topP,
+          stop: options?.stop,
+          response_format: options?.responseFormat,
+          reasoning_effort: options?.reasoningEffort,
+          // A few providers refuse an output limit below sixteen. Asking for
+          // fewer is not useful, and the request is worth completing rather
+          // than rejecting.
+          max_tokens: Math.max(options?.maxTokens ?? 8192, 16),
           stream: false,
           tools: openAITools,
-          tool_choice: openAITools ? 'auto' : undefined,
+          tool_choice: openAITools ? (options?.toolChoice ?? 'auto') : undefined,
+          parallel_tool_calls: openAITools ? options?.parallelToolCalls : undefined,
         }),
         signal: options?.signal ? options.signal : controller.signal,
       });
@@ -118,7 +171,7 @@ export abstract class BaseOpenAIProvider implements AIProvider {
 
       const data = await response.json();
       const choice = data.choices?.[0];
-      const content = choice?.message?.content || '';
+      const content = readContent(choice?.message);
       const toolCalls = choice?.message?.tool_calls;
       const latencyMs = Date.now() - startTime;
 
@@ -183,20 +236,33 @@ export abstract class BaseOpenAIProvider implements AIProvider {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
+          Accept: 'text/event-stream, application/json',
+          'User-Agent': 'Mozilla/5.0 (compatible; AetherGateway/1.0)',
           Authorization: `Bearer ${apiKey}`,
           ...this.getExtraHeaders(),
         },
         body: JSON.stringify({
           model: options?.model || this.model,
           messages: this.formatMessages(messages, options?.systemPrompt, options?.images),
-          temperature: options?.temperature ?? 0.7,
-          max_tokens: options?.maxTokens ?? 2048,
+          // A temperature is only sent when the caller asked for one. A model
+          // that does not take a temperature rejects the whole request over
+          // it, and a default of 0.7 was doing exactly that.
+          temperature: options?.temperature,
+          top_p: options?.topP,
+          stop: options?.stop,
+          response_format: options?.responseFormat,
+          reasoning_effort: options?.reasoningEffort,
+          // A few providers refuse an output limit below sixteen. Asking for
+          // fewer is not useful, and the request is worth completing rather
+          // than rejecting.
+          max_tokens: Math.max(options?.maxTokens ?? 8192, 16),
           stream: true,
           // Without this the provider sends no usage block, and a streamed
           // request would be metered as zero tokens.
           stream_options: { include_usage: true },
           tools: openAITools,
-          tool_choice: openAITools ? 'auto' : undefined,
+          tool_choice: openAITools ? (options?.toolChoice ?? 'auto') : undefined,
+          parallel_tool_calls: openAITools ? options?.parallelToolCalls : undefined,
         }),
         signal: options?.signal ? options.signal : controller.signal,
       });
@@ -245,6 +311,8 @@ export abstract class BaseOpenAIProvider implements AIProvider {
     const reader = response.body.getReader();
     const decoder = new TextDecoder('utf-8');
     let buffer = '';
+    let hasContentOrTool = false;
+    let reasoningFallback = '';
 
     try {
       while (true) {
@@ -262,6 +330,14 @@ export abstract class BaseOpenAIProvider implements AIProvider {
           if (trimmed.startsWith('data: ')) {
             const dataStr = trimmed.slice(6).trim();
             if (dataStr === '[DONE]') {
+              if (!hasContentOrTool && reasoningFallback) {
+                yield {
+                  type: 'text',
+                  content: reasoningFallback,
+                  provider: this.name,
+                  model: this.model,
+                };
+              }
               yield {
                 type: 'done',
                 provider: this.name,
@@ -273,7 +349,8 @@ export abstract class BaseOpenAIProvider implements AIProvider {
             try {
               const parsed = JSON.parse(dataStr);
               const delta = parsed.choices?.[0]?.delta;
-              const contentDelta = delta?.content;
+              const contentDelta = readDeltaContent(delta);
+              const reasoningDelta = readDeltaReasoning(delta);
               const finishReason = parsed.choices?.[0]?.finish_reason;
               const toolCallsDelta = delta?.tool_calls;
 
@@ -290,7 +367,19 @@ export abstract class BaseOpenAIProvider implements AIProvider {
                 };
               }
 
+              if (reasoningDelta && !contentDelta) {
+                reasoningFallback += reasoningDelta;
+                yield {
+                  type: 'text',
+                  content: '',
+                  reasoning: reasoningDelta,
+                  provider: this.name,
+                  model: this.model,
+                };
+              }
+
               if (contentDelta) {
+                hasContentOrTool = true;
                 yield {
                   type: 'text',
                   content: contentDelta,
@@ -300,6 +389,7 @@ export abstract class BaseOpenAIProvider implements AIProvider {
               }
 
               if (toolCallsDelta && toolCallsDelta.length > 0) {
+                hasContentOrTool = true;
                 yield {
                   type: 'tool_call',
                   content: '',
@@ -318,6 +408,15 @@ export abstract class BaseOpenAIProvider implements AIProvider {
               }
 
               if (finishReason) {
+                if (!hasContentOrTool && reasoningFallback) {
+                  hasContentOrTool = true;
+                  yield {
+                    type: 'text',
+                    content: reasoningFallback,
+                    provider: this.name,
+                    model: this.model,
+                  };
+                }
                 yield {
                   type: 'done',
                   finishReason,

@@ -8,14 +8,17 @@
  *
  * The model is simple on purpose. A plan buys tokens. Every plan reaches
  * every model in the catalogue, and the only things that differ are how many
- * tokens a month, how fast you may spend them, and what support you get.
+ * tokens you get, how fast you may spend them, and what support you get.
  * A plan that also gated which models you could call would be selling
  * something other than tokens, and the pricing page would have to explain
  * two things at once.
  *
- * A plan carries two limits, and they do different jobs. The monthly token
- * allowance is the billing unit. The per-minute rate limits are the guard
- * that keeps one account from taking the service down for everyone else.
+ * A plan carries up to three ceilings, and they do different jobs. The
+ * monthly allowance is the billing unit. The sign-up grant is the one-off
+ * budget a free account gets when it is created, so the free plan does not
+ * need a card and does not need a budget that quietly resets every month.
+ * The daily ceiling and the per-minute limits are the guard that keeps one
+ * account from taking the service down for everyone else.
  */
 
 export interface Plan {
@@ -30,6 +33,23 @@ export interface Plan {
   features: string[];
   /** Token allowance for the month. Null means no monthly cap. */
   monthlyTokens: number | null;
+  /**
+   * The one-time grant an account gets when it is created.
+   *
+   * Null means the plan has no sign-up grant, which is every paid plan. The
+   * free plan gives ten million tokens at sign-up and then a daily ceiling, so
+   * an account can try the whole catalogue without a card and without a
+   * budget that quietly resets every month.
+   */
+  signupTokens: number | null;
+  /**
+   * The token ceiling for one day.
+   *
+   * A burst guard rather than an allowance. It stops one account taking the
+   * service down for everyone else in a single afternoon without stopping a
+   * paying customer from using what they pay for over a month.
+   */
+  dailyTokens: number | null;
   /**
    * True when the plan may call a model that is not free.
    *
@@ -57,18 +77,21 @@ export const PLANS: Plan[] = [
     price: 0,
     yearlyPrice: 0,
     period: 'forever',
-    description: 'A million tokens a month, with no card.',
+    description: 'Ten million tokens when you sign up, then a million a day.',
     features: [
-      '1,000,000 tokens per month',
-      'Every model in the catalogue',
+      '10,000,000 tokens when you sign up',
+      '1,000,000 tokens a day',
+      'Every free model in the catalogue',
       'Streaming, tools and vision',
       'Automatic routing with "auto"',
       'Failover to the next backend',
     ],
-    monthlyTokens: 1_000_000,
+    monthlyTokens: null,
+    signupTokens: 10_000_000,
+    dailyTokens: 1_000_000,
     reachesPaidModels: false,
-    rateLimitPerMinute: 60,
-    tokensPerMinute: 100_000,
+    rateLimitPerMinute: 15,
+    tokensPerMinute: 60_000,
   },
   {
     id: 'starter',
@@ -78,16 +101,19 @@ export const PLANS: Plan[] = [
     period: 'month',
     description: 'For a side project or a prototype that runs every day.',
     features: [
-      '10,000,000 tokens per month',
+      '10,000,000 tokens a month',
+      '1,000,000 tokens a day',
       'Every model in the catalogue',
       'Streaming, tools and vision',
       'Automatic routing with "auto"',
       'Email support',
     ],
     monthlyTokens: 10_000_000,
+    signupTokens: null,
+    dailyTokens: 2_000_000,
     reachesPaidModels: true,
-    rateLimitPerMinute: 120,
-    tokensPerMinute: 300_000,
+    rateLimitPerMinute: 30,
+    tokensPerMinute: 150_000,
   },
   {
     id: 'pro',
@@ -97,7 +123,8 @@ export const PLANS: Plan[] = [
     period: 'month',
     description: 'For an app that sends LLM calls every day.',
     features: [
-      '30,000,000 tokens per month',
+      '30,000,000 tokens a month',
+      '5,000,000 tokens a day',
       'Every model in the catalogue',
       'Automatic routing with "auto"',
       'Failover to the next backend',
@@ -105,9 +132,11 @@ export const PLANS: Plan[] = [
       'Priority support',
     ],
     monthlyTokens: 30_000_000,
+    signupTokens: null,
+    dailyTokens: 5_000_000,
     reachesPaidModels: true,
-    rateLimitPerMinute: 300,
-    tokensPerMinute: 1_000_000,
+    rateLimitPerMinute: 60,
+    tokensPerMinute: 500_000,
     popular: true,
   },
   {
@@ -118,15 +147,18 @@ export const PLANS: Plan[] = [
     period: 'month',
     description: 'For a product that has outgrown the free allowance.',
     features: [
-      '100,000,000 tokens per month',
+      '100,000,000 tokens a month',
+      '20,000,000 tokens a day',
       'Everything in the Pro plan',
       'Higher rate limits',
       'Centralised billing',
     ],
     monthlyTokens: 100_000_000,
+    signupTokens: null,
+    dailyTokens: 20_000_000,
     reachesPaidModels: true,
-    rateLimitPerMinute: 1_000,
-    tokensPerMinute: 5_000_000,
+    rateLimitPerMinute: 180,
+    tokensPerMinute: 2_000_000,
   },
   {
     id: 'unlimited',
@@ -134,18 +166,21 @@ export const PLANS: Plan[] = [
     price: 49,
     yearlyPrice: yearlyFor(49),
     period: 'month',
-    description: 'No monthly token cap. The rate limits still apply.',
+    description: 'No monthly token cap. The daily ceiling still applies.',
     features: [
-      'Unlimited tokens',
+      'Unlimited tokens a month',
+      '50,000,000 tokens a day',
       'Everything in the Business plan',
       'The highest rate limits',
       'Early access to new models',
       'Dedicated support',
     ],
     monthlyTokens: null,
+    signupTokens: null,
+    dailyTokens: 50_000_000,
     reachesPaidModels: true,
-    rateLimitPerMinute: 3_000,
-    tokensPerMinute: 20_000_000,
+    rateLimitPerMinute: 400,
+    tokensPerMinute: 5_000_000,
   },
 ];
 

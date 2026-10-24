@@ -2,16 +2,9 @@
 
 import React, { useState } from 'react';
 import { Modal } from './Modal';
+import { ProviderMark } from './ProviderMark';
 import type { AdminProvider } from './types';
 import { Field, StatusMessage, Toggle, inputClass } from './ui';
-
-/**
- * The add/edit provider form.
- *
- * The stored API key is never sent to the browser, so the field starts empty
- * on every open. Leaving it empty keeps the key that is already stored; the
- * server treats an empty string as "do not touch the key".
- */
 
 export interface ProviderFormValues {
   name: string;
@@ -22,6 +15,7 @@ export interface ProviderFormValues {
   apiKey: string;
   priority: number;
   isEnabled: boolean;
+  logoUrl?: string;
 }
 
 const NAME_PATTERN = /^[a-z0-9][a-z0-9_-]{1,48}[a-z0-9]$/;
@@ -36,6 +30,7 @@ export function initialProviderValues(provider: AdminProvider | null): ProviderF
     apiKey: '',
     priority: provider?.priority ?? 100,
     isEnabled: provider?.isEnabled ?? true,
+    logoUrl: provider?.logoUrl ?? '',
   };
 }
 
@@ -95,6 +90,7 @@ export function ProviderFormModal({
       apiUrl,
       model: values.model.trim(),
       priority: Math.trunc(values.priority),
+      logoUrl: values.logoUrl?.trim() || undefined,
     });
   };
 
@@ -180,9 +176,9 @@ export function ProviderFormModal({
         </Field>
 
         <Field
-          label="API URL"
+          label="Base URL"
           htmlFor="provider-api-url"
-          hint="Full chat completions endpoint. Leave empty to fall back to the built-in default."
+          hint="The provider's base URL, ending at the version. The chat and models endpoints are built from it."
         >
           <input
             id="provider-api-url"
@@ -193,8 +189,35 @@ export function ProviderFormModal({
             className={`${inputClass} font-mono text-xs`}
             value={values.apiUrl}
             onChange={(e) => update('apiUrl', e.target.value)}
-            placeholder="https://api.groq.com/openai/v1/chat/completions"
+            placeholder="https://api.groq.com/openai/v1"
           />
+        </Field>
+
+        <Field
+          label="Logo URL"
+          htmlFor="provider-logo-url"
+          hint="Optional custom image URL. If left empty, Aether automatically looks up the icon from the LobeHub library or domain favicon."
+        >
+          <div className="flex items-center gap-3">
+            <ProviderMark
+              name={values.name}
+              displayName={values.displayName}
+              apiUrl={values.apiUrl}
+              logoUrl={values.logoUrl}
+              size={36}
+            />
+            <input
+              id="provider-logo-url"
+              name="logoUrl"
+              type="url"
+              autoComplete="off"
+              spellCheck={false}
+              className={`${inputClass} font-mono text-xs flex-1`}
+              value={values.logoUrl ?? ''}
+              onChange={(e) => update('logoUrl', e.target.value)}
+              placeholder="https://.../logo.svg"
+            />
+          </div>
         </Field>
 
         <Field
@@ -242,7 +265,11 @@ export function ProviderFormModal({
         </Field>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
-          <Field label="Priority" htmlFor="provider-priority" hint="Lower numbers are tried first.">
+          <Field
+            label="Priority"
+            htmlFor="provider-priority"
+            hint="Lower numbers win the models they share with other providers."
+          >
             <input
               id="provider-priority"
               name="priority"

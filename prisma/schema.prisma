@@ -8,15 +8,102 @@ datasource db {
 }
 
 model User {
-  id            String         @id @default(uuid())
-  name          String         @default("Guest User")
-  email         String?        @unique
-  role          String         @default("USER") // USER | ADMIN
-  plan          String         @default("free")
-  createdAt     DateTime       @default(now())
-  updatedAt     DateTime       @updatedAt
-  apiKeys       ApiKey[]
-  requests      GatewayRequest[]
+  id                  String              @id @default(uuid())
+  name                String              @default("Guest User")
+  email               String?             @unique
+  role                String              @default("USER") // USER | ADMIN
+  plan                String              @default("free")
+  /** Pre-paid wallet balance in USD cents ($1.00 = 100 cents). */
+  walletBalanceCents  Int                 @default(0)
+  /** Bonus tokens from referrals, Telegram verification, and wallet top-ups. */
+  bonusTokens         Int                 @default(0)
+  /** Unique referral code for this user (e.g. AETHER-8F3K9A). */
+  referralCode        String?             @unique
+  /** User ID of the referrer who invited this user. */
+  referredById        String?
+  /** Telegram handle or ID verified by this account. */
+  telegramUsername    String?             @unique
+  telegramVerifiedAt  DateTime?
+  createdAt           DateTime            @default(now())
+  updatedAt           DateTime            @updatedAt
+  apiKeys             ApiKey[]
+  requests            GatewayRequest[]
+  chatConversations   ChatConversation[]
+  promptPresets       PromptPreset[]
+  walletTransactions  WalletTransaction[]
+}
+
+model WalletTransaction {
+  id            String   @id @default(uuid())
+  userId        String
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /** "TOPUP" | "REFERRAL_BONUS" | "TELEGRAM_BONUS" | "USAGE_DEDUCTION" */
+  type          String
+  amountCents   Int      @default(0)
+  tokensGranted Int      @default(0)
+  description   String
+  reference     String?  @unique
+  createdAt     DateTime @default(now())
+
+  @@index([userId, createdAt])
+}
+
+/**
+ * A playground / chat conversation.
+ *
+ * Named `Chat…` so it never collides with the legacy `Conversation` and
+ * `Message` tables that older databases may still carry.
+ */
+model ChatConversation {
+  id           String        @id @default(uuid())
+  userId       String
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title        String        @default("New chat")
+  /** The published model slug last used in this conversation. */
+  model        String?
+  /** The system prompt in force, copied from a preset or typed by hand. */
+  systemPrompt String?
+  presetId     String?
+  pinned       Boolean       @default(false)
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+  messages     ChatMessage[]
+
+  @@index([userId, updatedAt])
+}
+
+model ChatMessage {
+  id             String           @id @default(uuid())
+  conversationId String
+  conversation   ChatConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  /** "user" | "assistant" | "system" */
+  role           String
+  content        String
+  /** The published model slug that produced an assistant message. */
+  model          String?
+  inputTokens    Int              @default(0)
+  outputTokens   Int              @default(0)
+  totalTokens    Int              @default(0)
+  latencyMs      Int              @default(0)
+  createdAt      DateTime         @default(now())
+
+  @@index([conversationId, createdAt])
+}
+
+/** A saved system prompt ("persona") a user can start a chat with. */
+model PromptPreset {
+  id           String   @id @default(uuid())
+  userId       String
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name         String
+  description  String?
+  systemPrompt String
+  /** An emoji or short glyph shown next to the preset. */
+  icon         String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([userId])
 }
 
 // The chat application's tables are gone. The product is a gateway, and the
@@ -62,10 +149,14 @@ model Provider {
   isEnabled   Boolean  @default(true)
   /** System providers (seeded from env) cannot be deleted from the admin UI. */
   isSystem    Boolean  @default(false)
+  /** Logo shown in the admin UI. Resolved automatically when left empty. */
+  logoUrl     String?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
   models      GatewayModel[]
+  /** Every provider that serves a given published model. */
+  offerings  GatewayOffering[]
   events      ProviderEvent[]
 
   @@index([isEnabled])
@@ -87,6 +178,15 @@ model GatewayModel {
   provider    Provider @relation(fields: [providerId], references: [id], onDelete: Cascade)
   /** The real model id at the provider, e.g. "llama-3.3-70b-versatile". */
   upstreamModel String
+  /**
+   * The kind of work the model does.
+   *
+   * A gateway serves more than chat. A speech model turns text into audio, a
+   * transcription model turns audio into text, and an image model makes
+   * pictures. Each has its own endpoint, and a request for one kind is
+   * refused for the others.
+   */
+  kind        String  @default("chat")
   /**
    * Who makes the model, e.g. "Meta". This is the model's own vendor and it
    * is public. It is not the gateway's backend, which is not.
@@ -125,6 +225,49 @@ model GatewayModel {
 
   @@index([providerId])
   @@index([isEnabled])
+  @@index([kind])
+  /**
+   * Every provider that serves this model, and under which upstream id.
+   *
+   * A published model keeps one row, so the catalogue never shows the same
+   * model twice. That leaves nowhere to record the other providers that also
+   * serve it, and without that the gateway has no way to fail over to the
+   * same model on a different backend when the first one refuses the request.
+   */
+  offerings GatewayOffering[]
+
+  @@index([upstreamSignature])
+}
+
+/**
+ * A provider that serves a published model.
+ *
+ * One row per provider per model. The first one is the one the catalogue
+ * points at, and the rest are the fallback order for the same model.
+ */
+model GatewayOffering {
+  id        String   @id @default(uuid())
+  modelId   String
+  model     GatewayModel @relation(fields: [modelId], references: [id], onDelete: Cascade)
+  providerId String
+  provider  Provider @relation(fields: [providerId], references: [id], onDelete: Cascade)
+  /** The model id at that provider, e.g. "anthropic/claude-sonnet-4.5". */
+  upstreamModel String
+  /**
+   * Whether this provider is the one the catalogue points at.
+   *
+   * Exactly one offering per model is the primary. The rest are alternates,
+   * tried in turn when the primary refuses or fails.
+   */
+  isPrimary Boolean  @default(false)
+  /** Whether the provider was serving this model at the last sync. */
+  isLive    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([modelId, providerId])
+  @@index([providerId])
+  @@index([modelId])
 }
 
 model ApiKey {
@@ -172,6 +315,8 @@ model GatewayRequest {
   fallbackTriggered Boolean @default(false)
   errorMessage String?
   endpoint    String?
+  /** The chat conversation a playground request belonged to, if any. */
+  conversationId String?
   createdAt   DateTime @default(now())
 
   @@index([userId, createdAt])
@@ -191,12 +336,29 @@ model Plan {
    */
   monthlyTokens   Int?
   /**
+   * The one-time token grant an account gets when it is created.
+   *
+   * Null means the plan has no sign-up grant, which is every paid plan. The
+   * free plan gives ten million tokens at sign-up and then a daily ceiling, so
+   * an account can try the whole catalogue without a card and without a
+   * budget that resets every month.
+   */
+  signupTokens    Int?
+  /**
+   * The token ceiling for one day.
+   *
+   * This is a burst guard, not an allowance. It stops one account taking the
+   * service down for everyone else in a single afternoon, and it does not
+   * stop a paying customer using what they pay for over a month.
+   */
+  dailyTokens     Int?
+  /**
    * Requests allowed per minute. This is a guard that keeps one account from
    * taking the service down for everyone else, not a monthly allowance.
    */
-  rateLimitPerMinute Int  @default(60)
+  rateLimitPerMinute Int  @default(15)
   /** Tokens allowed per minute. */
-  tokensPerMinute   Int  @default(100000)
+  tokensPerMinute   Int  @default(60000)
   /** Price in cents per month. */
   priceCents      Int     @default(0)
   /** Price in cents per year. */

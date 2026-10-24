@@ -3,6 +3,7 @@
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { Check, Copy, Search } from 'lucide-react';
+import { VendorMark } from '@/components/gateway/VendorMark';
 
 /**
  * The model square.
@@ -58,31 +59,6 @@ function formatPrice(value: number): string {
   return `$${value.toFixed(2)}`;
 }
 
-/** A stable colour per vendor, so the grid reads as a set of families. */
-function vendorHue(vendor: string): number {
-  let hash = 0;
-  for (let i = 0; i < vendor.length; i++) {
-    hash = (hash * 31 + vendor.charCodeAt(i)) >>> 0;
-  }
-  return hash % 360;
-}
-
-function VendorMark({ vendor }: { vendor: string }) {
-  const hue = vendorHue(vendor);
-  return (
-    <span
-      className="shrink-0 w-7 h-7 rounded-lg flex items-center justify-center text-[11px] font-semibold"
-      style={{
-        background: `hsl(${hue} 62% 22%)`,
-        color: `hsl(${hue} 80% 72%)`,
-        boxShadow: `inset 0 0 0 1px hsl(${hue} 60% 40% / 0.35)`,
-      }}
-      aria-hidden="true"
-    >
-      {vendor.slice(0, 1).toUpperCase()}
-    </span>
-  );
-}
 
 /** Three bars that stand in for a signal strength. */
 function StatusBars({ successRate }: { successRate: number | null }) {

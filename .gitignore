@@ -56,3 +56,5 @@ Screenshot*.png
 # Local scratch files
 .tmp/
 .tmp_*
+/is-a-bot-domain
+

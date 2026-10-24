@@ -31,24 +31,29 @@ function withoutComments(source: string): string {
 describe('the free allowance the page advertises is the one the gateway enforces', () => {
   it('quotes the enforced free token ceiling', () => {
     const free = DEFAULT_PLAN_LIMITS.free;
-    expect(free.tokens).toBe(1_000_000);
-    expect(page).toMatch(/1,000,000/);
+    expect(free.signup).toBe(10_000_000);
+    expect(free.daily).toBe(1_000_000);
+    // The free plan is a sign-up grant and a daily ceiling, so the page
+    // quotes ten million and a million.
+    expect(page).toMatch(/[Tt]en million tokens/);
+    expect(page).toMatch(/million\s+tokens\s+a\s+day/);
   });
 
   it('quotes the enforced free token ceiling and nothing else', () => {
     const free = DEFAULT_PLAN_LIMITS.free;
-    expect(free.tokens).toBe(1_000_000);
     // A plan caps tokens and nothing else.
-    expect(Object.keys(free)).toEqual(['tokens']);
+    expect(Object.keys(free).sort()).toEqual(['daily', 'signup', 'tokens']);
   });
 
   it('the pricing page quotes the same free allowance as the landing page', () => {
-    expect(pricing).toMatch(/1,000,000/);
+    expect(pricing).toMatch(/[Tt]en million tokens/);
+    expect(pricing).toMatch(/million\s+tokens\s+a\s+day/);
   });
 
   it('the seeded plan row carries the same ceiling', () => {
     const seed = read('prisma', 'seed.mjs');
-    expect(seed).toMatch(/monthlyTokens:\s*1_000_000/);
+    expect(seed).toMatch(/signupTokens:\s*10_000_000/);
+    expect(seed).toMatch(/dailyTokens:\s*1_000_000/);
   });
 });
 
@@ -98,19 +103,24 @@ describe('the failover order the page describes is the order the router uses', (
     // Match the numbered code comments, not the file's header comment, which
     // describes the same order in prose.
     const first = router.indexOf('// 1. The requested model');
-    const sameModel = router.indexOf('// 2. The same underlying model on a different provider');
-    const tierFallback = router.indexOf('// 3. Another model of the same tier');
+    const tierFallback = router.indexOf('// 2. Another model of the same tier');
 
     expect(first).toBeGreaterThan(-1);
-    expect(sameModel).toBeGreaterThan(first);
-    expect(tierFallback).toBeGreaterThan(sameModel);
+    expect(tierFallback).toBeGreaterThan(first);
+  });
+
+  it('tries the same model on another backend before a different model', () => {
+    // The same model on another backend is inside the first step, because it
+    // is the same model and only the backend differs.
+    expect(router).toMatch(/the other backends that serve the same one/i);
+    expect(router).toMatch(/gatewayOffering/);
   });
 
   it('only fails over on retryable errors', () => {
     // A 400 or 401 must come straight back, otherwise a rejected request
     // burns the caller's quota for nothing.
     expect(router).toMatch(/isRetryableError/);
-    expect(router).toMatch(/if \(!isRetryableError\(err\)\) throw err/);
+    expect(router).toMatch(/if \(!isRetryableError\(err\)\) \{\s*if \(!candidate\.isSubstitute\) throw err;/);
   });
 
   it('the page says a 429 or 5xx moves to the next candidate', () => {
