@@ -326,11 +326,13 @@ export async function resolveCandidates(
   ]);
 
   if (offerings.length > 0) {
-    // A backend that has refused this model is not asked again until the next
-    // catalogue sync. A gateway on a free tier refuses every paid model, and
-    // asking it first on every request costs a round trip for nothing.
+    // A backend that has refused this model is deprioritized after live
+    // offerings, unless allowSubstitute is false (explicit model choice) and
+    // no other live offering exists, in which case we still attempt the
+    // primary provider rather than failing locally without sending the request.
     const live = offerings.filter((o) => o.isLive);
-    const ordered = [...live].sort((a, b) => {
+    const pool = live.length > 0 || allowSubstitute ? live : offerings;
+    const ordered = [...pool].sort((a, b) => {
       const aCooling = isCoolingDown(model.modelId, a.provider.name);
       const bCooling = isCoolingDown(model.modelId, b.provider.name);
       if (aCooling !== bCooling) return Number(aCooling) - Number(bCooling);
@@ -348,6 +350,10 @@ export async function resolveCandidates(
         } as never,
         false
       );
+    }
+
+    if (candidates.length === 0 && !allowSubstitute && primary) {
+      await pushCandidate(primary as never, false);
     }
   } else if (primary) {
     // The offering table has not been built yet, so the catalogue row is the

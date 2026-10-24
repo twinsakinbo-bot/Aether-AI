@@ -4,15 +4,26 @@ import { DynamicProvider } from '@/lib/ai/providers/dynamic';
 import { AIProvider } from '@/lib/ai/types';
 
 const ENC_PREFIX = 'enc:v1:';
+const DEFAULT_ENCRYPTION_SECRET = 'aether-gateway-provider-secret-v1';
 
 function deriveEncryptionKey(): Buffer {
-  const secret =
-    process.env.PROVIDER_ENCRYPTION_KEY ||
-    process.env.NEXTAUTH_SECRET ||
-    process.env.AUTH_SECRET ||
-    process.env.SUPABASE_SERVICE_ROLE_KEY ||
-    'aether-gateway-provider-secret-v1';
+  const secret = process.env.PROVIDER_ENCRYPTION_KEY || DEFAULT_ENCRYPTION_SECRET;
   return crypto.createHash('sha256').update(secret).digest();
+}
+
+function deriveCandidateEncryptionKeys(): Buffer[] {
+  const secrets = [
+    process.env.PROVIDER_ENCRYPTION_KEY,
+    DEFAULT_ENCRYPTION_SECRET,
+    process.env.NEXTAUTH_SECRET,
+    process.env.AUTH_SECRET,
+    process.env.SUPABASE_SERVICE_ROLE_KEY,
+    process.env.JWT_SECRET,
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+  ].filter((s): s is string => Boolean(s && s.trim()));
+
+  const unique = [...new Set(secrets)];
+  return unique.map((secret) => crypto.createHash('sha256').update(secret).digest());
 }
 
 /**
@@ -39,32 +50,35 @@ export function encryptProviderKey(plaintext: string | null | undefined): string
 /**
  * Transparently decrypts a stored provider API key.
  * Plaintext keys stored before encryption was enabled are returned as-is.
+ * Tries all candidate environment secrets so keys encrypted locally or on
+ * serverless deployments always decrypt cleanly across environments.
  */
 export function decryptProviderKey(stored: string | null | undefined): string | null {
   const trimmed = (stored || '').trim();
   if (!trimmed) return null;
   if (!trimmed.startsWith(ENC_PREFIX)) return trimmed;
 
-  try {
-    const payload = trimmed.slice(ENC_PREFIX.length);
-    const [ivB64, tagB64, cipherB64] = payload.split(':');
-    if (!ivB64 || !tagB64 || !cipherB64) return null;
+  const payload = trimmed.slice(ENC_PREFIX.length);
+  const [ivB64, tagB64, cipherB64] = payload.split(':');
+  if (!ivB64 || !tagB64 || !cipherB64) return null;
 
-    const key = deriveEncryptionKey();
-    const decipher = crypto.createDecipheriv(
-      'aes-256-gcm',
-      key,
-      Buffer.from(ivB64, 'base64')
-    );
-    decipher.setAuthTag(Buffer.from(tagB64, 'base64'));
-    const decrypted = Buffer.concat([
-      decipher.update(Buffer.from(cipherB64, 'base64')),
-      decipher.final(),
-    ]);
-    return decrypted.toString('utf8');
-  } catch {
-    return null;
+  const iv = Buffer.from(ivB64, 'base64');
+  const tag = Buffer.from(tagB64, 'base64');
+  const cipherBuf = Buffer.from(cipherB64, 'base64');
+
+  for (const key of deriveCandidateEncryptionKeys()) {
+    try {
+      const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
+      decipher.setAuthTag(tag);
+      const decrypted = Buffer.concat([decipher.update(cipherBuf), decipher.final()]);
+      const plain = decrypted.toString('utf8').trim();
+      if (plain) return plain;
+    } catch {
+      // Try next candidate secret
+    }
   }
+
+  return null;
 }
 
 /**
