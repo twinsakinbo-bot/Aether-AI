@@ -21,6 +21,8 @@ const LOBEHUB_ICONS: Record<string, string> = {
   claude: 'claude',
   gemini: 'gemini',
   google: 'google',
+  sambanova: 'sambanova',
+  github: 'github',
   mistral: 'mistral',
   deepseek: 'deepseek',
   nvidia: 'nvidia',

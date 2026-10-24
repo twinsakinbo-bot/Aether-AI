@@ -261,6 +261,38 @@ const ENV_SEEDS: Array<{
     model: 'gemini-3.5-flash',
     envKey: 'GEMINI_API_KEY',
   },
+  {
+    name: 'sambanova',
+    displayName: 'SambaNova Cloud',
+    type: 'openai-compatible',
+    apiUrl: 'https://api.sambanova.ai/v1/chat/completions',
+    model: 'Meta-Llama-3.3-70B-Instruct',
+    envKey: 'SAMBANOVA_API_KEY',
+  },
+  {
+    name: 'github',
+    displayName: 'GitHub Models',
+    type: 'openai-compatible',
+    apiUrl: 'https://models.inference.ai.azure.com/chat/completions',
+    model: 'gpt-4o-mini',
+    envKey: 'GITHUB_TOKEN',
+  },
+  {
+    name: 'mistral',
+    displayName: 'Mistral AI',
+    type: 'openai-compatible',
+    apiUrl: 'https://api.mistral.ai/v1/chat/completions',
+    model: 'mistral-small-latest',
+    envKey: 'MISTRAL_API_KEY',
+  },
+  {
+    name: 'cohere',
+    displayName: 'Cohere',
+    type: 'openai-compatible',
+    apiUrl: 'https://api.cohere.com/v2/chat',
+    model: 'command-r',
+    envKey: 'COHERE_API_KEY',
+  },
 ];
 
 /**
