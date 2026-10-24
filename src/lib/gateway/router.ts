@@ -161,6 +161,44 @@ export async function resolveModel(slug: string): Promise<ResolvedModel | null> 
   return toResolvedModel(row);
 }
 
+/** Looks up a model suitable for media (image, speech, etc.), with smart fallback */
+export async function resolveMediaModel(slug: string, kind: MediaKind): Promise<ResolvedModel | null> {
+  const cleanSlug = (slug || '').trim();
+  if (cleanSlug && cleanSlug !== 'auto') {
+    const direct = await resolveModel(cleanSlug);
+    if (direct && direct.capabilities.includes(kind)) return direct;
+  }
+
+  // Look for any enabled model with this capability or matching slug
+  const fallback = await prisma.gatewayModel.findFirst({
+    where: {
+      isEnabled: true,
+      OR: [
+        { capabilities: { contains: kind } },
+        { kind: kind },
+      ],
+      ...(cleanSlug && cleanSlug !== 'auto'
+        ? {
+            AND: [
+              {
+                OR: [
+                  { slug: { contains: cleanSlug, mode: 'insensitive' } },
+                  { displayName: { contains: cleanSlug, mode: 'insensitive' } },
+                ],
+              },
+            ],
+          }
+        : {}),
+    },
+    include: { provider: { select: { name: true } } },
+    orderBy: [{ isFree: 'desc' }, { sortOrder: 'asc' }],
+  });
+
+  if (fallback) return toResolvedModel(fallback);
+  if (cleanSlug && cleanSlug !== 'auto') return resolveModel(cleanSlug);
+  return null;
+}
+
 /**
  * The base score for each tier, before the request is taken into account.
  *
@@ -617,10 +655,11 @@ export async function routeMedia(
   for (const attempt of attempts) {
     for (const call of mediaCalls(attempt.row, kind, input, attempt.upstreamModel)) {
       try {
+        const isGet = !call.body && !call.form;
         const response = await fetch(call.url, {
-          method: 'POST',
+          method: isGet ? 'GET' : 'POST',
           headers: call.headers,
-          body: call.form ? call.form : JSON.stringify(call.body),
+          body: call.form ? call.form : (call.body ? JSON.stringify(call.body) : undefined),
         });
 
         // The backend does not serve this route. The other convention may
@@ -632,14 +671,23 @@ export async function routeMedia(
 
         if (!response.ok) {
           const body = await response.text().catch(() => '');
-          throw new TemporaryProviderError(
+          lastError = new TemporaryProviderError(
             `The backend answered ${response.status}: ${body.slice(0, 300)}`,
             attempt.row.name,
             response.status
           );
+          continue;
         }
 
         const result = await readMediaResult(kind, response);
+        if (kind === 'image' && (!result.images || result.images.length === 0)) {
+          lastError = new Error('No images returned by backend');
+          continue;
+        }
+        if (kind === 'speech' && !result.audio) {
+          lastError = new Error('No audio returned by backend');
+          continue;
+        }
         return { ...result, provider: attempt.row.name };
       } catch (err: unknown) {
         lastError = err as Error;

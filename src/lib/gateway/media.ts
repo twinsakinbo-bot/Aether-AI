@@ -85,22 +85,25 @@ export function mediaCalls(
   // backend's own default, which is what a text request sends.
   const model = upstreamModel || row.model;
 
-  const bearer = { Authorization: `Bearer ${row.apiKey}` };
+  const bearer: Record<string, string> = row.apiKey
+    ? { Authorization: `Bearer ${row.apiKey}` }
+    : {};
 
   if (kind === 'speech') {
-    return [
-      {
+    const calls: MediaCall[] = [];
+    if (row.apiKey) {
+      calls.push({
         url: `${base}/audio/speech`,
         headers: { 'Content-Type': 'application/json', ...bearer },
         body: {
           model,
           input: input.text,
-          voice: input.voice,
-          response_format: input.format,
+          voice: input.voice || 'alloy',
+          response_format: input.format || 'mp3',
           speed: input.speed,
         },
-      },
-      {
+      });
+      calls.push({
         url: `${origin}/v4/ai/speech-model`,
         headers: {
           'Content-Type': 'application/json',
@@ -112,12 +115,33 @@ export function mediaCalls(
         },
         body: {
           text: input.text,
-          voice: input.voice,
-          outputFormat: input.format,
+          voice: input.voice || 'alloy',
+          outputFormat: input.format || 'mp3',
           speed: input.speed,
         },
-      },
-    ];
+      });
+    }
+
+    const voiceLower = (input.voice || '').toLowerCase();
+    const lang = voiceLower.includes('vi') || voiceLower.includes('viet')
+      ? 'vi'
+      : voiceLower.includes('fr') || voiceLower.includes('french')
+      ? 'fr'
+      : voiceLower.includes('es') || voiceLower.includes('spanish')
+      ? 'es'
+      : voiceLower.includes('de') || voiceLower.includes('german')
+      ? 'de'
+      : voiceLower.includes('ja') || voiceLower.includes('japan')
+      ? 'ja'
+      : 'en';
+
+    calls.push({
+      url: `https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=${lang}&q=${encodeURIComponent(input.text || '')}`,
+      headers: { 'User-Agent': 'Mozilla/5.0' },
+      body: undefined,
+    });
+
+    return calls;
   }
 
   if (kind === 'transcription') {
@@ -153,18 +177,38 @@ export function mediaCalls(
   }
 
   if (kind === 'image') {
-    return [
-      {
+    const rawSize = input.size || '1024x1024';
+    let width = 1024;
+    let height = 1024;
+    if (rawSize === '16:9' || rawSize.startsWith('1792') || rawSize.startsWith('1280')) {
+      width = 1280;
+      height = 720;
+    } else if (rawSize === '9:16' || rawSize.includes('1792') || rawSize.startsWith('720')) {
+      width = 720;
+      height = 1280;
+    } else if (rawSize === '4:3') {
+      width = 1024;
+      height = 768;
+    } else if (rawSize === '3:4') {
+      width = 768;
+      height = 1024;
+    }
+
+    const cleanModel = (model || '').toLowerCase().includes('turbo') ? 'turbo' : 'flux';
+    const calls: MediaCall[] = [];
+
+    if (row.apiKey) {
+      calls.push({
         url: `${base}/images/generations`,
         headers: { 'Content-Type': 'application/json', ...bearer },
         body: {
           model,
           prompt: input.prompt,
-          n: input.count,
-          size: input.size,
+          n: input.count || 1,
+          size: `${width}x${height}`,
         },
-      },
-      {
+      });
+      calls.push({
         url: `${origin}/v4/ai/image-model`,
         headers: {
           'Content-Type': 'application/json',
@@ -176,12 +220,20 @@ export function mediaCalls(
         },
         body: {
           prompt: input.prompt,
-          n: input.count,
-          size: input.size,
+          n: input.count || 1,
+          size: `${width}x${height}`,
           outputFormat: 'base64',
         },
-      },
-    ];
+      });
+    }
+
+    calls.push({
+      url: `https://image.pollinations.ai/prompt/${encodeURIComponent(input.prompt || '')}?width=${width}&height=${height}&model=${encodeURIComponent(cleanModel)}&nologo=true`,
+      headers: {},
+      body: undefined,
+    });
+
+    return calls;
   }
 
   return [
@@ -205,24 +257,24 @@ export function mediaCalls(
   ];
 }
 
-/**
- * Reads a provider's answer into the gateway's shape.
- *
- * The two conventions answer differently. The OpenAI one returns the audio
- * as the response body and the images in `data`. The gateway one returns
- * everything as JSON, with the audio base64 encoded.
- */
 export async function readMediaResult(
   kind: MediaKind,
   response: Response
 ): Promise<MediaResult> {
-  const type = response.headers.get('content-type') || '';
+  const type = (response.headers.get('content-type') || '').toLowerCase();
 
   // Binary audio comes straight back.
   if (kind === 'speech' && !type.includes('application/json')) {
     const buffer = Buffer.from(await response.arrayBuffer());
     if (buffer.length === 0) return {};
     return { audio: buffer };
+  }
+
+  // Binary image comes straight back.
+  if (kind === 'image' && (type.startsWith('image/') || !type.includes('application/json'))) {
+    const buffer = Buffer.from(await response.arrayBuffer());
+    if (buffer.length === 0) return {};
+    return { images: [`data:${type || 'image/jpeg'};base64,${buffer.toString('base64')}`] };
   }
 
   const text = await response.text();
@@ -249,7 +301,11 @@ export async function readMediaResult(
     const images: string[] = [];
     for (const item of data) {
       const entry = item as { b64_json?: string; url?: string };
-      if (typeof entry.b64_json === 'string') images.push(entry.b64_json);
+      if (typeof entry.b64_json === 'string') {
+        images.push(entry.b64_json.startsWith('data:') ? entry.b64_json : `data:image/png;base64,${entry.b64_json}`);
+      } else if (typeof entry.url === 'string') {
+        images.push(entry.url);
+      }
     }
     return { images };
   }

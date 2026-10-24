@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { resolveSession } from '@/lib/auth/session';
-import { resolveModel, routeMedia } from '@/lib/gateway/router';
+import { resolveMediaModel, routeMedia } from '@/lib/gateway/router';
 import {
   checkQuota,
   estimateRequestTokens,
@@ -105,7 +105,7 @@ export async function POST(req: NextRequest) {
       }
     );
   }
-  const model = await resolveModel(body.model.trim());
+  const model = await resolveMediaModel(body.model.trim(), kind);
   if (!model) {
     return NextResponse.json(
       { error: 'That model is not available. Pick another one from the list.' },

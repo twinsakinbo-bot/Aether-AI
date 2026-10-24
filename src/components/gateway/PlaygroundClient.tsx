@@ -28,6 +28,8 @@ import { PlaygroundSidebar, type ConversationSummary, type PresetSummary } from 
 import { ModelSelectorModal } from './ModelSelectorModal';
 import { VendorMark } from './VendorMark';
 import { Markdown } from './Markdown';
+import { SpeechStudio } from './SpeechStudio';
+import { ImageStudio } from './ImageStudio';
 
 export interface PlaygroundModel {
   slug: string;
@@ -599,29 +601,41 @@ export function PlaygroundClient({ models: initialModels }: { models: Playground
               </button>
             )}
 
-            {/* Primary Model Trigger Pill */}
-            <button
-              type="button"
-              onClick={() => setModelModalOpen(true)}
-              className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-medium transition-colors hover:border-[#42cf8c]/50 max-w-[260px] sm:max-w-[320px]"
-              style={{
-                borderColor: 'var(--border-color)',
-                background: 'var(--bg-surface)',
-                color: 'var(--text-primary)',
-              }}
-            >
-              <span
-                className="px-1.5 py-0.5 rounded text-[9px] font-mono uppercase tracking-wider font-semibold shrink-0"
+            {modality === 'chat' ? (
+              /* Primary Model Trigger Pill */
+              <button
+                type="button"
+                onClick={() => setModelModalOpen(true)}
+                className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-medium transition-colors hover:border-[#10b981]/50 max-w-[260px] sm:max-w-[320px]"
                 style={{
-                  background: 'rgba(245, 158, 11, 0.16)',
-                  color: '#fbbf24',
+                  borderColor: 'var(--border-color)',
+                  background: 'var(--bg-surface)',
+                  color: 'var(--text-primary)',
                 }}
               >
-                {activeVendorBadge}
-              </span>
-              <span className="truncate font-semibold">{activeModelDisplayName}</span>
-              <ChevronDown className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--text-muted)' }} />
-            </button>
+                <span
+                  className="px-1.5 py-0.5 rounded text-[9px] font-mono uppercase tracking-wider font-semibold shrink-0"
+                  style={{
+                    background: 'rgba(245, 158, 11, 0.16)',
+                    color: '#fbbf24',
+                  }}
+                >
+                  {activeVendorBadge}
+                </span>
+                <span className="truncate font-semibold">{activeModelDisplayName}</span>
+                <ChevronDown className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--text-muted)' }} />
+              </button>
+            ) : modality === 'audio' ? (
+              <div className="flex items-center gap-2 px-1 py-1">
+                <Volume2 className="w-5 h-5 text-[#10b981]" />
+                <span className="font-semibold text-sm sm:text-base">Text to Speech</span>
+              </div>
+            ) : modality === 'image' ? (
+              <div className="flex items-center gap-2 px-1 py-1">
+                <ImageIcon className="w-5 h-5 text-[#10b981]" />
+                <span className="font-semibold text-sm sm:text-base">Text to image</span>
+              </div>
+            ) : null}
           </div>
 
           {/* Right Toolbar: Modality Switcher + System Prompt + API Code */}
@@ -842,7 +856,19 @@ export function PlaygroundClient({ models: initialModels }: { models: Playground
         )}
 
         {/* Stage Content */}
-        {modality !== 'chat' ? (
+        {modality === 'audio' ? (
+          <SpeechStudio
+            models={models}
+            selectedModel={model}
+            onSelectModel={(m) => setModel(m)}
+          />
+        ) : modality === 'image' ? (
+          <ImageStudio
+            models={models}
+            selectedModel={model}
+            onSelectModel={(m) => setModel(m)}
+          />
+        ) : modality === 'video' ? (
           <div className="flex-1 overflow-y-auto p-4 sm:p-6">
             <MediaStage
               modality={modality}
