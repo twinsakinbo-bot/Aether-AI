@@ -786,4 +786,63 @@ describe('a provider that fails to answer', () => {
     expect(vercel?.reachable).toBe(false);
     expect(vercel?.listed).toBe(0);
   });
+
+  it('handles models with object tags array and custom pricing without throwing a.toLowerCase error', async () => {
+    const pollinationsResponse = {
+      object: 'list',
+      data: [
+        {
+          id: 'openai/gpt-5.4-nano',
+          object: 'model',
+          created: 1759795200,
+          owned_by: 'OpenAI',
+          tags: [{ name: 'text' }, { name: 'vision' }],
+          pricing: {
+            currency: 'pollen',
+            promptTextTokens: '0.00000015',
+            completionTextTokens: '0.0000009375',
+          },
+          tools: true,
+          reasoning: true,
+          capabilities: ['tool_calling', 'reasoning'],
+          supported_parameters: ['max_tokens', 'stream'],
+        },
+      ],
+    };
+
+    const fetchMock = vi.fn(async (url: string) => {
+      if (String(url).includes('gen.pollinations.ai') || String(url).includes('pollinations')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => pollinationsResponse,
+        } as unknown as Response;
+      }
+      return { ok: false, status: 503, json: async () => ({}) } as unknown as Response;
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    vi.mocked(getEnabledProviders).mockResolvedValue([
+      {
+        id: 'pollinations-id',
+        name: 'pollinations',
+        displayName: 'Pollinations AI',
+        apiUrl: 'https://gen.pollinations.ai/v1',
+        model: 'openai/gpt-5.4-nano',
+        apiKey: null,
+        isEnabled: true,
+        priority: 10,
+        type: 'openai-compatible',
+      },
+    ] as never);
+
+    const result = await discoverModels();
+    expect(result.models.length).toBeGreaterThan(0);
+    const nano = result.models.find((m) => m.upstreamModel === 'openai/gpt-5.4-nano');
+    expect(nano).toBeDefined();
+    expect(nano?.capabilities).toContain('vision');
+    expect(nano?.capabilities).toContain('reasoning');
+    expect(nano?.inputPricePerMillion).toBe(0.15);
+    expect(nano?.outputPricePerMillion).toBe(0.9375);
+  });
 });

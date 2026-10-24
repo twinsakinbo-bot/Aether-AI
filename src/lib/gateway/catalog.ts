@@ -56,6 +56,8 @@ export interface LiveModel {
     completion?: string;
     input?: string | number;
     output?: string | number;
+    promptTextTokens?: string | number;
+    completionTextTokens?: string | number;
     /** The unit the prices are quoted in, e.g. "per_1m_tokens". */
     unit?: string;
     currency?: string;
@@ -65,10 +67,12 @@ export interface LiveModel {
   input_modalities?: string[];
   output_modalities?: string[];
   modalities?: { input?: string[]; output?: string[] };
-  tags?: string[];
+  tags?: Array<string | { name?: string }>;
   /** Some providers report capabilities as an object of booleans. */
   capabilities?: Record<string, boolean> | string[];
   supported_parameters?: string[];
+  tools?: boolean;
+  reasoning?: boolean;
   top_provider?: { context_length?: number };
   type?: string;
   /** The kind of model, e.g. "chat". */
@@ -411,13 +415,19 @@ function pricePerMillion(value: string | number | undefined, unit?: string): num
 /** The input price per million tokens. Exported for the probes. */
 export function inputPrice(model: LiveModel): number {
   const pricing = model.pricing;
-  return pricePerMillion(pricing?.prompt ?? pricing?.input, pricing?.unit);
+  return pricePerMillion(
+    (pricing?.prompt ?? pricing?.input ?? pricing?.promptTextTokens) as string | number | undefined,
+    pricing?.unit
+  );
 }
 
 /** The output price per million tokens. Exported for the probes. */
 export function outputPrice(model: LiveModel): number {
   const pricing = model.pricing;
-  return pricePerMillion(pricing?.completion ?? pricing?.output, pricing?.unit);
+  return pricePerMillion(
+    (pricing?.completion ?? pricing?.output ?? pricing?.completionTextTokens) as string | number | undefined,
+    pricing?.unit
+  );
 }
 
 /** The context window, whichever field the provider used. */
@@ -444,23 +454,47 @@ function contextWindow(model: LiveModel, fallback?: number): number {
 function inferCapabilities(model: LiveModel): string[] {
   const caps = new Set<string>(['chat']);
 
-  const tags = (model.tags || []).map((t) => t.toLowerCase());
+  const tags = (model.tags || [])
+    .map((t) =>
+      typeof t === 'string'
+        ? t
+        : typeof t === 'object' && t !== null && 'name' in t
+        ? String((t as { name?: string }).name || '')
+        : ''
+    )
+    .filter(Boolean)
+    .map((t) => t.toLowerCase());
+
   const modalities = [
     ...(model.modalities?.input || []),
     ...(model.input_modalities || []),
     ...(model.architecture?.input_modalities || []),
-  ].map((m) => m.toLowerCase());
-  const parameters = (model.supported_parameters || []).map((p) => p.toLowerCase());
+  ]
+    .map((m) => (typeof m === 'string' ? m.toLowerCase() : ''))
+    .filter(Boolean);
 
-  // Some providers report capabilities as an object of booleans.
+  const parameters = (model.supported_parameters || [])
+    .map((p) => (typeof p === 'string' ? p.toLowerCase() : ''))
+    .filter(Boolean);
+
+  // Some providers report capabilities as an object of booleans or array of strings.
   const flags =
-    model.capabilities && !Array.isArray(model.capabilities)
-      ? (Object.entries(model.capabilities)
+    model.capabilities && !Array.isArray(model.capabilities) && typeof model.capabilities === 'object'
+      ? Object.entries(model.capabilities)
           .filter(([, on]) => on === true)
-          .map(([name]) => name.toLowerCase()))
+          .map(([name]) => String(name).toLowerCase())
       : [];
+
   const flagList = Array.isArray(model.capabilities)
-    ? model.capabilities.map((c) => c.toLowerCase())
+    ? model.capabilities
+        .map((c) =>
+          typeof c === 'string'
+            ? c.toLowerCase()
+            : typeof c === 'object' && c !== null && 'name' in c
+            ? String((c as { name?: string }).name || '').toLowerCase()
+            : ''
+        )
+        .filter(Boolean)
     : [];
 
   if (
@@ -477,7 +511,8 @@ function inferCapabilities(model: LiveModel): string[] {
     flags.includes('reasoning') ||
     flagList.includes('reasoning') ||
     parameters.includes('reasoning') ||
-    parameters.includes('include_reasoning')
+    parameters.includes('include_reasoning') ||
+    model.reasoning === true
   ) {
     caps.add('reasoning');
   }
@@ -487,14 +522,15 @@ function inferCapabilities(model: LiveModel): string[] {
     flags.includes('tools') ||
     flagList.includes('tools') ||
     parameters.includes('tools') ||
-    parameters.includes('tool_choice')
+    parameters.includes('tool_choice') ||
+    model.tools === true
   ) {
     caps.add('tools');
   }
 
   // Fall back to the id when the provider published no metadata at all.
   if (tags.length === 0 && flags.length === 0 && modalities.length === 0 && parameters.length === 0) {
-    const haystack = `${model.id} ${model.name || ''} ${model.display_name || ''} ${model.architecture?.modality || ''}`.toLowerCase();
+    const haystack = `${model.id || ''} ${model.name || ''} ${model.display_name || ''} ${model.architecture?.modality || ''}`.toLowerCase();
     if (/vision|image|[-_]vl|llava|pixtral|gemma-3|gpt-4o/.test(haystack)) caps.add('vision');
     if (/thinking|reason|(^|[-_])o[13]([-_]|$)|deepseek-r/.test(haystack)) caps.add('reasoning');
     if (/gpt-4|claude|tool|function/.test(haystack)) caps.add('tools');
