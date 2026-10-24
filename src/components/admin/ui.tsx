@@ -74,7 +74,7 @@ export function Badge({
   tone = 'neutral',
 }: {
   children: React.ReactNode;
-  tone?: 'neutral' | 'accent' | 'success' | 'warning';
+  tone?: 'neutral' | 'accent' | 'success' | 'warning' | 'error';
 }) {
   const tones: Record<string, { color: string; background: string; border: string }> = {
     neutral: {
@@ -93,9 +93,14 @@ export function Badge({
       border: 'color-mix(in srgb, var(--accent) 30%, transparent)',
     },
     warning: {
-      color: 'var(--text-primary)',
-      background: 'color-mix(in srgb, var(--accent) 8%, var(--bg-main))',
-      border: 'var(--border-color)',
+      color: 'var(--amber-400, #f59e0b)',
+      background: 'rgba(245, 158, 11, 0.1)',
+      border: 'rgba(245, 158, 11, 0.3)',
+    },
+    error: {
+      color: 'var(--red-400, #ef4444)',
+      background: 'rgba(239, 68, 68, 0.1)',
+      border: 'rgba(239, 68, 68, 0.3)',
     },
   };
   const style = tones[tone] ?? tones.neutral;

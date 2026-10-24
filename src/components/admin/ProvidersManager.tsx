@@ -100,6 +100,14 @@ export function ProvidersManager({ providers }: { providers: AdminProvider[] }) 
 
   const toggleEnabled = async (provider: AdminProvider) => {
     const next = !isEnabled(provider);
+    if (next && !provider.hasApiKey) {
+      setMessage({
+        tone: 'error',
+        text: `Cannot enable ${provider.displayName} because it has no API key configured. Click Edit to add an API key first.`,
+      });
+      openEdit(provider);
+      return;
+    }
     setMessage(null);
     setPendingEnabled((prev) => ({ ...prev, [provider.id]: next }));
 
@@ -165,6 +173,26 @@ export function ProvidersManager({ providers }: { providers: AdminProvider[] }) 
 
       {message ? (
         <StatusMessage tone={message.tone}>{message.text}</StatusMessage>
+      ) : null}
+
+      {providers.some((p) => !p.hasApiKey) ? (
+        <div
+          className="rounded-xl border p-3.5 text-xs flex items-center justify-between gap-3"
+          style={{
+            borderColor: 'rgba(245, 158, 11, 0.35)',
+            background: 'rgba(245, 158, 11, 0.06)',
+            color: 'var(--text-secondary)',
+          }}
+        >
+          <div className="flex items-center gap-2.5">
+            <span className="text-amber-500 font-semibold text-sm">⚠️</span>
+            <span>
+              <strong>Unconfigured Provider:</strong>{' '}
+              {providers.filter((p) => !p.hasApiKey).map((p) => p.displayName).join(', ')}{' '}
+              {providers.filter((p) => !p.hasApiKey).length === 1 ? 'is' : 'are'} missing an API key. Providers without an API key cannot fetch models or serve completions.
+            </span>
+          </div>
+        </div>
       ) : null}
 
       {providers.length === 0 ? (
@@ -326,7 +354,7 @@ export function ProvidersManager({ providers }: { providers: AdminProvider[] }) 
                       {provider.hasApiKey ? (
                         <Badge tone="success">Key set</Badge>
                       ) : (
-                        <Badge>No key</Badge>
+                        <Badge tone="error">Missing key</Badge>
                       )}
                       {provider.isSystem ? (
                         <span className="ml-1.5">
@@ -336,11 +364,21 @@ export function ProvidersManager({ providers }: { providers: AdminProvider[] }) 
                     </td>
 
                     <td className="px-4 py-3">
-                      <Toggle
-                        checked={isEnabled(provider)}
-                        onChange={() => toggleEnabled(provider)}
-                        label={`${provider.displayName} enabled`}
-                      />
+                      <div className="flex items-center gap-2">
+                        <Toggle
+                          checked={isEnabled(provider)}
+                          onChange={() => toggleEnabled(provider)}
+                          label={`${provider.displayName} enabled`}
+                        />
+                        {!provider.hasApiKey && !isEnabled(provider) ? (
+                          <span
+                            className="text-[10px] font-mono hidden xl:inline"
+                            style={{ color: 'var(--amber-400, #f59e0b)' }}
+                          >
+                            Needs key
+                          </span>
+                        ) : null}
+                      </div>
                     </td>
 
                     <td className="px-4 py-3">

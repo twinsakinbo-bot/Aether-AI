@@ -921,6 +921,8 @@ export interface DiscoveryResult {
   answeredProviders: string[];
   /** The providers that could not be reached. */
   failedProviders: string[];
+  /** The providers that were enabled but had no API key configured. */
+  unauthenticatedProviders?: string[];
   /** How many models each provider lists, and how many the catalogue serves. */
   perProvider: ProviderSyncReport[];
 }
@@ -934,12 +936,39 @@ export interface DiscoveryResult {
  */
 export async function discoverModels(): Promise<DiscoveryResult> {
   const providers = await getEnabledProviders();
+  const unauthenticated = providers.filter((p) => !p.apiKey || !p.apiKey.trim());
+
+  if (unauthenticated.length > 0) {
+    for (const p of unauthenticated) {
+      console.warn(
+        `[Gateway] Provider "${p.name}" (${p.displayName}) is marked enabled but has NO API key configured! Automatically disabling it to protect routing.`
+      );
+      if (typeof prisma?.provider?.update === 'function') {
+        prisma.provider
+          .update({
+            where: { id: p.id },
+            data: { isEnabled: false },
+          })
+          .catch(() => {});
+      }
+      if (typeof prisma?.gatewayModel?.updateMany === 'function') {
+        prisma.gatewayModel
+          .updateMany({
+            where: { providerId: p.id },
+            data: { isEnabled: false, isAutoSelectable: false },
+          })
+          .catch(() => {});
+      }
+    }
+  }
+
   const usable = providers.filter((p) => p.apiKey && p.apiKey.trim());
   if (usable.length === 0) {
     return {
       models: [],
       answeredProviders: [],
       failedProviders: [],
+      unauthenticatedProviders: unauthenticated.map((p) => p.name),
       perProvider: [],
     };
   }
@@ -1138,6 +1167,7 @@ export async function discoverModels(): Promise<DiscoveryResult> {
     ),
     answeredProviders: results.filter((r) => r.reached).map((r) => r.row.id),
     failedProviders: results.filter((r) => !r.reached).map((r) => r.row.id),
+    unauthenticatedProviders: unauthenticated.map((p) => p.name),
     perProvider: results.map(({ row, models, reached }) => ({
       name: row.name,
       listed: models.length,

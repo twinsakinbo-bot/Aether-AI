@@ -115,6 +115,9 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   if (body.apiKey !== undefined) {
     if (body.apiKey === null) {
       data.apiKey = null;
+      // Clearing the API key must immediately disable the provider,
+      // as an unauthenticated provider cannot serve any traffic.
+      data.isEnabled = false;
     } else {
       const keyCheck = sanitizeProviderApiKey(body.apiKey);
       if (!keyCheck.valid) {
@@ -140,6 +143,23 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   }
 
   if (typeof body.isEnabled === 'boolean') {
+    // If the operator attempts to enable the provider, ensure an API key exists
+    if (body.isEnabled) {
+      const resultingKey =
+        typeof data.apiKey === 'string'
+          ? data.apiKey
+          : data.apiKey === null
+            ? null
+            : existing.apiKey;
+      if (!resultingKey || !resultingKey.trim()) {
+        return NextResponse.json(
+          {
+            error: `Cannot enable "${existing.displayName}" because it has no API key configured. Please add an API key first.`,
+          },
+          { status: 400 }
+        );
+      }
+    }
     data.isEnabled = body.isEnabled;
   }
 

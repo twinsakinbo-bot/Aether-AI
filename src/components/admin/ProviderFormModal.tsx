@@ -29,7 +29,8 @@ export function initialProviderValues(provider: AdminProvider | null): ProviderF
     model: provider?.model ?? '',
     apiKey: '',
     priority: provider?.priority ?? 100,
-    isEnabled: provider?.isEnabled ?? true,
+    // A new provider defaults to disabled until an API key is configured.
+    isEnabled: provider ? provider.isEnabled : false,
     logoUrl: provider?.logoUrl ?? '',
   };
 }
@@ -80,6 +81,14 @@ export function ProviderFormModal({
     }
     if (!Number.isFinite(values.priority) || values.priority < 0) {
       setLocalError('The priority must be a number of zero or more.');
+      return;
+    }
+
+    const hasKey = values.apiKey.trim().length > 0 || (provider !== null && Boolean(provider?.hasApiKey));
+    if (values.isEnabled && !hasKey) {
+      setLocalError(
+        'An API key is required to enable this provider. Please enter an API key, or disable the provider to save without one.'
+      );
       return;
     }
 
@@ -282,13 +291,20 @@ export function ProviderFormModal({
             />
           </Field>
 
-          <div className="flex items-center gap-3 pb-2">
-            <Toggle
-              checked={values.isEnabled}
-              onChange={() => update('isEnabled', !values.isEnabled)}
-              label="Provider enabled"
-            />
-            <span className="text-sm">Enabled</span>
+          <div className="flex flex-col gap-1 pb-2">
+            <div className="flex items-center gap-3">
+              <Toggle
+                checked={values.isEnabled}
+                onChange={() => update('isEnabled', !values.isEnabled)}
+                label="Provider enabled"
+              />
+              <span className="text-sm font-medium">Enabled</span>
+            </div>
+            {!values.apiKey.trim() && !(editing && provider?.hasApiKey) ? (
+              <span className="text-[11px]" style={{ color: 'var(--amber-400, #f59e0b)' }}>
+                API key required to enable
+              </span>
+            ) : null}
           </div>
         </div>
       </form>

@@ -134,6 +134,10 @@ export async function POST(req: NextRequest) {
       ? Math.trunc(body.priority)
       : 100;
 
+  // A provider without an API key cannot authenticate or fetch models.
+  // It MUST NOT be enabled at creation time without a key.
+  const isEnabled = Boolean(apiKey) && body.isEnabled !== false;
+
   const provider = await prisma.provider.create({
     data: {
       name,
@@ -145,7 +149,7 @@ export async function POST(req: NextRequest) {
       model,
       apiKey: apiKey || null,
       priority,
-      isEnabled: body.isEnabled !== false,
+      isEnabled,
       isSystem: false,
       logoUrl: body.logoUrl?.trim() || null,
     },
@@ -159,5 +163,13 @@ export async function POST(req: NextRequest) {
     });
   }
 
-  return NextResponse.json({ data: redact(provider) }, { status: 201 });
+  return NextResponse.json(
+    {
+      data: redact(provider),
+      warning: !apiKey
+        ? `Provider "${displayName}" was created in a disabled state because no API key was provided. Add an API key and enable it to start discovering and serving models.`
+        : undefined,
+    },
+    { status: 201 }
+  );
 }
