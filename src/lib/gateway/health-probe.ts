@@ -1,5 +1,5 @@
 import { prisma } from '@/lib/db/prisma';
-import { getEnabledProviders, decryptProviderKey, chatCompletionsUrl } from './providers';
+import { getEnabledProviders, decryptProviderKey, chatCompletionsUrl, isKeylessProvider } from './providers';
 import { markProviderCircuitCooldown } from './router';
 
 export interface ProviderHealthReport {
@@ -52,8 +52,9 @@ export async function probeProvider(name: string): Promise<ProviderHealthReport>
     return report;
   }
 
+  const isKeyless = isKeylessProvider(provider.name) || isKeylessProvider(provider.apiUrl);
   const plainKey = decryptProviderKey(provider.apiKey);
-  if (!plainKey) {
+  if (!plainKey && !isKeyless) {
     const report: ProviderHealthReport = {
       name,
       displayName: provider.displayName,
@@ -87,15 +88,24 @@ export async function probeProvider(name: string): Promise<ProviderHealthReport>
   const timeoutId = setTimeout(() => controller.abort(), 4000);
 
   try {
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+    };
+    if (plainKey) {
+      headers.Authorization = `Bearer ${plainKey}`;
+    }
+
+    const probeModel =
+      isKeyless && provider.name.toLowerCase().includes('pollinations')
+        ? 'openai-fast'
+        : provider.model;
+
     // Lightweight probe using minimal tokens
     const res = await fetch(targetUrl, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${plainKey}`,
-      },
+      headers,
       body: JSON.stringify({
-        model: provider.model,
+        model: probeModel,
         messages: [{ role: 'user', content: 'ping' }],
         max_tokens: 1,
       }),

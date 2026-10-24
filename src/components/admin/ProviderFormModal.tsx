@@ -20,6 +20,49 @@ export interface ProviderFormValues {
 
 const NAME_PATTERN = /^[a-z0-9][a-z0-9_-]{1,48}[a-z0-9]$/;
 
+const PROVIDER_TEMPLATES = [
+  {
+    name: 'huggingface',
+    displayName: 'Hugging Face',
+    apiUrl: 'https://router.huggingface.co/v1',
+    model: 'meta-llama/Llama-3.1-8B-Instruct',
+    hint: 'Get your free token at huggingface.co/settings/tokens',
+    keyless: false,
+  },
+  {
+    name: 'pollinations',
+    displayName: 'Pollinations AI',
+    apiUrl: 'https://text.pollinations.ai/openai',
+    model: 'openai-fast',
+    hint: 'Free & keyless inference',
+    keyless: true,
+  },
+  {
+    name: 'sambanova',
+    displayName: 'SambaNova Cloud',
+    apiUrl: 'https://api.sambanova.ai/v1',
+    model: 'Meta-Llama-3.3-70B-Instruct',
+    hint: 'Free API key from cloud.sambanova.ai',
+    keyless: false,
+  },
+  {
+    name: 'github',
+    displayName: 'GitHub Models',
+    apiUrl: 'https://models.inference.ai.azure.com',
+    model: 'gpt-4o-mini',
+    hint: 'Free with any GitHub personal access token',
+    keyless: false,
+  },
+  {
+    name: 'groq',
+    displayName: 'Groq',
+    apiUrl: 'https://api.groq.com/openai/v1',
+    model: 'llama-3.3-70b-versatile',
+    hint: 'Get free key at console.groq.com',
+    keyless: false,
+  },
+];
+
 export function initialProviderValues(provider: AdminProvider | null): ProviderFormValues {
   return {
     name: provider?.name ?? '',
@@ -84,8 +127,9 @@ export function ProviderFormModal({
       return;
     }
 
+    const isKeyless = name.includes('pollinations') || apiUrl.includes('pollinations');
     const hasKey = values.apiKey.trim().length > 0 || (provider !== null && Boolean(provider?.hasApiKey));
-    if (values.isEnabled && !hasKey) {
+    if (values.isEnabled && !hasKey && !isKeyless) {
       setLocalError(
         'An API key is required to enable this provider. Please enter an API key, or disable the provider to save without one.'
       );
@@ -141,6 +185,36 @@ export function ProviderFormModal({
         {localError || error ? (
           <StatusMessage tone="error">{localError ?? error}</StatusMessage>
         ) : null}
+
+        {!editing && (
+          <div className="rounded-xl border p-2.5 space-y-1.5" style={{ borderColor: 'var(--border-color)', background: 'var(--bg-main)' }}>
+            <span className="text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)] block">
+              Quick Fill Templates
+            </span>
+            <div className="flex flex-wrap gap-1.5">
+              {PROVIDER_TEMPLATES.map((tmpl) => (
+                <button
+                  key={tmpl.name}
+                  type="button"
+                  onClick={() => {
+                    setValues((prev) => ({
+                      ...prev,
+                      name: tmpl.name,
+                      displayName: tmpl.displayName,
+                      apiUrl: tmpl.apiUrl,
+                      model: tmpl.model,
+                      isEnabled: tmpl.keyless ? true : prev.isEnabled,
+                    }));
+                  }}
+                  className="px-2.5 py-1 text-xs font-medium rounded-lg border transition-all hover:border-[#42cf8c] hover:text-[#42cf8c]"
+                  style={{ borderColor: 'var(--border-color)', background: 'var(--bg-surface)' }}
+                >
+                  {tmpl.displayName}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <Field label="Name" htmlFor="provider-name" hint="Lowercase slug used in the registry.">
@@ -301,9 +375,15 @@ export function ProviderFormModal({
               <span className="text-sm font-medium">Enabled</span>
             </div>
             {!values.apiKey.trim() && !(editing && provider?.hasApiKey) ? (
-              <span className="text-[11px]" style={{ color: 'var(--amber-400, #f59e0b)' }}>
-                API key required to enable
-              </span>
+              values.name.includes('pollinations') || values.apiUrl.includes('pollinations') ? (
+                <span className="text-[11px] text-[#42cf8c]">
+                  Keyless provider (no key needed)
+                </span>
+              ) : (
+                <span className="text-[11px]" style={{ color: 'var(--amber-400, #f59e0b)' }}>
+                  API key required to enable
+                </span>
+              )
             ) : null}
           </div>
         </div>

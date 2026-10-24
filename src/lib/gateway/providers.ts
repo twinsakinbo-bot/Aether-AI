@@ -160,6 +160,17 @@ export function baseUrlOf(apiUrl: string | null | undefined): string | null {
   return url;
 }
 
+export function isKeylessProvider(nameOrUrl: string | null | undefined): boolean {
+  if (!nameOrUrl) return false;
+  const s = nameOrUrl.toLowerCase();
+  return (
+    s.includes('pollinations') ||
+    s.includes('localhost') ||
+    s.includes('127.0.0.1') ||
+    s.includes('ollama')
+  );
+}
+
 /**
  * The chat completions endpoint for a provider.
  *
@@ -169,8 +180,18 @@ export function baseUrlOf(apiUrl: string | null | undefined): string | null {
  * is not the conventional one still works.
  */
 export function chatCompletionsUrl(apiUrl: string | null | undefined): string | null {
-  const url = (apiUrl || '').trim().replace(/\/+$/, '');
+  let url = (apiUrl || '').trim().replace(/\/+$/, '');
   if (!url) return null;
+  if (url.includes('pollinations.ai')) {
+    return 'https://text.pollinations.ai/openai/chat/completions';
+  }
+  if (url.includes('huggingface.co')) {
+    if (url.includes('api-inference.huggingface.co')) {
+      url = url.replace('api-inference.huggingface.co', 'router.huggingface.co');
+    }
+    if (!url.includes('/v1')) url = `${url}/v1`;
+    if (url.endsWith('/v1')) return `${url}/chat/completions`;
+  }
   if (/\/chat\/completions$/.test(url)) return url;
   if (url.includes('generativelanguage.googleapis.com')) {
     if (url.endsWith('/openai')) return `${url}/chat/completions`;
@@ -186,8 +207,18 @@ export function chatCompletionsUrl(apiUrl: string | null | undefined): string | 
  * list returns null, and the catalogue simply has nothing from it.
  */
 export function modelsUrl(apiUrl: string | null | undefined): string | null {
-  const url = (apiUrl || '').trim().replace(/\/+$/, '');
+  let url = (apiUrl || '').trim().replace(/\/+$/, '');
   if (!url) return null;
+  if (url.includes('pollinations.ai')) {
+    return 'https://text.pollinations.ai/openai/models';
+  }
+  if (url.includes('huggingface.co')) {
+    if (url.includes('api-inference.huggingface.co')) {
+      url = url.replace('api-inference.huggingface.co', 'router.huggingface.co');
+    }
+    if (!url.includes('/v1')) url = `${url}/v1`;
+    if (url.endsWith('/v1')) return `${url}/models`;
+  }
   if (url.includes('generativelanguage.googleapis.com')) {
     if (url.endsWith('/openai')) return `${url}/models`;
     if (!url.includes('/openai')) return `${url}/openai/models`;
@@ -292,6 +323,22 @@ const ENV_SEEDS: Array<{
     apiUrl: 'https://api.cohere.com/v2/chat',
     model: 'command-r',
     envKey: 'COHERE_API_KEY',
+  },
+  {
+    name: 'huggingface',
+    displayName: 'Hugging Face',
+    type: 'openai-compatible',
+    apiUrl: 'https://router.huggingface.co/v1/chat/completions',
+    model: 'meta-llama/Llama-3.1-8B-Instruct',
+    envKey: 'HUGGINGFACE_API_KEY',
+  },
+  {
+    name: 'pollinations',
+    displayName: 'Pollinations AI',
+    type: 'openai-compatible',
+    apiUrl: 'https://text.pollinations.ai/openai/chat/completions',
+    model: 'openai-fast',
+    envKey: 'POLLINATIONS_API_KEY',
   },
 ];
 
@@ -466,8 +513,9 @@ export async function getEnabledProviders(): Promise<ProviderRecord[]> {
  * no API key, because an unauthenticated provider can only ever fail.
  */
 export function buildProviderClient(row: ProviderRecord): AIProvider | null {
+  const isKeyless = isKeylessProvider(row.name) || isKeylessProvider(row.apiUrl);
   const plainKey = decryptProviderKey(row.apiKey);
-  if (!plainKey || !plainKey.trim()) return null;
+  if (!plainKey?.trim() && !isKeyless) return null;
 
   return new DynamicProvider({
     name: row.name,
@@ -476,7 +524,7 @@ export function buildProviderClient(row: ProviderRecord): AIProvider | null {
     // here rather than at save time. A row that was written before this
     // existed works too.
     apiUrl: chatCompletionsUrl(row.apiUrl) || undefined,
-    apiKey: plainKey,
+    apiKey: plainKey || 'keyless',
     type: row.type,
   });
 }

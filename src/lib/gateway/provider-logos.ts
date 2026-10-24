@@ -38,6 +38,10 @@ const LOBEHUB_ICONS: Record<string, string> = {
   moonshot: 'moonshot',
   minimax: 'minimax',
   zhipu: 'zhipu',
+  huggingface: 'huggingface',
+  hf: 'huggingface',
+  pollinations: 'pollinations',
+  pollinationsai: 'pollinations',
 };
 
 export function extractDomain(urlStr: string | null | undefined): string | null {

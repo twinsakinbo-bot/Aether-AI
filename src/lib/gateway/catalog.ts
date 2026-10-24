@@ -1,6 +1,6 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/db/prisma';
-import { ProviderRecord, getEnabledProviders, modelsUrl } from './providers';
+import { ProviderRecord, getEnabledProviders, modelsUrl, isKeylessProvider } from './providers';
 import {
   fetchPublicModelMetadata,
   lookupKnownModel,
@@ -836,6 +836,8 @@ export interface LiveListing {
    * "unknown model".
    */
   reached: boolean;
+  /** Detailed reason when reached is false */
+  reason?: string;
 }
 
 /**
@@ -845,46 +847,62 @@ export interface LiveListing {
  * than returning an empty list that looks like a provider with nothing.
  */
 export async function fetchLiveModels(row: ProviderRecord): Promise<LiveListing> {
-  if (!row.apiKey) return { models: [], reached: false };
+  const isKeyless = isKeylessProvider(row.name) || isKeylessProvider(row.apiUrl);
+  if (!row.apiKey && !isKeyless) return { models: [], reached: false, reason: 'Missing API key' };
 
   const endpoint = modelsEndpointFor(row);
-  if (!endpoint) return { models: [], reached: false };
+  if (!endpoint) return { models: [], reached: false, reason: 'No models endpoint' };
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 12000);
 
   try {
+    const headers: Record<string, string> = {
+      Accept: 'application/json',
+      'User-Agent': 'Mozilla/5.0 (compatible; AetherGateway/1.0)',
+    };
+    if (row.apiKey) {
+      headers.Authorization = `Bearer ${row.apiKey}`;
+    }
+
     const res = await fetch(endpoint, {
-      headers: {
-        Authorization: `Bearer ${row.apiKey}`,
-        Accept: 'application/json',
-        'User-Agent': 'Mozilla/5.0 (compatible; AetherGateway/1.0)',
-      },
+      headers,
       signal: controller.signal,
       cache: 'no-store',
     });
 
     if (!res.ok) {
       console.warn(`[Gateway] Provider ${row.name} returned ${res.status} for ${endpoint}`);
-      return { models: [], reached: false };
+      const reason =
+        res.status === 401
+          ? '401 Invalid or expired API key'
+          : res.status === 403
+          ? '403 Forbidden'
+          : res.status === 404
+          ? '404 Endpoint not found'
+          : res.status === 429
+          ? '429 Rate limited'
+          : `HTTP ${res.status}`;
+      return { models: [], reached: false, reason };
     }
 
-    const json = (await res.json()) as { data?: LiveModel[]; models?: LiveModel[] };
-    const list = json.data || json.models;
+    const json = (await res.json()) as { data?: LiveModel[]; models?: LiveModel[] } | LiveModel[];
+    const list = Array.isArray(json) ? json : (json?.data || json?.models);
 
     // A body without a model list is not a provider with no models. It is a
     // response the gateway cannot read, and it says nothing about what the
     // provider serves.
     if (!Array.isArray(list)) {
       console.warn(`[Gateway] Provider ${row.name} response has no model list`);
-      return { models: [], reached: false };
+      return { models: [], reached: false, reason: 'Unrecognized JSON model list' };
     }
 
     return { models: list, reached: true };
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : String(err);
     console.warn(`[Gateway] Failed to fetch models from ${row.name}: ${message}`);
-    return { models: [], reached: false };
+    const reason = message.includes('abort') ? 'Connection timed out' : message;
+    return { models: [], reached: false, reason };
   } finally {
     clearTimeout(timeout);
   }
@@ -936,7 +954,9 @@ export interface DiscoveryResult {
  */
 export async function discoverModels(): Promise<DiscoveryResult> {
   const providers = await getEnabledProviders();
-  const unauthenticated = providers.filter((p) => !p.apiKey || !p.apiKey.trim());
+  const unauthenticated = providers.filter(
+    (p) => (!p.apiKey || !p.apiKey.trim()) && !isKeylessProvider(p.name) && !isKeylessProvider(p.apiUrl)
+  );
 
   if (unauthenticated.length > 0) {
     for (const p of unauthenticated) {
@@ -962,7 +982,9 @@ export async function discoverModels(): Promise<DiscoveryResult> {
     }
   }
 
-  const usable = providers.filter((p) => p.apiKey && p.apiKey.trim());
+  const usable = providers.filter(
+    (p) => (p.apiKey && p.apiKey.trim()) || isKeylessProvider(p.name) || isKeylessProvider(p.apiUrl)
+  );
   if (usable.length === 0) {
     return {
       models: [],
@@ -977,7 +999,7 @@ export async function discoverModels(): Promise<DiscoveryResult> {
     Promise.all(
       usable.map(async (row) => {
         const listing = await fetchLiveModels(row);
-        return { row, models: listing.models, reached: listing.reached };
+        return { row, models: listing.models, reached: listing.reached, reason: listing.reason };
       })
     ),
     fetchPublicModelMetadata(),
@@ -1168,11 +1190,12 @@ export async function discoverModels(): Promise<DiscoveryResult> {
     answeredProviders: results.filter((r) => r.reached).map((r) => r.row.id),
     failedProviders: results.filter((r) => !r.reached).map((r) => r.row.id),
     unauthenticatedProviders: unauthenticated.map((p) => p.name),
-    perProvider: results.map(({ row, models, reached }) => ({
+    perProvider: results.map(({ row, models, reached, reason }) => ({
       name: row.name,
       listed: models.length,
       serving: [...bySignature.values()].filter((m) => m.providerId === row.id).length,
       reachable: reached,
+      reason,
     })),
   };
 }
@@ -1386,6 +1409,8 @@ export interface ProviderSyncReport {
   serving: number;
   /** Whether the provider answered at all. */
   reachable: boolean;
+  /** Detailed reason why provider was not reached or failed */
+  reason?: string;
 }
 
 /**

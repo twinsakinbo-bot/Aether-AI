@@ -11,6 +11,7 @@ interface ProviderReport {
   listed: number;
   serving: number;
   reachable: boolean;
+  reason?: string;
 }
 
 interface SyncResult {
@@ -106,7 +107,9 @@ export function CatalogSyncButton() {
                       {row.serving} of {row.listed} served
                     </>
                   ) : (
-                    'could not be reached'
+                    <span className="text-amber-400 font-mono text-[10px]">
+                      {row.reason || 'could not be reached'}
+                    </span>
                   )}
                 </span>
               </li>
