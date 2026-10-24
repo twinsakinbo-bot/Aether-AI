@@ -25,7 +25,47 @@ export interface CreatedApiKey {
   /** The plaintext key. Returned once and never recoverable afterwards. */
   plaintext: string;
   keyPrefix: string;
+  planOverride?: string | null;
   createdAt: Date;
+}
+
+export interface KeyPlanDetails {
+  planSlug: string | null;
+  budgetTokens: number | null;
+}
+
+/**
+ * Parses stored planOverride into plan slug and monthly token budget (if configured).
+ * Formats supported:
+ *   "budget:5000000"
+ *   "pro:budget:5000000"
+ *   "starter"
+ */
+export function parsePlanOverride(raw: string | null | undefined): KeyPlanDetails {
+  if (!raw) return { planSlug: null, budgetTokens: null };
+  const str = raw.trim();
+  if (str.startsWith('budget:')) {
+    const num = parseInt(str.slice('budget:'.length), 10);
+    return { planSlug: null, budgetTokens: Number.isFinite(num) && num > 0 ? num : null };
+  }
+  const match = str.match(/^(.*?):budget:(\d+)$/);
+  if (match) {
+    const num = parseInt(match[2], 10);
+    return {
+      planSlug: match[1] || null,
+      budgetTokens: Number.isFinite(num) && num > 0 ? num : null,
+    };
+  }
+  return { planSlug: str, budgetTokens: null };
+}
+
+export function formatPlanOverride(plan?: string | null, budgetTokens?: number | null): string | null {
+  const p = plan?.trim() || null;
+  const b = budgetTokens && budgetTokens > 0 ? budgetTokens : null;
+  if (!p && !b) return null;
+  if (!p && b) return `budget:${b}`;
+  if (p && !b) return p;
+  return `${p}:budget:${b}`;
 }
 
 function hashKey(plaintext: string): string {
@@ -51,10 +91,16 @@ function safeEqualHex(a: string, b: string): boolean {
 export async function createApiKey(
   userId: string,
   name: string,
-  planOverride?: string | null
+  planOverride?: string | null,
+  budgetTokens?: number | null
 ): Promise<CreatedApiKey> {
   const secret = randomBytes(SECRET_BYTES).toString('base64url');
   const plaintext = `${KEY_PREFIX}${secret}`;
+
+  let finalOverride = planOverride?.trim() || null;
+  if (budgetTokens && budgetTokens > 0) {
+    finalOverride = formatPlanOverride(finalOverride, budgetTokens);
+  }
 
   const record = await prisma.apiKey.create({
     data: {
@@ -62,9 +108,9 @@ export async function createApiKey(
       name: name.trim().slice(0, 80) || 'Default key',
       keyHash: hashKey(plaintext),
       keyPrefix: `${KEY_PREFIX}${secret.slice(0, 8)}`,
-      planOverride: planOverride?.trim() || null,
+      planOverride: finalOverride,
     },
-    select: { id: true, name: true, keyPrefix: true, createdAt: true },
+    select: { id: true, name: true, keyPrefix: true, planOverride: true, createdAt: true },
   });
 
   return { ...record, plaintext };

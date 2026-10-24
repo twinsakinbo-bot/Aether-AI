@@ -23,9 +23,19 @@ function circuitKey(modelId: string, providerName: string): string {
 
 function isCoolingDown(modelId: string, providerName: string): boolean {
   const state = circuitBreaker.get(circuitKey(modelId, providerName));
-  if (!state) return false;
-  if (Date.now() >= state.cooldownUntil) return false;
-  return true;
+  if (state && Date.now() < state.cooldownUntil) return true;
+  const wildcard = circuitBreaker.get(circuitKey('*', providerName));
+  if (wildcard && Date.now() < wildcard.cooldownUntil) return true;
+  return false;
+}
+
+export function markProviderCircuitCooldown(providerName: string, cooldownMs = CIRCUIT_COOLDOWN_MS): void {
+  const now = Date.now();
+  circuitBreaker.set(circuitKey('*', providerName), {
+    failures: CIRCUIT_THRESHOLD,
+    lastFailureAt: now,
+    cooldownUntil: now + cooldownMs,
+  });
 }
 
 function recordCircuitSuccess(modelId: string, providerName: string): void {

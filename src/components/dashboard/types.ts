@@ -24,6 +24,7 @@ export interface CreatedApiKey {
   keyPrefix: string;
   createdAt: string;
   key: string;
+  planOverride?: string | null;
 }
 
 /**

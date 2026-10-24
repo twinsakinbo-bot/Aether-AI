@@ -191,10 +191,14 @@ export async function fetchApiKeys(token: string): Promise<ApiKeyRecord[]> {
  *
  * This is the only moment the secret exists outside the server that made it.
  */
-export async function createApiKey(token: string, name: string): Promise<CreatedApiKey> {
+export async function createApiKey(
+  token: string,
+  name: string,
+  budgetTokens?: number | null
+): Promise<CreatedApiKey> {
   const data = await apiRequest<unknown>('/api/keys', token, {
     method: 'POST',
-    body: JSON.stringify({ name }),
+    body: JSON.stringify({ name, budgetTokens: budgetTokens || null }),
   });
   const raw = isRecord(data) ? data : {};
   return {
@@ -202,6 +206,7 @@ export async function createApiKey(token: string, name: string): Promise<Created
     name: readString(raw.name),
     keyPrefix: readString(raw.keyPrefix),
     createdAt: readString(raw.createdAt),
+    planOverride: readNullableString(raw.planOverride),
     key: readString(raw.key),
   };
 }

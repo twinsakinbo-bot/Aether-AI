@@ -11,6 +11,26 @@ import { WarningNote } from './CodeBlock';
 import { useDashboardSession } from './DashboardSessionProvider';
 import type { ApiKeyRecord, CreatedApiKey } from './types';
 
+function parseBudgetFromOverride(override: string | null): number | null {
+  if (!override) return null;
+  if (override.startsWith('budget:')) {
+    const num = parseInt(override.slice('budget:'.length), 10);
+    return Number.isFinite(num) && num > 0 ? num : null;
+  }
+  const match = override.match(/:budget:(\d+)/);
+  if (match) {
+    const num = parseInt(match[1], 10);
+    return Number.isFinite(num) && num > 0 ? num : null;
+  }
+  return null;
+}
+
+function formatBudgetText(budget: number | null): string {
+  if (!budget) return 'Account limit';
+  if (budget >= 1_000_000) return `${budget / 1_000_000}M / mo`;
+  return `${budget.toLocaleString()} / mo`;
+}
+
 /**
  * API key management.
  *
@@ -26,6 +46,7 @@ export function ApiKeysManager() {
   const [error, setError] = useState<string | null>(null);
 
   const [name, setName] = useState('');
+  const [budgetOption, setBudgetOption] = useState<string>('0');
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
 
@@ -60,9 +81,11 @@ export function ApiKeysManager() {
     setCreating(true);
     setCreateError(null);
     try {
-      const result = await createApiKey(token, name.trim());
+      const budgetNum = budgetOption !== '0' ? parseInt(budgetOption, 10) : null;
+      const result = await createApiKey(token, name.trim(), budgetNum);
       setCreated(result);
       setName('');
+      setBudgetOption('0');
       await load();
     } catch (err: unknown) {
       setCreateError(err instanceof Error ? err.message : 'The key could not be created.');
@@ -185,19 +208,41 @@ export function ApiKeysManager() {
               color: 'var(--text-primary)',
             }}
           />
-          <button
-            type="submit"
-            disabled={creating}
-            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium transition-all hover:brightness-110 disabled:opacity-60"
-            style={{ background: 'var(--accent)', color: 'var(--accent-contrast)' }}
-          >
-            {creating ? (
-              <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-            ) : (
-              <Plus className="w-4 h-4" aria-hidden="true" />
-            )}
-            Create key
-          </button>
+          <div className="flex items-center gap-2">
+            <label htmlFor="key-budget" className="sr-only">
+              Monthly token budget
+            </label>
+            <select
+              id="key-budget"
+              value={budgetOption}
+              onChange={(e) => setBudgetOption(e.target.value)}
+              className="rounded-xl border px-3 py-2.5 text-xs outline-none transition-colors cursor-pointer"
+              style={{
+                borderColor: 'var(--border-color)',
+                background: 'var(--bg-elevated)',
+                color: 'var(--text-primary)',
+              }}
+            >
+              <option value="0">No limit (Account ceiling)</option>
+              <option value="1000000">1M tokens / mo</option>
+              <option value="5000000">5M tokens / mo</option>
+              <option value="10000000">10M tokens / mo</option>
+              <option value="25000000">25M tokens / mo</option>
+            </select>
+            <button
+              type="submit"
+              disabled={creating}
+              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium transition-all hover:brightness-110 disabled:opacity-60 whitespace-nowrap"
+              style={{ background: 'var(--accent)', color: 'var(--accent-contrast)' }}
+            >
+              {creating ? (
+                <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+              ) : (
+                <Plus className="w-4 h-4" aria-hidden="true" />
+              )}
+              Create key
+            </button>
+          </div>
         </form>
 
         {createError && (
@@ -271,6 +316,7 @@ export function ApiKeysManager() {
                   <tr style={{ color: 'var(--text-muted)' }}>
                     <th className="text-left text-[10px] font-mono uppercase tracking-wider pb-3">Name</th>
                     <th className="text-left text-[10px] font-mono uppercase tracking-wider pb-3">Prefix</th>
+                    <th className="text-left text-[10px] font-mono uppercase tracking-wider pb-3">Budget cap</th>
                     <th className="text-left text-[10px] font-mono uppercase tracking-wider pb-3">Created</th>
                     <th className="text-left text-[10px] font-mono uppercase tracking-wider pb-3">Last used</th>
                     <th className="text-right text-[10px] font-mono uppercase tracking-wider pb-3">Requests</th>
@@ -279,83 +325,118 @@ export function ApiKeysManager() {
                   </tr>
                 </thead>
                 <tbody>
-                  {keys.map((key) => (
-                    <tr key={key.id} style={{ borderTop: '1px solid var(--border-subtle)' }}>
-                      <td className="py-3 pr-4 font-medium">{key.name}</td>
-                      <td className="py-3 pr-4 font-mono text-xs" style={{ color: 'var(--text-secondary)' }}>
-                        {key.keyPrefix}
-                      </td>
-                      <td className="py-3 pr-4 text-xs" style={{ color: 'var(--text-secondary)' }}>
-                        {formatDay(key.createdAt.slice(0, 10))}
-                      </td>
-                      <td className="py-3 pr-4 text-xs" style={{ color: 'var(--text-secondary)' }}>
-                        {formatRelativeTime(key.lastUsedAt)}
-                      </td>
-                      <td className="py-3 pr-4 text-right text-xs tabular-nums" style={{ color: 'var(--text-secondary)' }}>
-                        {formatNumber(key._count.requests)}
-                      </td>
-                      <td className="py-3 pr-4">
-                        <KeyStateBadge revoked={Boolean(key.revokedAt)} />
-                      </td>
-                      <td className="py-3 text-right">
-                        {key.revokedAt ? (
-                          <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                            Revoked
-                          </span>
-                        ) : confirmRevokeId === key.id ? (
-                          <span className="inline-flex items-center gap-2">
+                  {keys.map((key) => {
+                    const budget = parseBudgetFromOverride(key.planOverride);
+                    return (
+                      <tr key={key.id} style={{ borderTop: '1px solid var(--border-subtle)' }}>
+                        <td className="py-3 pr-4 font-medium">{key.name}</td>
+                        <td className="py-3 pr-4 font-mono text-xs" style={{ color: 'var(--text-secondary)' }}>
+                          {key.keyPrefix}
+                        </td>
+                        <td className="py-3 pr-4 text-xs">
+                          {budget ? (
+                            <span
+                              className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-mono border"
+                              style={{
+                                borderColor: 'var(--border-color)',
+                                background: 'var(--bg-elevated)',
+                                color: 'var(--accent)',
+                              }}
+                            >
+                              {formatBudgetText(budget)}
+                            </span>
+                          ) : (
+                            <span style={{ color: 'var(--text-muted)' }}>Account limit</span>
+                          )}
+                        </td>
+                        <td className="py-3 pr-4 text-xs" style={{ color: 'var(--text-secondary)' }}>
+                          {formatDay(key.createdAt.slice(0, 10))}
+                        </td>
+                        <td className="py-3 pr-4 text-xs" style={{ color: 'var(--text-secondary)' }}>
+                          {formatRelativeTime(key.lastUsedAt)}
+                        </td>
+                        <td className="py-3 pr-4 text-right text-xs tabular-nums" style={{ color: 'var(--text-secondary)' }}>
+                          {formatNumber(key._count.requests)}
+                        </td>
+                        <td className="py-3 pr-4">
+                          <KeyStateBadge revoked={Boolean(key.revokedAt)} />
+                        </td>
+                        <td className="py-3 text-right">
+                          {key.revokedAt ? (
+                            <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                              Revoked
+                            </span>
+                          ) : confirmRevokeId === key.id ? (
+                            <span className="inline-flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => setConfirmRevokeId(null)}
+                                className="px-2.5 py-1 rounded-lg border text-[11px] font-medium transition-colors"
+                                style={{ borderColor: 'var(--border-color)', color: 'var(--text-secondary)' }}
+                              >
+                                Cancel
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void handleRevoke(key.id)}
+                                disabled={revokingId === key.id}
+                                className="px-2.5 py-1 rounded-lg text-[11px] font-medium text-white bg-rose-600 hover:bg-rose-500 disabled:opacity-60"
+                              >
+                                {revokingId === key.id ? 'Revoking' : 'Revoke key'}
+                              </button>
+                            </span>
+                          ) : (
                             <button
                               type="button"
-                              onClick={() => setConfirmRevokeId(null)}
-                              className="px-2.5 py-1 rounded-lg border text-[11px] font-medium transition-colors"
+                              onClick={() => setConfirmRevokeId(key.id)}
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-medium transition-colors hover:opacity-80"
                               style={{ borderColor: 'var(--border-color)', color: 'var(--text-secondary)' }}
                             >
-                              Cancel
+                              <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                              Revoke key
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => void handleRevoke(key.id)}
-                              disabled={revokingId === key.id}
-                              className="px-2.5 py-1 rounded-lg text-[11px] font-medium text-white bg-rose-600 hover:bg-rose-500 disabled:opacity-60"
-                            >
-                              {revokingId === key.id ? 'Revoking' : 'Revoke key'}
-                            </button>
-                          </span>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => setConfirmRevokeId(key.id)}
-                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-medium transition-colors hover:opacity-80"
-                            style={{ borderColor: 'var(--border-color)', color: 'var(--text-secondary)' }}
-                          >
-                            <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                            Revoke key
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
 
             {/* mobile cards */}
             <ul className="md:hidden space-y-3">
-              {keys.map((key) => (
-                <li
-                  key={key.id}
-                  className="rounded-xl border p-4"
-                  style={{ borderColor: 'var(--border-color)' }}
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <p className="font-medium truncate">{key.name}</p>
-                      <p className="font-mono text-xs mt-0.5" style={{ color: 'var(--text-secondary)' }}>
-                        {key.keyPrefix}
-                      </p>
+              {keys.map((key) => {
+                const budget = parseBudgetFromOverride(key.planOverride);
+                return (
+                  <li
+                    key={key.id}
+                    className="rounded-xl border p-4"
+                    style={{ borderColor: 'var(--border-color)' }}
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <p className="font-medium truncate">{key.name}</p>
+                          {budget && (
+                            <span
+                              className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-mono border"
+                              style={{
+                                borderColor: 'var(--border-color)',
+                                background: 'var(--bg-elevated)',
+                                color: 'var(--accent)',
+                              }}
+                            >
+                              {formatBudgetText(budget)}
+                            </span>
+                          )}
+                        </div>
+                        <p className="font-mono text-xs mt-0.5" style={{ color: 'var(--text-secondary)' }}>
+                          {key.keyPrefix}
+                        </p>
+                      </div>
+                      <KeyStateBadge revoked={Boolean(key.revokedAt)} />
                     </div>
-                    <KeyStateBadge revoked={Boolean(key.revokedAt)} />
-                  </div>
 
                   <dl className="grid grid-cols-3 gap-2 mt-3 text-xs">
                     <div>
@@ -415,7 +496,8 @@ export function ApiKeysManager() {
                     )}
                   </div>
                 </li>
-              ))}
+              );
+            })}
             </ul>
           </>
         )}

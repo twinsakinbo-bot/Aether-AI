@@ -38,7 +38,7 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  let body: { name?: string };
+  let body: { name?: string; budgetTokens?: number | null };
   try {
     body = await req.json();
   } catch {
@@ -50,8 +50,13 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'That key name is too long.' }, { status: 400 });
   }
 
+  const budgetTokens =
+    typeof body.budgetTokens === 'number' && Number.isFinite(body.budgetTokens) && body.budgetTokens > 0
+      ? Math.floor(body.budgetTokens)
+      : null;
+
   try {
-    const created = await createApiKey(session.userId, name || 'Default key');
+    const created = await createApiKey(session.userId, name || 'Default key', null, budgetTokens);
     return NextResponse.json(
       {
         data: {
@@ -59,6 +64,7 @@ export async function POST(req: NextRequest) {
           name: created.name,
           keyPrefix: created.keyPrefix,
           createdAt: created.createdAt,
+          planOverride: created.planOverride,
           // Shown once. It is not stored anywhere in plaintext.
           key: created.plaintext,
         },

@@ -1,0 +1,194 @@
+import { prisma } from '@/lib/db/prisma';
+import { getEnabledProviders, decryptProviderKey, chatCompletionsUrl } from './providers';
+import { markProviderCircuitCooldown } from './router';
+
+export interface ProviderHealthReport {
+  name: string;
+  displayName: string;
+  status: 'HEALTHY' | 'DEGRADED' | 'DOWN';
+  latencyMs: number;
+  statusCode: number | null;
+  checkedAt: string;
+  errorMessage?: string;
+}
+
+const probeCache = new Map<string, ProviderHealthReport>();
+let lastGlobalProbeAt = 0;
+const PROBE_TTL_MS = 45_000; // 45 seconds
+
+/**
+ * Probes an individual provider's chat completions endpoint with a 3.5s timeout.
+ */
+export async function probeProvider(name: string): Promise<ProviderHealthReport> {
+  const cached = probeCache.get(name);
+  if (cached && Date.now() - new Date(cached.checkedAt).getTime() < PROBE_TTL_MS) {
+    return cached;
+  }
+
+  const provider = await prisma.provider.findUnique({
+    where: { name },
+    select: {
+      id: true,
+      name: true,
+      displayName: true,
+      apiUrl: true,
+      model: true,
+      apiKey: true,
+      isEnabled: true,
+    },
+  });
+
+  if (!provider || !provider.isEnabled) {
+    const report: ProviderHealthReport = {
+      name,
+      displayName: provider?.displayName || name,
+      status: 'DOWN',
+      latencyMs: 0,
+      statusCode: null,
+      checkedAt: new Date().toISOString(),
+      errorMessage: 'Provider is disabled or not configured.',
+    };
+    probeCache.set(name, report);
+    return report;
+  }
+
+  const plainKey = decryptProviderKey(provider.apiKey);
+  if (!plainKey) {
+    const report: ProviderHealthReport = {
+      name,
+      displayName: provider.displayName,
+      status: 'DOWN',
+      latencyMs: 0,
+      statusCode: null,
+      checkedAt: new Date().toISOString(),
+      errorMessage: 'Provider API key is missing or unauthenticated.',
+    };
+    probeCache.set(name, report);
+    return report;
+  }
+
+  const targetUrl = chatCompletionsUrl(provider.apiUrl);
+  if (!targetUrl) {
+    const report: ProviderHealthReport = {
+      name,
+      displayName: provider.displayName,
+      status: 'DOWN',
+      latencyMs: 0,
+      statusCode: null,
+      checkedAt: new Date().toISOString(),
+      errorMessage: 'Invalid API URL configuration.',
+    };
+    probeCache.set(name, report);
+    return report;
+  }
+
+  const startedAt = Date.now();
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 4000);
+
+  try {
+    // Lightweight probe using minimal tokens
+    const res = await fetch(targetUrl, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${plainKey}`,
+      },
+      body: JSON.stringify({
+        model: provider.model,
+        messages: [{ role: 'user', content: 'ping' }],
+        max_tokens: 1,
+      }),
+      signal: controller.signal,
+    });
+
+    clearTimeout(timeoutId);
+    const latencyMs = Date.now() - startedAt;
+
+    let status: 'HEALTHY' | 'DEGRADED' | 'DOWN' = 'HEALTHY';
+    if (res.status >= 500) status = 'DOWN';
+    else if (res.status === 429 || latencyMs > 2500) status = 'DEGRADED';
+    else if (!res.ok && res.status !== 400) status = 'DOWN';
+
+    if (status === 'DOWN') {
+      markProviderCircuitCooldown(provider.name, 60_000);
+    } else if (status === 'DEGRADED') {
+      markProviderCircuitCooldown(provider.name, 30_000);
+    }
+
+    const report: ProviderHealthReport = {
+      name: provider.name,
+      displayName: provider.displayName,
+      status,
+      latencyMs,
+      statusCode: res.status,
+      checkedAt: new Date().toISOString(),
+    };
+
+    probeCache.set(name, report);
+    return report;
+  } catch (err: unknown) {
+    clearTimeout(timeoutId);
+    const latencyMs = Date.now() - startedAt;
+    const isTimeout = (err as Error).name === 'AbortError';
+
+    const report: ProviderHealthReport = {
+      name: provider.name,
+      displayName: provider.displayName,
+      status: isTimeout ? 'DEGRADED' : 'DOWN',
+      latencyMs,
+      statusCode: isTimeout ? 408 : 503,
+      checkedAt: new Date().toISOString(),
+      errorMessage: isTimeout ? 'Probe timed out after 4000ms' : (err as Error).message,
+    };
+
+    markProviderCircuitCooldown(provider.name, isTimeout ? 30_000 : 60_000);
+
+    probeCache.set(name, report);
+    return report;
+  }
+}
+
+/**
+ * Runs a probe across all enabled providers and caches their health metrics.
+ */
+export async function runGlobalHealthProbe(): Promise<ProviderHealthReport[]> {
+  const providers = await getEnabledProviders();
+  const reports = await Promise.all(providers.map((p) => probeProvider(p.name)));
+  lastGlobalProbeAt = Date.now();
+  return reports;
+}
+
+/**
+ * Returns the latest health reports from memory or initiates a fresh background probe.
+ */
+export async function getProviderHealthStatus(): Promise<{
+  reports: ProviderHealthReport[];
+  healthyCount: number;
+  total: number;
+}> {
+  if (Date.now() - lastGlobalProbeAt > PROBE_TTL_MS) {
+    void runGlobalHealthProbe();
+  }
+
+  const providers = await getEnabledProviders();
+  const reports = providers.map((p) => {
+    return (
+      probeCache.get(p.name) || {
+        name: p.name,
+        displayName: p.displayName,
+        status: 'HEALTHY' as const,
+        latencyMs: 0,
+        statusCode: 200,
+        checkedAt: new Date().toISOString(),
+      }
+    );
+  });
+
+  const healthyCount = reports.filter((r) => r.status === 'HEALTHY').length;
+  return {
+    reports,
+    healthyCount,
+    total: reports.length,
+  };
+}

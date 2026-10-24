@@ -336,7 +336,7 @@ export async function getQuota(userId: string, planSlug: string): Promise<Gatewa
 }
 
 /** Which ceiling a request ran into. */
-export type QuotaLimit = 'monthly' | 'daily' | 'signup';
+export type QuotaLimit = 'monthly' | 'daily' | 'signup' | 'key_budget';
 
 /**
  * Checks whether a user may spend roughly `estimatedTokens` more tokens.
@@ -348,8 +348,12 @@ export type QuotaLimit = 'monthly' | 'daily' | 'signup';
 export async function checkQuota(
   userId: string,
   planSlug: string,
-  estimatedTokens: number
-): Promise<{ allowed: boolean; quota: GatewayQuota; limit?: QuotaLimit }> {
+  estimatedTokens: number,
+  options?: {
+    apiKeyId?: string;
+    keyBudgetTokens?: number | null;
+  }
+): Promise<{ allowed: boolean; quota: GatewayQuota; limit?: QuotaLimit; keyBudgetUsed?: number }> {
   const quota = await getQuota(userId, planSlug);
 
   // Tokens are the only limit. The number of calls is a statistic, not a
@@ -372,6 +376,26 @@ export async function checkQuota(
   if (!monthly) return { allowed: false, quota, limit: 'monthly' };
   if (!daily) return { allowed: false, quota, limit: 'daily' };
   if (!signup) return { allowed: false, quota, limit: 'signup' };
+
+  // If this individual API key has a monthly token cap/budget configured, enforce it.
+  if (options?.apiKeyId && options.keyBudgetTokens && options.keyBudgetTokens > 0) {
+    const start = monthStart();
+    try {
+      const keyAgg = await prisma.gatewayRequest.aggregate({
+        where: {
+          apiKeyId: options.apiKeyId,
+          createdAt: { gte: new Date(`${start}T00:00:00.000Z`) },
+        },
+        _sum: { totalTokens: true },
+      });
+      const keyUsed = keyAgg._sum.totalTokens ?? 0;
+      if (keyUsed + estimatedTokens > options.keyBudgetTokens) {
+        return { allowed: false, quota, limit: 'key_budget', keyBudgetUsed: keyUsed };
+      }
+    } catch {
+      // Fail open on key budget query errors so inference isn't blocked by metric read hiccups.
+    }
+  }
 
   return { allowed: true, quota };
 }

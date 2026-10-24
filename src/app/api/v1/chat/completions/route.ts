@@ -9,10 +9,16 @@ import {
   ResolvedModel,
 } from '@/lib/gateway/router';
 import { checkQuota, estimateRequestTokens, planCanUsePaidModels, rateLimitsFor, recordRequest, userHasWalletBalance } from '@/lib/gateway/usage';
-import { touchApiKey } from '@/lib/gateway/keys';
+import { touchApiKey, parsePlanOverride } from '@/lib/gateway/keys';
 import { resolvePlanId } from '@/lib/billing/plans';
 import { getClientIp, checkRateLimit } from '@/lib/security/rate-limiter';
-import { Message } from '@/lib/ai/types';
+import { Message, AIResponse } from '@/lib/ai/types';
+import {
+  buildPromptFingerprint,
+  isCacheableRequest,
+  getCachedPromptResponse,
+  storeCachedPromptResponse,
+} from '@/lib/gateway/prompt-cache';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -137,7 +143,8 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const plan = resolvePlanId(client.planOverride || client.user.plan || 'free');
+  const { planSlug: overridePlan, budgetTokens: keyBudget } = parsePlanOverride(client.planOverride);
+  const plan = resolvePlanId(overridePlan || client.user.plan || 'free');
 
   // The rate limit belongs to the plan, and it is keyed on the key rather
   // than the address, so one account cannot reset its limit by changing
@@ -254,29 +261,33 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  // Enforce the plan's token ceiling before spending anything.
+  // Enforce the plan's token ceiling and any key-level budget before spending anything.
   const estimate = estimateRequestTokens(body.messages as Array<{ content?: unknown }>);
-  const { allowed, quota, limit } = await checkQuota(client.userId, plan, estimate);
+  const { allowed, quota, limit } = await checkQuota(client.userId, plan, estimate, {
+    apiKeyId: client.id,
+    keyBudgetTokens: keyBudget,
+  });
 
   if (!allowed) {
     // Which ceiling was hit decides what the caller is told. A monthly
-    // allowance and a daily ceiling are different problems with different
-    // answers.
+    // allowance, daily ceiling, or key-level spending budget are different problems.
     const message =
-      limit === 'daily'
-        ? 'You have used today\'s token allowance for this plan. It resets at midnight UTC.'
-        : limit === 'signup'
-          ? 'You have used the tokens your account was given when you signed up. Choose a plan to keep going.'
-          : quota.remainingTokens !== null && quota.remainingTokens <= 0
-            ? 'Your monthly token allowance for this plan is used up.'
-            : 'This request would exceed your monthly token allowance.';
+      limit === 'key_budget'
+        ? `This API key has exceeded its monthly token budget (${keyBudget ? keyBudget.toLocaleString() : 'set'} tokens). Adjust or create a new key.`
+        : limit === 'daily'
+          ? 'You have used today\'s token allowance for this plan. It resets at midnight UTC.'
+          : limit === 'signup'
+            ? 'You have used the tokens your account was given when you signed up. Choose a plan to keep going.'
+            : quota.remainingTokens !== null && quota.remainingTokens <= 0
+              ? 'Your monthly token allowance for this plan is used up.'
+              : 'This request would exceed your monthly token allowance.';
 
     return NextResponse.json(
       {
         error: {
           message,
           type: 'insufficient_quota',
-          code: 'insufficient_quota',
+          code: limit === 'key_budget' ? 'key_budget_exceeded' : 'insufficient_quota',
           limit: limit ?? 'monthly',
         },
         usage: {
@@ -290,6 +301,7 @@ export async function POST(req: NextRequest) {
           signup_tokens: quota.signupTokens,
           signup_used_tokens: quota.signupUsedTokens,
           remaining_signup_tokens: quota.remainingSignupTokens,
+          ...(keyBudget ? { key_budget_tokens: keyBudget } : {}),
         },
       },
       { status: 402 }
@@ -319,6 +331,29 @@ export async function POST(req: NextRequest) {
 
   void touchApiKey(client.id);
 
+  const canCache = isCacheableRequest({
+    temperature: options.temperature,
+    cache: (body as { cache?: boolean }).cache,
+  });
+  const cacheKey = canCache
+    ? buildPromptFingerprint(model.slug, messages, {
+        temperature: options.temperature,
+        maxTokens: options.maxTokens,
+        tools: options.tools,
+        responseFormat: options.responseFormat,
+      })
+    : null;
+
+  if (cacheKey) {
+    const cached = getCachedPromptResponse(cacheKey);
+    if (cached) {
+      if (body.stream) {
+        return streamCachedResponse({ client, model, cached, plan });
+      }
+      return serveCachedResponse({ client, model, cached });
+    }
+  }
+
   if (body.stream) {
     return streamResponse({
       req,
@@ -328,6 +363,7 @@ export async function POST(req: NextRequest) {
       options,
       plan,
       substituted,
+      cacheKey,
     });
   }
 
@@ -337,6 +373,14 @@ export async function POST(req: NextRequest) {
     const outcome = await routeGenerate(model, messages, options);
     const latencyMs = Date.now() - startedAt;
     const usage = outcome.response.usage || {};
+
+    if (cacheKey && outcome.response.content) {
+      storeCachedPromptResponse(cacheKey, {
+        response: outcome.response,
+        provider: outcome.provider,
+        model: outcome.model,
+      });
+    }
 
     await recordRequest({
       userId: client.userId,
@@ -387,12 +431,8 @@ export async function POST(req: NextRequest) {
       },
       {
         headers: {
-          // The substitute flag is worth sending: it tells a caller that a
-          // different model answered than the one they asked for. The backend
-          // that served it is not, because the backends are ours and a
-          // catalogue that names them is a catalogue that tells a competitor
-          // where to buy.
           'x-aether-substitute': outcome.substitute ? '1' : '0',
+          'x-aether-cache': 'MISS',
         },
       }
     );
@@ -434,6 +474,165 @@ export async function POST(req: NextRequest) {
   }
 }
 
+/** Serves an immediate cached response without calling upstream models. */
+function serveCachedResponse({
+  client,
+  model,
+  cached,
+}: {
+  client: { id: string; userId: string };
+  model: ResolvedModel;
+  cached: { response: AIResponse; provider: string; model: string };
+}) {
+  const usage = cached.response.usage || {};
+  const promptTokens = usage.inputTokens ?? 0;
+  const completionTokens = usage.outputTokens ?? 0;
+  const totalTokens = usage.totalTokens ?? promptTokens + completionTokens;
+
+  void recordRequest({
+    userId: client.userId,
+    apiKeyId: client.id,
+    modelSlug: model.slug,
+    provider: cached.provider,
+    upstreamModel: cached.model,
+    status: 'SUCCESS',
+    statusCode: 200,
+    latencyMs: 1,
+    inputTokens: promptTokens,
+    outputTokens: completionTokens,
+    totalTokens,
+    fallbackTriggered: false,
+    endpoint: '/api/v1/chat/completions',
+  });
+
+  return NextResponse.json(
+    {
+      id: `aether-${crypto.randomUUID()}`,
+      object: 'chat.completion',
+      created: Math.floor(Date.now() / 1000),
+      model: model.slug,
+      choices: [
+        {
+          index: 0,
+          message: {
+            role: 'assistant',
+            content: cached.response.content,
+            ...(cached.response.toolCalls?.length
+              ? {
+                  tool_calls: cached.response.toolCalls.map((tc) => ({
+                    id: `call_${crypto.randomUUID().slice(0, 8)}`,
+                    type: 'function',
+                    function: { name: tc.name, arguments: tc.arguments },
+                  })),
+                }
+              : {}),
+          },
+          finish_reason: cached.response.finishReason || 'stop',
+        },
+      ],
+      usage: {
+        prompt_tokens: promptTokens,
+        completion_tokens: completionTokens,
+        total_tokens: totalTokens,
+      },
+    },
+    {
+      headers: {
+        'x-aether-substitute': '0',
+        'x-aether-cache': 'HIT',
+      },
+    }
+  );
+}
+
+/** Streams a cached response immediately via SSE chunks. */
+function streamCachedResponse({
+  client,
+  model,
+  cached,
+  plan,
+}: {
+  client: { id: string; userId: string };
+  model: ResolvedModel;
+  cached: { response: AIResponse; provider: string; model: string };
+  plan: string;
+}) {
+  const encoder = new TextEncoder();
+  const completionId = `aether-${crypto.randomUUID()}`;
+  const usage = cached.response.usage || {};
+  const promptTokens = usage.inputTokens ?? 0;
+  const completionTokens = usage.outputTokens ?? 0;
+  const totalTokens = usage.totalTokens ?? promptTokens + completionTokens;
+
+  const stream = new ReadableStream({
+    start(controller) {
+      const send = (payload: unknown) => {
+        controller.enqueue(encoder.encode(`data: ${JSON.stringify(payload)}\n\n`));
+      };
+
+      const chunk = (delta: Record<string, unknown>, finishReason: string | null = null) => ({
+        id: completionId,
+        object: 'chat.completion.chunk',
+        created: Math.floor(Date.now() / 1000),
+        model: model.slug,
+        choices: [{ index: 0, delta, finish_reason: finishReason }],
+      });
+
+      if (cached.response.content) {
+        send(chunk({ content: cached.response.content }));
+      }
+      send(chunk({}, cached.response.finishReason || 'stop'));
+
+      send({
+        id: completionId,
+        object: 'chat.completion.chunk',
+        created: Math.floor(Date.now() / 1000),
+        model: model.slug,
+        choices: [],
+        usage: {
+          prompt_tokens: promptTokens,
+          completion_tokens: completionTokens,
+          total_tokens: totalTokens,
+        },
+        aether: {
+          substitute: false,
+          cached: true,
+        },
+      });
+
+      controller.enqueue(encoder.encode('data: [DONE]\n\n'));
+      controller.close();
+
+      void recordRequest({
+        userId: client.userId,
+        apiKeyId: client.id,
+        modelSlug: model.slug,
+        provider: cached.provider,
+        upstreamModel: cached.model,
+        status: 'SUCCESS',
+        statusCode: 200,
+        latencyMs: 1,
+        inputTokens: promptTokens,
+        outputTokens: completionTokens,
+        totalTokens,
+        fallbackTriggered: false,
+        endpoint: '/api/v1/chat/completions',
+      });
+    },
+  });
+
+  return new NextResponse(stream, {
+    headers: {
+      'Content-Type': 'text/event-stream; charset=utf-8',
+      'Cache-Control': 'no-cache, no-transform',
+      Connection: 'keep-alive',
+      'x-aether-substitute': '0',
+      'x-aether-cache': 'HIT',
+      'x-aether-plan': plan,
+    },
+  });
+}
+
 /** Streams an OpenAI-shaped SSE response. */
 function streamResponse({
   req,
@@ -443,6 +642,7 @@ function streamResponse({
   options,
   plan,
   substituted,
+  cacheKey,
 }: {
   req: NextRequest;
   client: { id: string; userId: string };
@@ -451,6 +651,7 @@ function streamResponse({
   options: Record<string, unknown>;
   plan: string;
   substituted: boolean;
+  cacheKey?: string | null;
 }) {
   const encoder = new TextEncoder();
   const startedAt = Date.now();
@@ -554,12 +755,36 @@ function streamResponse({
         send(chunk({}, 'stop'));
       }
 
+      // The provider's numbers are authoritative. A provider that sends no
+      // usage block would otherwise record zero, which makes the caller's
+      // usage read as nothing when they spent something.
+      const reported = totalTokens > 0;
+      const countedInput = reported ? inputTokens : estimate;
+      const countedOutput = reported ? outputTokens : Math.max(1, Math.ceil(answer.length / 4));
+      const countedTotal = reported ? totalTokens : countedInput + countedOutput;
+
+      // Cache successful response for deterministic/cacheable queries
+      if (!failure && answer && cacheKey) {
+        storeCachedPromptResponse(cacheKey, {
+          response: {
+            content: answer,
+            finishReason: 'stop',
+            provider: providerName,
+            model: upstreamModel,
+            usage: {
+              inputTokens: countedInput,
+              outputTokens: countedOutput,
+              totalTokens: countedTotal,
+            },
+          },
+          provider: providerName,
+          model: upstreamModel,
+        });
+      }
+
       // The usage block, mirroring the non-streaming response.
-      //
-      // The usage block, and whether a different model answered than the one
-      // that was asked for. The backend that served it is not here, because
-      // the backends are ours and a client that knows them can route around
-      // us.
+      // Exact counted tokens are always populated so IDEs (Cursor, Claude Code)
+      // receive accurate token metrics even when the upstream omits stream usage.
       send({
         id: completionId,
         object: 'chat.completion.chunk',
@@ -567,9 +792,9 @@ function streamResponse({
         model: model.slug,
         choices: [],
         usage: {
-          prompt_tokens: inputTokens,
-          completion_tokens: outputTokens,
-          total_tokens: totalTokens,
+          prompt_tokens: countedInput,
+          completion_tokens: countedOutput,
+          total_tokens: countedTotal,
         },
         aether: {
           substitute: usedSubstitute,
@@ -580,14 +805,6 @@ function streamResponse({
       controller.close();
 
       const latencyMs = Date.now() - startedAt;
-
-      // The provider's numbers are authoritative. A provider that sends no
-      // usage block would otherwise record zero, which makes the caller's
-      // usage read as nothing when they spent something.
-      const reported = totalTokens > 0;
-      const countedInput = reported ? inputTokens : estimate;
-      const countedOutput = reported ? outputTokens : Math.ceil(answer.length / 4);
-      const countedTotal = reported ? totalTokens : countedInput + countedOutput;
 
       await recordRequest({
         userId: client.userId,
@@ -614,6 +831,7 @@ function streamResponse({
       'Cache-Control': 'no-cache, no-transform',
       Connection: 'keep-alive',
       'x-aether-substitute': usedSubstitute ? '1' : '0',
+      'x-aether-cache': 'MISS',
       'x-aether-plan': plan,
     },
   });
