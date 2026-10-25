@@ -72,7 +72,7 @@ export default async function RankingsPage() {
                 className="text-[14px] sm:text-[15.5px] mt-2.5 max-w-[62ch] leading-relaxed"
                 style={{ color: 'var(--text-secondary)' }}
               >
-                Real production traffic across the Aether gateway — ranked by monthly token throughput, request volume, and median response speed.
+                Real production traffic across the Aether gateway, ranked by monthly token throughput, request volume, and median response speed.
               </p>
             </div>
 

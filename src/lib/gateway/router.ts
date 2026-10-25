@@ -4,7 +4,7 @@ import { PermanentProviderError, TemporaryProviderError, isRetryableError } from
 import { buildProviderClient, getProviderByName, decryptProviderKey } from './providers';
 import { markOfferingUnavailable } from './catalog';
 import { lookupKnownModel } from './model-intelligence';
-import { MediaKind, MediaResult, mediaCalls, readMediaResult } from './media';
+import { MediaKind, MediaResult, mediaCalls, readMediaResult, readVideoStatusResult, videoStatusCalls } from './media';
 
 interface CircuitState {
   failures: number;
@@ -777,4 +777,76 @@ interface ProviderRecordRow {
   priority: number;
   isEnabled: boolean;
   isSystem: boolean;
+}
+
+/**
+ * Asks the backends that could have started a video job how it is getting on.
+ *
+ * A video job is started on one backend, and that is the only backend that
+ * knows its progress, so every backend that serves the model is asked until
+ * one recognises the id. The answer is the backend's own: a status while the
+ * job runs, the file itself once it is done.
+ */
+export async function pollVideoStatus(
+  model: ResolvedModel,
+  jobId: string
+): Promise<MediaResult & { provider: string }> {
+  const attempts = await mediaProvidersFor(model, 'video');
+
+  if (attempts.length === 0) {
+    throw new PermanentProviderError(
+      `No backend serves "${model.slug}".`,
+      model.providerName,
+      503
+    );
+  }
+
+  let lastError: Error | null = null;
+
+  for (const attempt of attempts) {
+    for (const call of videoStatusCalls(attempt.row, jobId)) {
+      try {
+        const response = await fetch(call.url, {
+          method: call.body ? 'POST' : 'GET',
+          headers: call.headers,
+          body: call.body ? JSON.stringify(call.body) : undefined,
+        });
+
+        if (response.status === 404) {
+          // This backend does not know the job. Another one might.
+          lastError = new Error('This backend does not know that job.');
+          continue;
+        }
+
+        if (!response.ok) {
+          lastError = new Error(`The backend answered ${response.status}.`);
+          continue;
+        }
+
+        const text = await response.text();
+        let json: Record<string, unknown> = {};
+        try {
+          json = JSON.parse(text) as Record<string, unknown>;
+        } catch {
+          lastError = new Error('The backend did not answer with JSON.');
+          continue;
+        }
+
+        const result = readVideoStatusResult(json);
+        if (result.id || result.status || result.video) {
+          return { ...result, provider: attempt.row.name };
+        }
+
+        lastError = new Error('The backend did not report a status.');
+      } catch (err: unknown) {
+        lastError = err as Error;
+      }
+    }
+  }
+
+  throw new TemporaryProviderError(
+    lastError?.message || 'No backend could report on that video job.',
+    model.providerName,
+    502
+  );
 }

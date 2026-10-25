@@ -1,6 +1,14 @@
 import { prisma } from '@/lib/db/prisma';
 import { getProviderHealthStatus, ProviderHealthReport } from './health-probe';
 
+/** One row of the daily request rollup, counted by the database. */
+type DailyRollupRow = {
+  date: string;
+  requests: number;
+  errors: number;
+  tokens: number;
+};
+
 export interface HourlyBucket {
   hour: number;
   requests: number;
@@ -101,14 +109,27 @@ export async function readStatus(days = 7): Promise<GatewayStatus> {
 
     const dayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
 
-    const [published, freeModels, recent, last24h, healthResult] = await Promise.all([
-      prisma.gatewayModel.count({ where: { isEnabled: true } }),
-      prisma.gatewayModel.count({ where: { isEnabled: true, isFree: true } }),
-      prisma.gatewayRequest.findMany({
-        where: { createdAt: { gte: since } },
-        select: { createdAt: true, status: true, latencyMs: true, totalTokens: true },
-        take: 20000,
+    // The published and free counts come from one grouped read rather than
+    // two separate counts. The database answers both in a single round trip.
+    const [modelCounts, dailyRows, last24h, healthResult] = await Promise.all([
+      prisma.gatewayModel.groupBy({
+        by: ['isFree'],
+        where: { isEnabled: true },
+        _count: { _all: true },
       }),
+      // The daily rollup is counted by the database. Pulling 20,000 request
+      // rows into the process to add them up was the slowest part of this
+      // page.
+      prisma.$queryRaw<DailyRollupRow[]>`
+        SELECT
+          to_char(date_trunc('day', "createdAt"), 'YYYY-MM-DD') AS date,
+          COUNT(*)::int AS requests,
+          COUNT(*) FILTER (WHERE status = 'FAILURE')::int AS errors,
+          COALESCE(SUM("totalTokens"), 0)::double precision AS tokens
+        FROM "GatewayRequest"
+        WHERE "createdAt" >= ${since}
+        GROUP BY 1
+      `,
       prisma.gatewayRequest.findMany({
         where: { createdAt: { gte: dayAgo } },
         select: {
@@ -126,6 +147,9 @@ export async function readStatus(days = 7): Promise<GatewayStatus> {
       getProviderHealthStatus().catch(() => ({ reports: [] as ProviderHealthReport[] })),
     ]);
 
+    const published = modelCounts.reduce((sum, row) => sum + row._count._all, 0);
+    const freeModels = modelCounts.find((row) => row.isFree)?._count._all || 0;
+
     // 7-day rollup buckets
     const byDay = new Map<string, { date: string; requests: number; errors: number; tokens: number }>();
     for (let i = days - 1; i >= 0; i--) {
@@ -135,13 +159,12 @@ export async function readStatus(days = 7): Promise<GatewayStatus> {
       const key = day.toISOString().slice(0, 10);
       byDay.set(key, { date: key, requests: 0, errors: 0, tokens: 0 });
     }
-    for (const row of recent) {
-      const key = row.createdAt.toISOString().slice(0, 10);
-      const bucket = byDay.get(key);
+    for (const row of dailyRows) {
+      const bucket = byDay.get(row.date);
       if (!bucket) continue;
-      bucket.requests += 1;
-      bucket.tokens += row.totalTokens;
-      if (row.status === 'FAILURE') bucket.errors += 1;
+      bucket.requests = row.requests;
+      bucket.errors = row.errors;
+      bucket.tokens = row.tokens;
     }
 
     const daily = [...byDay.values()];

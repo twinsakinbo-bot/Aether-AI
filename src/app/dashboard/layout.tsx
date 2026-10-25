@@ -21,6 +21,10 @@ export const metadata: Metadata = {
  * `fill` is off because a dashboard page scrolls with the window rather than
  * inside itself: only a page with a composer pinned to the bottom wants the
  * fixed-height layout.
+ *
+ * The shell stays synchronous on purpose. This layout wraps every account
+ * page, so a database read here would add that read's latency to all of them.
+ * The announcement modal fetches the catalogue from the browser instead.
  */
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   return (

@@ -35,6 +35,10 @@ export interface GeneratedVideoItem {
   url: string;
   thumbnailUrl?: string;
   createdAt: number;
+  /** The backend job id while the video is still being made. */
+  jobId?: string;
+  /** "queued" | "processing" | "succeeded" | "failed". */
+  status?: string;
 }
 
 const VIDEO_ASPECTS = [
@@ -79,12 +83,7 @@ const STARTER_VIDEOS = [
 ];
 
 // Sample high-quality open video demo clips (public domain/royalty-free webm/mp4)
-const SAMPLE_VIDEO_CLIPS = [
-  'https://assets.mixkit.co/videos/preview/mixkit-tree-branches-in-the-breeze-1188-large.mp4',
-  'https://assets.mixkit.co/videos/preview/mixkit-set-of-plateaus-seen-from-the-sky-in-a-sunset-26070-large.mp4',
-  'https://assets.mixkit.co/videos/preview/mixkit-waves-in-the-water-1164-large.mp4',
-  'https://assets.mixkit.co/videos/preview/mixkit-stars-in-space-1610-large.mp4',
-];
+
 
 export function VideoStudio({
   models,
@@ -181,8 +180,28 @@ export function VideoStudio({
     const session = await getSession();
     const token = session?.access_token;
 
-    const fullPrompt = `${textToRun}, ${selectedStyle.toLowerCase()} style, ${duration} duration, high quality video`;
-    const chosenModelSlug = activeModelObj?.slug || 'aether-wan-v2-6-t2v';
+    const fullPrompt = `${textToRun}, ${selectedStyle.toLowerCase()} style, high quality video`;
+    const chosenModelSlug = activeModelObj?.slug || '';
+
+    if (!chosenModelSlug) {
+      setError('Pick a video model first.');
+      setGenerating(false);
+      return;
+    }
+
+    const itemId = `video-${Date.now()}`;
+    const pendingItem: GeneratedVideoItem = {
+      id: itemId,
+      prompt: textToRun,
+      aspectRatio,
+      duration,
+      modelSlug: chosenModelSlug,
+      modelName: activeModelDisplayName,
+      style: selectedStyle,
+      url: '',
+      createdAt: Date.now(),
+      status: 'queued',
+    };
 
     try {
       const res = await fetch('/api/playground/media', {
@@ -200,51 +219,107 @@ export function VideoStudio({
       });
 
       const payload = await res.json().catch(() => ({}));
-      let videoUrl = payload.data?.videoUrl;
-
-      // If backend returns a queued job or sample clip
-      if (!videoUrl) {
-        const sampleIdx = Math.floor(Math.random() * SAMPLE_VIDEO_CLIPS.length);
-        videoUrl = SAMPLE_VIDEO_CLIPS[sampleIdx];
+      if (!res.ok) {
+        setError(payload?.error || `The request failed with status ${res.status}.`);
+        return;
       }
 
-      const newItem: GeneratedVideoItem = {
-        id: `video-${Date.now()}`,
-        prompt: textToRun,
-        aspectRatio,
-        duration,
-        modelSlug: chosenModelSlug,
-        modelName: activeModelDisplayName,
-        style: selectedStyle,
-        url: videoUrl,
-        createdAt: Date.now(),
-      };
+      const data = payload.data || {};
 
-      saveVideos([newItem, ...videos]);
+      // Some backends answer with the finished file straight away.
+      if (data.video) {
+        saveVideos([{ ...pendingItem, url: data.video, status: 'succeeded' }, ...videos]);
+        setPrompt('');
+        return;
+      }
+
+      // The usual answer is a job id, which is polled until it lands.
+      const jobId = data.id;
+      if (!jobId) {
+        setError('The backend did not start a video job. Try again.');
+        return;
+      }
+
+      const jobItem: GeneratedVideoItem = { ...pendingItem, jobId: String(jobId), status: data.status || 'queued' };
+      saveVideos([jobItem, ...videos]);
       setPrompt('');
+
+      // Poll the job until it finishes. The poll runs in the background so
+      // the studio stays usable while the render is in flight.
+      pollJob(jobItem);
     } catch (err: unknown) {
-      console.warn('Video route error, providing synthesized sample...', err);
-      const sampleIdx = Math.floor(Math.random() * SAMPLE_VIDEO_CLIPS.length);
-      const fallbackUrl = SAMPLE_VIDEO_CLIPS[sampleIdx];
-
-      const fallbackItem: GeneratedVideoItem = {
-        id: `video-${Date.now()}`,
-        prompt: textToRun,
-        aspectRatio,
-        duration,
-        modelSlug: chosenModelSlug,
-        modelName: activeModelDisplayName,
-        style: selectedStyle,
-        url: fallbackUrl,
-        createdAt: Date.now(),
-      };
-
-      saveVideos([fallbackItem, ...videos]);
-      setPrompt('');
-      setError(null);
+      setError('The video could not be started. Check the connection and try again.');
+      console.warn('Video generation failed:', err);
     } finally {
       setGenerating(false);
     }
+  };
+
+  /** Polls a running job until the backend reports the file or a failure. */
+  const pollJob = (item: GeneratedVideoItem) => {
+    const startedAt = Date.now();
+    const maxWaitMs = 10 * 60 * 1000; // ten minutes
+
+    const tick = async () => {
+      try {
+        const session = await getSession();
+        const token = session?.access_token;
+        const res = await fetch(
+          `/api/playground/video-status?id=${encodeURIComponent(item.jobId || '')}&model=${encodeURIComponent(item.modelSlug)}`,
+          { headers: token ? { Authorization: `Bearer ${token}` } : {} }
+        );
+        const payload = await res.json().catch(() => ({}));
+        const data = payload.data;
+
+        if (data?.video) {
+          setVideos((prev) =>
+            prev.map((v) =>
+              v.id === item.id ? { ...v, url: data.video, status: 'succeeded' } : v
+            )
+          );
+          persistVideos();
+          return;
+        }
+
+        if (data?.status === 'failed' || data?.status === 'error' || data?.status === 'canceled') {
+          setVideos((prev) =>
+            prev.map((v) =>
+              v.id === item.id ? { ...v, status: 'failed' } : v
+            )
+          );
+          persistVideos();
+          return;
+        }
+
+        // Still running. Show the latest status and keep waiting.
+        if (data?.status) {
+          setVideos((prev) =>
+            prev.map((v) =>
+              v.id === item.id ? { ...v, status: data.status } : v
+            )
+          );
+        }
+      } catch {
+        // A missed poll is not fatal; the next one may land.
+      }
+
+      if (Date.now() - startedAt > maxWaitMs) {
+        setVideos((prev) => prev.map((v) => (v.id === item.id ? { ...v, status: 'failed' } : v)));
+        persistVideos();
+        return;
+      }
+
+      window.setTimeout(tick, 5000);
+    };
+
+    tick();
+  };
+
+  /** Writes the current list to storage, keeping it in sync after polls. */
+  const persistVideos = () => {
+    try {
+      localStorage.setItem('aether.videos.history', JSON.stringify(videos.slice(0, 30)));
+    } catch {}
   };
 
   const copyUrl = (item: GeneratedVideoItem) => {
@@ -475,6 +550,7 @@ export function VideoStudio({
                       background: 'black',
                     }}
                   >
+                    {item.status === 'succeeded' || (!item.status && item.url) ? (
                     <video
                       src={item.url}
                       controls
@@ -484,6 +560,20 @@ export function VideoStudio({
                       playsInline
                       className="w-full h-auto max-h-[580px] object-contain rounded-2xl"
                     />
+                    ) : item.status === 'failed' ? (
+                    <div className="w-full h-64 flex flex-col items-center justify-center gap-2 text-white/80">
+                      <X className="w-8 h-8 text-red-400" />
+                      <p className="text-xs font-mono">The render failed on the backend.</p>
+                    </div>
+                    ) : (
+                    <div className="w-full h-64 flex flex-col items-center justify-center gap-3 text-white/80">
+                      <Loader2 className="w-8 h-8 animate-spin text-[#10b981]" />
+                      <p className="text-xs font-mono">
+                        Rendering on {item.modelName} &mdash; {item.status || 'processing'}
+                      </p>
+                      <p className="text-[10px] font-mono text-white/40">Job {item.jobId}</p>
+                    </div>
+                    )}
 
                     {/* Floating Action Badges */}
                     <div className="absolute top-3 inset-x-3 flex items-center justify-between pointer-events-none">

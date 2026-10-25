@@ -19,24 +19,47 @@ const PROBE_TTL_MS = 45_000; // 45 seconds
 /**
  * Probes an individual provider's chat completions endpoint with a 3.5s timeout.
  */
-export async function probeProvider(name: string): Promise<ProviderHealthReport> {
+export /**
+ * The columns a probe needs from a provider row.
+ *
+ * This is the shape `getEnabledProviders` already returns, so the probe can
+ * take a row it was handed instead of reading the database again.
+ */
+type ProbeProviderRow = {
+  id: string;
+  name: string;
+  displayName: string;
+  apiUrl: string | null;
+  model: string;
+  apiKey: string | null;
+  isEnabled: boolean;
+};
+
+async function probeProvider(
+  name: string,
+  known?: ProbeProviderRow
+): Promise<ProviderHealthReport> {
   const cached = probeCache.get(name);
   if (cached && Date.now() - new Date(cached.checkedAt).getTime() < PROBE_TTL_MS) {
     return cached;
   }
 
-  const provider = await prisma.provider.findUnique({
-    where: { name },
-    select: {
-      id: true,
-      name: true,
-      displayName: true,
-      apiUrl: true,
-      model: true,
-      apiKey: true,
-      isEnabled: true,
-    },
-  });
+  // The caller often has the row already. Reading it again would put a
+  // database round trip in front of every probe.
+  const provider =
+    known ??
+    (await prisma.provider.findUnique({
+      where: { name },
+      select: {
+        id: true,
+        name: true,
+        displayName: true,
+        apiUrl: true,
+        model: true,
+        apiKey: true,
+        isEnabled: true,
+      },
+    }));
 
   if (!provider || !provider.isEnabled) {
     const report: ProviderHealthReport = {
@@ -164,7 +187,9 @@ export async function probeProvider(name: string): Promise<ProviderHealthReport>
  */
 export async function runGlobalHealthProbe(): Promise<ProviderHealthReport[]> {
   const providers = await getEnabledProviders();
-  const reports = await Promise.all(providers.map((p) => probeProvider(p.name)));
+  // The rows are handed straight to the probe, so the probe does not read
+  // them from the database one at a time.
+  const reports = await Promise.all(providers.map((p) => probeProvider(p.name, p)));
   lastGlobalProbeAt = Date.now();
   return reports;
 }

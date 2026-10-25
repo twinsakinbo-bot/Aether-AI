@@ -383,7 +383,7 @@ data: [DONE]`;
               icon={Sparkles}
             >
               <p>
-                Aether is a drop-in replacement for both OpenAI and Anthropic SDKs. Swap your base URL and API key — your existing prompts, tool definitions, and streaming handlers work without changing application logic.
+                Aether is a drop-in replacement for both OpenAI and Anthropic SDKs. Swap your base URL and API key. Your existing prompts, tool definitions, and streaming handlers work without changing application logic.
               </p>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 my-4">
@@ -629,7 +629,7 @@ data: [DONE]`;
               icon={Gauge}
             >
               <p>
-                Pass <code className="font-mono text-[13px]">"model": "auto"</code> and the gateway inspects your payload to select the optimal model automatically — steering image inputs to vision models, complex analytical prompts to reasoning models, and everyday prompts to low-latency balanced models.
+                Pass <code className="font-mono text-[13px]">"model": "auto"</code> and the gateway inspects your payload to pick a model for it. Image inputs go to vision models, complex analytical prompts go to reasoning models, and everyday prompts go to low-latency balanced models.
               </p>
               <p>
                 If an upstream provider experiences a rate-limit or 5xx error, the gateway transparently retries across backup providers serving the same model before falling back to an equivalent model tier.

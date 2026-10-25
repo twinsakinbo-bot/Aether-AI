@@ -1,106 +1,51 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import {
-  Sparkles,
-  X,
-  ArrowRight,
-  Zap,
-  ShieldCheck,
-  Cpu,
-  Layers,
-  Check,
-  CheckCircle2,
-  Lock,
-} from 'lucide-react';
+import { Sparkles, X, ArrowRight, ShieldCheck } from 'lucide-react';
 
-interface ModelHighlight {
-  id: string;
+/**
+ * One model the announcement features.
+ *
+ * The list is not curated in this file. It comes from the catalogue in the
+ * database, so a model that is disabled or removed upstream disappears here
+ * too, and the counts on the badges match what the API actually serves.
+ */
+export interface AnnouncedModel {
+  slug: string;
   name: string;
-  provider: string;
-  badge: string;
-  tier: 'free' | 'pro';
+  /** The maker. Public. The backend that serves the model is not. */
+  vendor: string;
+  tier: 'free' | 'paid';
   context: string;
   description: string;
 }
 
-const HIGHLIGHTED_MODELS: ModelHighlight[] = [
-  {
-    id: 'gemini-2.5-flash',
-    name: 'Gemini 2.5 Flash',
-    provider: 'Google AI Studio',
-    badge: '100% Free Tier',
-    tier: 'free',
-    context: '1,048,576 tokens',
-    description: 'Ultra-fast multimodal reasoning with 15 RPM free tier allowance.',
-  },
-  {
-    id: 'gemma-2-27b-it',
-    name: 'Gemma 2 27B',
-    provider: 'Google AI Studio',
-    badge: '100% Free Tier',
-    tier: 'free',
-    context: '8,192 tokens',
-    description: 'High-performance open-weight model with exceptional coding accuracy.',
-  },
-  {
-    id: 'deepseek-chat',
-    name: 'DeepSeek V3',
-    provider: 'DeepSeek',
-    badge: 'Free & Low-Cost',
-    tier: 'free',
-    context: '64,000 tokens',
-    description: 'SOTA general intelligence with near-zero token inference costs.',
-  },
-  {
-    id: 'gemini-2.5-pro',
-    name: 'Gemini 2.5 Pro',
-    provider: 'Google AI Studio',
-    badge: 'Pro Tier',
-    tier: 'pro',
-    context: '2,097,152 tokens',
-    description: 'Deep analytical reasoning, massive 2M context, and code execution.',
-  },
-  {
-    id: 'claude-3-7-sonnet-20250219',
-    name: 'Claude 3.7 Sonnet',
-    provider: 'Anthropic',
-    badge: 'Pro Flagship',
-    tier: 'pro',
-    context: '200,000 tokens',
-    description: 'Hybrid reasoning with customizable thinking budget and live failover.',
-  },
-  {
-    id: 'gpt-4o',
-    name: 'GPT-4o',
-    provider: 'OpenAI',
-    badge: 'Pro Metered',
-    tier: 'pro',
-    context: '128,000 tokens',
-    description: 'Omni multimodal powerhouse with zero markup through your wallet balance.',
-  },
-];
+interface CataloguePayload {
+  models: AnnouncedModel[];
+  totalModels: number;
+  freeModels: number;
+}
 
-const STORAGE_KEY = 'aether_seen_model_announcement_v1';
+const STORAGE_KEY = 'aether_seen_model_announcement_v2';
+
+const EMPTY: CataloguePayload = { models: [], totalModels: 0, freeModels: 0 };
 
 export function ModelAnnouncementModal() {
   const router = useRouter();
   const dialogRef = useRef<HTMLDialogElement | null>(null);
-  const [filter, setFilter] = useState<'all' | 'free' | 'pro'>('all');
-  const [isOpen, setIsOpen] = useState(false);
+  const [filter, setFilter] = useState<'all' | 'free' | 'paid'>('all');
+  const [catalogue, setCatalogue] = useState<CataloguePayload>(EMPTY);
 
   const openModal = () => {
     const dialog = dialogRef.current;
     if (dialog && !dialog.open) {
       try {
         dialog.showModal();
-        setIsOpen(true);
       } catch {
-        // Fallback for older DOM implementations
+        // Older browsers without <dialog> support.
         dialog.setAttribute('open', 'true');
-        setIsOpen(true);
       }
     }
   };
@@ -109,23 +54,45 @@ export function ModelAnnouncementModal() {
     const dialog = dialogRef.current;
     if (dialog && dialog.open) {
       dialog.close();
-      setIsOpen(false);
     }
     try {
       localStorage.setItem(STORAGE_KEY, '1');
     } catch {
-      // Ignore
+      // Storage can be blocked; the modal just opens again next time.
     }
   };
 
+  /**
+   * The catalogue arrives from the browser rather than from the server.
+   *
+   * The dashboard layout wraps every account page, so reading the catalogue
+   * there would make every one of those pages wait on the database. The modal
+   * opens after the page is already on screen, so the read happens in the
+   * background and costs the reader nothing.
+   */
   useEffect(() => {
-    // Check if dismissed before
+    let cancelled = false;
+
+    fetch('/api/announcements/models')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: CataloguePayload | null) => {
+        if (cancelled || !data) return;
+        setCatalogue(data);
+      })
+      .catch(() => {
+        // The modal is optional. A failed read leaves it empty.
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
     try {
       const seen = localStorage.getItem(STORAGE_KEY);
       if (!seen) {
-        const timer = setTimeout(() => {
-          openModal();
-        }, 500);
+        const timer = setTimeout(openModal, 500);
         return () => clearTimeout(timer);
       }
     } catch {
@@ -134,9 +101,7 @@ export function ModelAnnouncementModal() {
   }, []);
 
   useEffect(() => {
-    const handleTrigger = () => {
-      openModal();
-    };
+    const handleTrigger = () => openModal();
 
     window.addEventListener('aether:open-announcements', handleTrigger);
     return () => {
@@ -144,7 +109,16 @@ export function ModelAnnouncementModal() {
     };
   }, []);
 
-  // Fallback light-dismiss: detect clicks outside the dialog bounding box
+  const filteredModels = useMemo(
+    () =>
+      catalogue.models.filter((m) => {
+        if (filter === 'free') return m.tier === 'free';
+        if (filter === 'paid') return m.tier === 'paid';
+        return true;
+      }),
+    [catalogue.models, filter]
+  );
+
   const handleBackdropClick = (e: React.MouseEvent<HTMLDialogElement>) => {
     const dialog = dialogRef.current;
     if (!dialog) return;
@@ -160,17 +134,18 @@ export function ModelAnnouncementModal() {
     }
   };
 
-  const filteredModels = HIGHLIGHTED_MODELS.filter((m) => {
-    if (filter === 'free') return m.tier === 'free';
-    if (filter === 'pro') return m.tier === 'pro';
-    return true;
-  });
+  const { totalModels, freeModels } = catalogue;
+  const title =
+    totalModels > 0 ? `${totalModels} models live right now` : 'The catalogue is still building';
+  const subtitle =
+    totalModels > 0
+      ? `Every id below works on the gateway today. ${freeModels} of them are free on the free plan.`
+      : 'The first sync is running. Give it a minute and this list fills in on its own.';
 
   return (
     <>
       <style jsx global>{`
         dialog#model-announcement-dialog:modal {
-          /* Prevent page scroll under modal dialog */
           overscroll-behavior: contain;
         }
         dialog#model-announcement-dialog::backdrop {
@@ -181,7 +156,6 @@ export function ModelAnnouncementModal() {
         }
       `}</style>
 
-      {/* MANDATORY: Use closedby="any" to enable light-dismiss behavior */}
       <dialog
         ref={dialogRef}
         id="model-announcement-dialog"
@@ -191,7 +165,6 @@ export function ModelAnnouncementModal() {
         className="fixed inset-0 z-50 m-auto max-w-2xl w-[92vw] rounded-3xl border border-[var(--border-strong)] bg-[var(--surface-raised)] p-0 text-[var(--fg)] shadow-2xl backdrop:bg-black/75 focus:outline-none"
       >
         <div className="relative overflow-hidden rounded-3xl">
-          {/* Top Banner Graphic with Gradient (xKiro style) */}
           <div className="relative overflow-hidden bg-gradient-to-br from-[#10b981]/25 via-[#3b82f6]/15 to-[#0b0f19] p-6 sm:p-8 border-b border-[var(--border)]">
             <div
               aria-hidden
@@ -202,7 +175,6 @@ export function ModelAnnouncementModal() {
               className="pointer-events-none absolute left-1/3 -bottom-10 h-36 w-36 rounded-full bg-[#3b82f6]/25 blur-2xl"
             />
 
-            {/* Close Button (X) */}
             <button
               type="button"
               onClick={closeModal}
@@ -215,29 +187,26 @@ export function ModelAnnouncementModal() {
             <div className="relative">
               <div className="inline-flex items-center gap-1.5 rounded-full border border-[#10b981]/40 bg-[#10b981]/15 px-3 py-1 text-xs font-semibold text-[#10b981]">
                 <Sparkles className="h-3.5 w-3.5" />
-                <span>56 Google Models Live</span>
+                <span>{totalModels > 0 ? `${totalModels} live on the gateway` : 'Catalogue syncing'}</span>
               </div>
 
               <h2
                 id="announcement-modal-title"
                 className="mt-3 text-2xl sm:text-3xl font-extrabold tracking-tight text-[var(--fg)]"
               >
-                Free &amp; Paid Models Live Now
+                {title}
               </h2>
 
               <p className="mt-2 text-xs sm:text-sm leading-relaxed text-[var(--fg-muted)] max-w-xl">
-                Aether now directly routes to the full suite of <strong className="text-[var(--fg)]">Google AI Studio</strong> models,
-                including Gemini 2.5 Flash, Gemma 2, and Gemini 2.5 Pro. Compare free vs paid models with zero markup.
+                {subtitle}
               </p>
             </div>
           </div>
 
-          {/* Body Content */}
           <div className="p-6 sm:p-7 space-y-5 max-h-[60vh] overflow-y-auto">
-            {/* Filter Tabs */}
             <div className="flex items-center justify-between flex-wrap gap-2">
               <span className="text-[11px] font-mono uppercase tracking-wider text-[var(--fg-subtle)]">
-                Featured Live Catalog
+                Straight from the live catalogue
               </span>
               <div className="flex items-center gap-1 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-1 text-xs">
                 <button
@@ -249,7 +218,7 @@ export function ModelAnnouncementModal() {
                       : 'text-[var(--fg-muted)] hover:text-[var(--fg)]'
                   }`}
                 >
-                  All (56)
+                  All ({totalModels})
                 </button>
                 <button
                   type="button"
@@ -260,71 +229,79 @@ export function ModelAnnouncementModal() {
                       : 'text-[var(--fg-muted)] hover:text-[var(--fg)]'
                   }`}
                 >
-                  100% Free
+                  Free ({freeModels})
                 </button>
                 <button
                   type="button"
-                  onClick={() => setFilter('pro')}
+                  onClick={() => setFilter('paid')}
                   className={`rounded-lg px-2.5 py-1 font-medium transition-all ${
-                    filter === 'pro'
+                    filter === 'paid'
                       ? 'bg-[#3b82f6] text-white font-semibold'
                       : 'text-[var(--fg-muted)] hover:text-[var(--fg)]'
                   }`}
                 >
-                  Pro &amp; Metered
+                  Metered ({totalModels - freeModels})
                 </button>
               </div>
             </div>
 
-            {/* Model Grid */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {filteredModels.map((m) => (
-                <div
-                  key={m.id}
-                  className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3.5 flex flex-col justify-between hover:border-[var(--border-strong)] transition-colors"
-                >
-                  <div>
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-semibold text-xs text-[var(--fg)] truncate">
-                        {m.name}
-                      </span>
-                      <span
-                        className={`rounded px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider ${
-                          m.tier === 'free'
-                            ? 'bg-[#10b981]/15 text-[#10b981] border border-[#10b981]/30'
-                            : 'bg-[#3b82f6]/15 text-[#3b82f6] border border-[#3b82f6]/30'
-                        }`}
-                      >
-                        {m.badge}
-                      </span>
+            {filteredModels.length === 0 ? (
+              <p className="text-sm text-[var(--fg-muted)] py-8 text-center">
+                {totalModels > 0
+                  ? 'No models in this tier yet. The catalogue syncs from the providers, so this fills in on its own.'
+                  : 'The catalogue is syncing from the providers. This fills in on its own.'}
+              </p>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {filteredModels.map((m) => (
+                  <Link
+                    key={m.slug}
+                    href={`/models/${m.slug}`}
+                    onClick={closeModal}
+                    className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3.5 flex flex-col justify-between hover:border-[var(--border-strong)] transition-colors"
+                  >
+                    <div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-xs text-[var(--fg)] truncate">
+                          {m.name}
+                        </span>
+                        <span
+                          className={`rounded px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider shrink-0 ${
+                            m.tier === 'free'
+                              ? 'bg-[#10b981]/15 text-[#10b981] border border-[#10b981]/30'
+                              : 'bg-[#3b82f6]/15 text-[#3b82f6] border border-[#3b82f6]/30'
+                          }`}
+                        >
+                          {m.tier === 'free' ? 'Free' : 'Metered'}
+                        </span>
+                      </div>
+
+                      <p className="mt-1 text-[11px] text-[var(--fg-muted)] leading-snug line-clamp-2">
+                        {m.description}
+                      </p>
                     </div>
 
-                    <p className="mt-1 text-[11px] text-[var(--fg-muted)] leading-snug line-clamp-2">
-                      {m.description}
-                    </p>
-                  </div>
+                    <div className="mt-3 pt-2 border-t border-[var(--border-subtle)] flex items-center justify-between text-[10px] text-[var(--fg-subtle)]">
+                      <span className="font-mono">{m.vendor || 'Aether'}</span>
+                      <span className="font-mono">{m.context}</span>
+                    </div>
+                  </Link>
+                ))}
+              </div>
+            )}
 
-                  <div className="mt-3 pt-2 border-t border-[var(--border-subtle)] flex items-center justify-between text-[10px] text-[var(--fg-subtle)]">
-                    <span className="font-mono">{m.provider}</span>
-                    <span className="font-mono">{m.context}</span>
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            {/* Free vs Paid Transparency Info Box */}
             <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3.5 text-xs space-y-1.5">
               <div className="flex items-center gap-1.5 font-semibold text-[var(--fg)]">
                 <ShieldCheck className="h-4 w-4 text-[var(--accent)]" />
-                How Pricing Works on Aether:
+                How the pricing works
               </div>
               <p className="text-[11.5px] text-[var(--fg-muted)] leading-relaxed">
-                <strong className="text-[var(--fg)]">Free Models</strong> are fully covered by your daily 1,000,000 token grant and Google AI Studio free tier limits. <strong className="text-[var(--fg)]">Paid Models</strong> draw from your instant wallet balance at raw pass-through cost without markup.
+                Free models come out of your daily token allowance. Metered models draw from your wallet
+                at the provider&rsquo;s own rate, and there is no markup on top.
               </p>
             </div>
           </div>
 
-          {/* Bottom Action Footer (xKiro style) */}
           <div className="flex items-center justify-end gap-3 p-5 sm:px-7 border-t border-[var(--border)] bg-[var(--surface)]">
             <button
               type="button"
@@ -342,7 +319,7 @@ export function ModelAnnouncementModal() {
               }}
               className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-[var(--accent-contrast)] hover:opacity-90 shadow-sm transition-opacity"
             >
-              Explore models <ArrowRight className="h-3.5 w-3.5" />
+              Try one now <ArrowRight className="h-3.5 w-3.5" />
             </button>
           </div>
         </div>

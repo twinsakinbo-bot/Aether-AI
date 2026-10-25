@@ -150,7 +150,7 @@ export function PlaygroundClient({ models: initialModels }: { models: Playground
   const [images, setImages] = useState<string[]>([]);
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
   const [transcript, setTranscript] = useState<string | null>(null);
-  const [videoJob, setVideoJob] = useState<{ id: string; status: string } | null>(null);
+  const [videoJob, setVideoJob] = useState<{ id: string; status: string; video?: string } | null>(null);
   const [audioFile, setAudioFile] = useState<File | null>(null);
 
   const modelsForTab = models.filter((m) => belongsTo(m, modality));
@@ -498,12 +498,54 @@ export function PlaygroundClient({ models: initialModels }: { models: Playground
       if (data.images?.length) setImages(data.images);
       if (data.audio) setAudioUrl(`data:audio/${data.format || 'mp3'};base64,${data.audio}`);
       if (typeof data.text === 'string') setTranscript(data.text);
-      if (data.id) setVideoJob({ id: data.id, status: data.status || 'queued' });
+      if (data.id) {
+        setVideoJob({ id: data.id, status: data.status || 'queued' });
+        pollVideoJob(data.id, selectedMediaModel?.slug || '');
+      }
+      if (data.video) setVideoJob({ id: data.id || 'video', status: 'succeeded', video: data.video });
     } catch {
       setMediaError('The request could not be completed.');
     } finally {
       setMediaBusy(false);
     }
+  };
+
+  /** Polls a video job started from the media panel until it finishes. */
+  const pollVideoJob = async (jobId: string, modelSlug: string) => {
+    const maxWaitMs = 10 * 60 * 1000;
+    const startedAt = Date.now();
+
+    const tick = async () => {
+      try {
+        const session = await getSession();
+        const res = await fetch(
+          `/api/playground/video-status?id=${encodeURIComponent(jobId)}&model=${encodeURIComponent(modelSlug)}`,
+          session?.access_token ? { headers: { Authorization: `Bearer ${session.access_token}` } } : {}
+        );
+        const payload = await res.json().catch(() => ({}));
+        const data = payload.data;
+        if (data?.video) {
+          setVideoJob((prev) => (prev && prev.id === jobId ? { ...prev, status: 'succeeded', video: data.video } : prev));
+          return;
+        }
+        if (data?.status === 'failed' || data?.status === 'error' || data?.status === 'canceled') {
+          setVideoJob((prev) => (prev && prev.id === jobId ? { ...prev, status: 'failed' } : prev));
+          return;
+        }
+        if (data?.status) {
+          setVideoJob((prev) => (prev && prev.id === jobId ? { ...prev, status: data.status } : prev));
+        }
+      } catch {
+        // A missed poll is not fatal.
+      }
+      if (Date.now() - startedAt < maxWaitMs) {
+        window.setTimeout(tick, 5000);
+      } else {
+        setVideoJob((prev) => (prev && prev.id === jobId ? { ...prev, status: 'failed' } : prev));
+      }
+    };
+
+    tick();
   };
 
   return (
@@ -1184,7 +1226,7 @@ function MediaStage({
   images: string[];
   audioUrl: string | null;
   transcript: string | null;
-  videoJob: { id: string; status: string } | null;
+  videoJob: { id: string; status: string; video?: string } | null;
   audioFile: File | null;
   onAudioFile: (file: File | null) => void;
   onRun: () => void;
@@ -1252,15 +1294,29 @@ function MediaStage({
 
         {videoJob && (
           <div
-            className="rounded-xl border p-4 text-sm space-y-1"
+            className="rounded-xl border p-4 text-sm space-y-2"
             style={{ borderColor: 'var(--border-color)', background: 'var(--bg-main)' }}
           >
             <p className="font-mono text-xs" style={{ color: 'var(--text-muted)' }}>
-              Job {videoJob.id}
+              Job {videoJob.id} &mdash; <span className="font-mono">{videoJob.status}</span>
             </p>
-            <p style={{ color: 'var(--text-secondary)' }}>
-              Status: <span className="font-mono">{videoJob.status}</span>
-            </p>
+            {videoJob.video ? (
+              <video
+                src={videoJob.video}
+                controls
+                autoPlay
+                loop
+                muted
+                playsInline
+                className="w-full max-h-[420px] rounded-lg"
+              />
+            ) : videoJob.status === 'failed' ? (
+              <p style={{ color: 'var(--text-secondary)' }}>The render failed on the backend.</p>
+            ) : (
+              <p style={{ color: 'var(--text-secondary)' }}>
+                Rendering on the backend. This updates as the job progresses.
+              </p>
+            )}
           </div>
         )}
 

@@ -1,0 +1,64 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { resolveSession } from '@/lib/auth/session';
+import { resolveMediaModel } from '@/lib/gateway/router';
+import { pollVideoStatus } from '@/lib/gateway/router';
+import { checkRateLimit } from '@/lib/security/rate-limiter';
+
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+
+/**
+ * Video job status for the playground.
+ *
+ * The playground has no API key, so this route authenticates the account
+ * session and reads the job from the backend that started it. It answers in
+ * the same shape the playground's media route does, so one renderer covers
+ * both the start and the poll.
+ */
+export async function GET(req: NextRequest) {
+  const session = await resolveSession(req);
+  if (session.isGuest || !session.userId) {
+    return NextResponse.json({ error: 'Sign in to check a video job.' }, { status: 401 });
+  }
+
+  const jobId = req.nextUrl.searchParams.get('id') || '';
+  const modelSlug = req.nextUrl.searchParams.get('model') || '';
+  if (!jobId || !modelSlug) {
+    return NextResponse.json({ error: 'A job id and a model are required.' }, { status: 400 });
+  }
+
+  const rateLimit = checkRateLimit(`video-status:${session.userId}`, 60, 60_000);
+  if (!rateLimit.allowed) {
+    return NextResponse.json(
+      { error: 'Too many status checks. Wait a moment.' },
+      { status: 429 }
+    );
+  }
+
+  const model = await resolveMediaModel(modelSlug, 'video');
+  if (!model) {
+    return NextResponse.json(
+      { error: 'That model is not available. Pick another one from the list.' },
+      { status: 404 }
+    );
+  }
+
+  try {
+    const result = await pollVideoStatus(model, jobId);
+
+    return NextResponse.json({
+      data: {
+        id: jobId,
+        model: model.slug,
+        status: result.status ?? 'processing',
+        ...(result.video ? { video: result.video } : {}),
+      },
+    });
+  } catch {
+    // A poll that cannot be answered is not an error worth showing. The job
+    // may simply still be starting on the backend.
+    return NextResponse.json({
+      data: { id: jobId, model: model.slug, status: 'processing' },
+    });
+  }
+}

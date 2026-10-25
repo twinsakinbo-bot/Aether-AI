@@ -135,8 +135,6 @@ export function SpeechStudio({
 
   // Sliders
   const [speed, setSpeed] = useState<number>(1.0);
-  const [pitch, setPitch] = useState<number>(0);
-  const [volume, setVolume] = useState<number>(0);
 
   // Audio Playback
   const [generating, setGenerating] = useState(false);
@@ -168,8 +166,6 @@ export function SpeechStudio({
 
   const handleResetModifiers = () => {
     setSpeed(1.0);
-    setPitch(0);
-    setVolume(0);
   };
 
   const formatTime = (seconds: number) => {
@@ -235,37 +231,10 @@ export function SpeechStudio({
         audioRef.current.play().catch(() => {});
       }
     } catch (err: unknown) {
-      console.warn('Backend TTS failed, trying client speech synthesis fallback...', err);
-
-      // Client-side Web Speech fallback for instant playback
-      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-        try {
-          window.speechSynthesis.cancel();
-          const utterance = new SpeechSynthesisUtterance(text.trim());
-          utterance.rate = speed;
-          utterance.pitch = Math.max(0.5, Math.min(2.0, 1 + pitch / 10));
-          utterance.volume = volume <= 0 ? 1 : Math.min(1, volume / 100);
-
-          const voices = window.speechSynthesis.getVoices();
-          const match = voices.find(
-            (v) =>
-              v.lang.toLowerCase().startsWith(selectedVoice.lang.toLowerCase()) ||
-              v.name.toLowerCase().includes(selectedVoice.name.toLowerCase())
-          );
-          if (match) utterance.voice = match;
-
-          utterance.onstart = () => setIsPlaying(true);
-          utterance.onend = () => setIsPlaying(false);
-          utterance.onerror = () => setIsPlaying(false);
-
-          window.speechSynthesis.speak(utterance);
-          setError(null);
-        } catch {
-          setError((err as Error).message || 'Failed to synthesize speech.');
-        }
-      } else {
-        setError((err as Error).message || 'Failed to synthesize speech.');
-      }
+      // The model's answer is what the studio plays. A local browser voice
+      // would look like the model worked when it did not, so the failure is
+      // shown instead of papered over.
+      setError((err as Error).message || 'Failed to synthesize speech.');
     } finally {
       setGenerating(false);
     }
@@ -573,43 +542,6 @@ export function SpeechStudio({
                     />
                   </div>
 
-                  {/* Pitch */}
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between text-xs font-mono">
-                      <span style={{ color: 'var(--text-muted)' }}>Pitch</span>
-                      <span className="font-semibold" style={{ color: 'var(--text-primary)' }}>
-                        {pitch > 0 ? `+${pitch}` : pitch}
-                      </span>
-                    </div>
-                    <input
-                      type="range"
-                      min={-10}
-                      max={10}
-                      step={1}
-                      value={pitch}
-                      onChange={(e) => setPitch(parseInt(e.target.value, 10))}
-                      className="w-full accent-[#10b981] h-1.5 rounded-lg cursor-pointer"
-                    />
-                  </div>
-
-                  {/* Volume */}
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between text-xs font-mono">
-                      <span style={{ color: 'var(--text-muted)' }}>Volume</span>
-                      <span className="font-semibold" style={{ color: 'var(--text-primary)' }}>
-                        {volume}
-                      </span>
-                    </div>
-                    <input
-                      type="range"
-                      min={0}
-                      max={100}
-                      step={5}
-                      value={volume}
-                      onChange={(e) => setVolume(parseInt(e.target.value, 10))}
-                      className="w-full accent-[#10b981] h-1.5 rounded-lg cursor-pointer"
-                    />
-                  </div>
                 </div>
               </div>
             ) : (

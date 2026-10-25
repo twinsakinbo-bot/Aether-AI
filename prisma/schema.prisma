@@ -8,36 +8,60 @@ datasource db {
 }
 
 model User {
-  id                  String              @id @default(uuid())
-  name                String              @default("Guest User")
-  email               String?             @unique
-  role                String              @default("USER") // USER | ADMIN
-  plan                String              @default("free")
-  /** Pre-paid wallet balance in USD cents ($1.00 = 100 cents). */
-  walletBalanceCents  Int                 @default(0)
-  /** Bonus tokens from referrals, Telegram verification, and wallet top-ups. */
-  bonusTokens         Int                 @default(0)
-  /** Unique referral code for this user (e.g. AETHER-8F3K9A). */
-  referralCode        String?             @unique
-  /** User ID of the referrer who invited this user. */
-  referredById        String?
-  /** Telegram handle or ID verified by this account. */
-  telegramUsername    String?             @unique
-  telegramVerifiedAt  DateTime?
-  createdAt           DateTime            @default(now())
-  updatedAt           DateTime            @updatedAt
-  apiKeys             ApiKey[]
-  requests            GatewayRequest[]
-  chatConversations   ChatConversation[]
-  promptPresets       PromptPreset[]
-  walletTransactions  WalletTransaction[]
+  id                   String                @id @default(uuid())
+  name                 String                @default("Guest User")
+  email                String?               @unique
+  role                 String                @default("USER") // USER | ADMIN
+  plan                 String                @default("free")
+  /**
+   * Pre-paid wallet balance in USD cents ($1.00 = 100 cents).
+   */
+  walletBalanceCents   Int                   @default(0)
+  /**
+   * Bonus tokens from referrals, Telegram verification, and wallet top-ups.
+   */
+  bonusTokens          Int                   @default(0)
+  /**
+   * Unique referral code for this user (e.g. AETHER-8F3K9A).
+   */
+  referralCode         String?               @unique
+  /**
+   * User ID of the referrer who invited this user.
+   */
+  referredById         String?
+  /**
+   * Telegram handle or ID verified by this account.
+   */
+  telegramUsername     String?               @unique
+  telegramVerifiedAt   DateTime?
+  /**
+   * Telegram numeric user id, captured when the account links its bot chat.
+   */
+  telegramChatId       String?               @unique
+  /**
+   * When the current plan period ends. Null on the free plan.
+   */
+  planCurrentPeriodEnd DateTime?
+  createdAt            DateTime              @default(now())
+  updatedAt            DateTime              @updatedAt
+  apiKeys              ApiKey[]
+  requests             GatewayRequest[]
+  chatConversations    ChatConversation[]
+  promptPresets        PromptPreset[]
+  walletTransactions   WalletTransaction[]
+  subscriptionPayments SubscriptionPayment[]
+  redeemCodes          RedeemCode[]
+  questCompletions     QuestCompletion[]
+  dailyCheckins        DailyCheckin[]
 }
 
 model WalletTransaction {
   id            String   @id @default(uuid())
   userId        String
   user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  /** "TOPUP" | "REFERRAL_BONUS" | "TELEGRAM_BONUS" | "USAGE_DEDUCTION" */
+  /**
+   * "TOPUP" | "REFERRAL_BONUS" | "TELEGRAM_BONUS" | "USAGE_DEDUCTION"
+   */
   type          String
   amountCents   Int      @default(0)
   tokensGranted Int      @default(0)
@@ -50,7 +74,6 @@ model WalletTransaction {
 
 /**
  * A playground / chat conversation.
- *
  * Named `Chat…` so it never collides with the legacy `Conversation` and
  * `Message` tables that older databases may still carry.
  */
@@ -59,9 +82,13 @@ model ChatConversation {
   userId       String
   user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
   title        String        @default("New chat")
-  /** The published model slug last used in this conversation. */
+  /**
+   * The published model slug last used in this conversation.
+   */
   model        String?
-  /** The system prompt in force, copied from a preset or typed by hand. */
+  /**
+   * The system prompt in force, copied from a preset or typed by hand.
+   */
   systemPrompt String?
   presetId     String?
   pinned       Boolean       @default(false)
@@ -76,10 +103,14 @@ model ChatMessage {
   id             String           @id @default(uuid())
   conversationId String
   conversation   ChatConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
-  /** "user" | "assistant" | "system" */
+  /**
+   * "user" | "assistant" | "system"
+   */
   role           String
   content        String
-  /** The published model slug that produced an assistant message. */
+  /**
+   * The published model slug that produced an assistant message.
+   */
   model          String?
   inputTokens    Int              @default(0)
   outputTokens   Int              @default(0)
@@ -90,7 +121,9 @@ model ChatMessage {
   @@index([conversationId, createdAt])
 }
 
-/** A saved system prompt ("persona") a user can start a chat with. */
+/**
+ * A saved system prompt ("persona") a user can start a chat with.
+ */
 model PromptPreset {
   id           String   @id @default(uuid())
   userId       String
@@ -98,7 +131,9 @@ model PromptPreset {
   name         String
   description  String?
   systemPrompt String
-  /** An emoji or short glyph shown next to the preset. */
+  /**
+   * An emoji or short glyph shown next to the preset.
+   */
   icon         String?
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
@@ -113,18 +148,20 @@ model PromptPreset {
 // looks like it still matters.
 
 model ProviderEvent {
-  id                String   @id @default(uuid())
-  provider          String   // groq | cerebras | openrouter
-  /** Optional link to the Provider row this event came from. */
+  id                String    @id @default(uuid())
+  provider          String // groq | cerebras | openrouter
+  /**
+   * Optional link to the Provider row this event came from.
+   */
   providerId        String?
   providerRecord    Provider? @relation(fields: [providerId], references: [id], onDelete: SetNull)
   model             String
-  status            String   // SUCCESS | FAILURE
+  status            String // SUCCESS | FAILURE
   statusCode        Int?
   latencyMs         Int
-  fallbackTriggered Boolean  @default(false)
+  fallbackTriggered Boolean   @default(false)
   errorMessage      String?
-  createdAt         DateTime @default(now())
+  createdAt         DateTime  @default(now())
 
   @@index([createdAt])
   @@index([providerId])
@@ -132,138 +169,167 @@ model ProviderEvent {
 
 model Provider {
   id          String   @id @default(uuid())
-  /** Unique slug used internally (e.g. "groq", "vercel", "openrouter"). */
+  /**
+   * Unique slug used internally (e.g. "groq", "vercel", "openrouter").
+   */
   name        String   @unique
-  /** Human-readable name shown in the admin UI. */
+  /**
+   * Human-readable name shown in the admin UI.
+   */
   displayName String
-  /** Provider implementation type: "openai-compatible" | "vercel-gateway". */
+  /**
+   * Provider implementation type: "openai-compatible" | "vercel-gateway".
+   */
   type        String   @default("openai-compatible")
-  /** Base API URL (e.g. https://api.groq.com/openai/v1/chat/completions). */
+  /**
+   * Base API URL (e.g. https://api.groq.com/openai/v1/chat/completions).
+   */
   apiUrl      String?
-  /** Default model to use when none is requested. */
+  /**
+   * Default model to use when none is requested.
+   */
   model       String
-  /** API key (stored as plaintext in dev; encrypt at rest in production). */
+  /**
+   * API key (stored as plaintext in dev; encrypt at rest in production).
+   */
   apiKey      String?
-  /** Lower numbers are tried first. Providers with equal priority keep DB insertion order. */
+  /**
+   * Lower numbers are tried first. Providers with equal priority keep DB insertion order.
+   */
   priority    Int      @default(0)
   isEnabled   Boolean  @default(true)
-  /** System providers (seeded from env) cannot be deleted from the admin UI. */
+  /**
+   * System providers (seeded from env) cannot be deleted from the admin UI.
+   */
   isSystem    Boolean  @default(false)
-  /** Logo shown in the admin UI. Resolved automatically when left empty. */
+  /**
+   * Logo shown in the admin UI. Resolved automatically when left empty.
+   */
   logoUrl     String?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  models      GatewayModel[]
-  /** Every provider that serves a given published model. */
-  offerings  GatewayOffering[]
-  events      ProviderEvent[]
+  models    GatewayModel[]
+  /**
+   * Every provider that serves a given published model.
+   */
+  offerings GatewayOffering[]
+  events    ProviderEvent[]
 
   @@index([isEnabled])
   @@index([priority])
 }
 
 model GatewayModel {
-  id          String   @id @default(uuid())
+  id                    String            @id @default(uuid())
   /**
    * Our own public model id, e.g. "aether-swift". This is what users put in
    * their `model` field, and it is deliberately decoupled from the upstream
    * provider's own model id so we can re-point it at a different upstream
    * without breaking anyone's code.
    */
-  slug        String   @unique
-  displayName String
-  description String?
-  providerId  String
-  provider    Provider @relation(fields: [providerId], references: [id], onDelete: Cascade)
-  /** The real model id at the provider, e.g. "llama-3.3-70b-versatile". */
-  upstreamModel String
+  slug                  String            @unique
+  displayName           String
+  description           String?
+  providerId            String
+  provider              Provider          @relation(fields: [providerId], references: [id], onDelete: Cascade)
+  /**
+   * The real model id at the provider, e.g. "llama-3.3-70b-versatile".
+   */
+  upstreamModel         String
   /**
    * The kind of work the model does.
-   *
    * A gateway serves more than chat. A speech model turns text into audio, a
    * transcription model turns audio into text, and an image model makes
    * pictures. Each has its own endpoint, and a request for one kind is
    * refused for the others.
    */
-  kind        String  @default("chat")
+  kind                  String            @default("chat")
   /**
    * Who makes the model, e.g. "Meta". This is the model's own vendor and it
    * is public. It is not the gateway's backend, which is not.
    */
-  vendor String?
+  vendor                String?
   /**
    * The model family, e.g. "Llama". Used to group the catalogue.
    */
-  group  String?
+  group                 String?
   /**
    * Canonical id used to detect the same model appearing in more than one
    * provider's live catalogue. e.g. "llama-3.3-70b" for
    * "meta-llama/llama-3.3-70b-instruct" and "llama-3.3-70b-versatile".
    */
-  upstreamSignature String?
-  contextWindow   Int     @default(128000)
-  maxOutputTokens Int     @default(4096)
-  /** USD per million tokens. */
-  inputPricePerMillion  Float @default(0)
-  outputPricePerMillion Float @default(0)
-  /** Free models are usable on the free plan. */
-  isFree       Boolean  @default(true)
-  isEnabled    Boolean  @default(true)
-  /** Eligible for the gateway's automatic model selection. */
-  isAutoSelectable Boolean @default(true)
+  upstreamSignature     String?
+  contextWindow         Int               @default(128000)
+  maxOutputTokens       Int               @default(4096)
+  /**
+   * USD per million tokens.
+   */
+  inputPricePerMillion  Float             @default(0)
+  outputPricePerMillion Float             @default(0)
+  /**
+   * Free models are usable on the free plan.
+   */
+  isFree                Boolean           @default(true)
+  isEnabled             Boolean           @default(true)
+  /**
+   * Eligible for the gateway's automatic model selection.
+   */
+  isAutoSelectable      Boolean           @default(true)
   /**
    * Quality/speed class used by automatic model selection: "fast" | "balanced"
    * | "quality" | "reasoning" | "vision".
    */
-  tier            String  @default("balanced")
-  /** Comma-separated capability tags: chat, vision, tools, reasoning. */
-  capabilities String?
-  sortOrder    Int      @default(0)
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
-
-  @@index([providerId])
-  @@index([isEnabled])
-  @@index([kind])
+  tier                  String            @default("balanced")
+  /**
+   * Comma-separated capability tags: chat, vision, tools, reasoning.
+   */
+  capabilities          String?
+  sortOrder             Int               @default(0)
+  createdAt             DateTime          @default(now())
+  updatedAt             DateTime          @updatedAt
   /**
    * Every provider that serves this model, and under which upstream id.
-   *
    * A published model keeps one row, so the catalogue never shows the same
    * model twice. That leaves nowhere to record the other providers that also
    * serve it, and without that the gateway has no way to fail over to the
    * same model on a different backend when the first one refuses the request.
    */
-  offerings GatewayOffering[]
+  offerings             GatewayOffering[]
 
+  @@index([providerId])
+  @@index([isEnabled])
+  @@index([kind])
   @@index([upstreamSignature])
 }
 
 /**
  * A provider that serves a published model.
- *
  * One row per provider per model. The first one is the one the catalogue
  * points at, and the rest are the fallback order for the same model.
  */
 model GatewayOffering {
-  id        String   @id @default(uuid())
-  modelId   String
-  model     GatewayModel @relation(fields: [modelId], references: [id], onDelete: Cascade)
-  providerId String
-  provider  Provider @relation(fields: [providerId], references: [id], onDelete: Cascade)
-  /** The model id at that provider, e.g. "anthropic/claude-sonnet-4.5". */
+  id            String       @id @default(uuid())
+  modelId       String
+  model         GatewayModel @relation(fields: [modelId], references: [id], onDelete: Cascade)
+  providerId    String
+  provider      Provider     @relation(fields: [providerId], references: [id], onDelete: Cascade)
+  /**
+   * The model id at that provider, e.g. "anthropic/claude-sonnet-4.5".
+   */
   upstreamModel String
   /**
    * Whether this provider is the one the catalogue points at.
-   *
    * Exactly one offering per model is the primary. The rest are alternates,
    * tried in turn when the primary refuses or fails.
    */
-  isPrimary Boolean  @default(false)
-  /** Whether the provider was serving this model at the last sync. */
-  isLive    Boolean  @default(true)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  isPrimary     Boolean      @default(false)
+  /**
+   * Whether the provider was serving this model at the last sync.
+   */
+  isLive        Boolean      @default(true)
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
 
   @@unique([modelId, providerId])
   @@index([providerId])
@@ -271,23 +337,29 @@ model GatewayOffering {
 }
 
 model ApiKey {
-  id     String @id @default(uuid())
-  userId String
-  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
-  /** User-facing label, e.g. "Production backend". */
-  name   String
+  id           String    @id @default(uuid())
+  userId       String
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /**
+   * User-facing label, e.g. "Production backend".
+   */
+  name         String
   /**
    * SHA-256 hex digest of the key. The plaintext is shown exactly once at
    * creation and is never stored, so a database leak cannot be replayed.
    */
-  keyHash String @unique
-  /** Display prefix, e.g. "aether_live_a1b2c3d4". */
-  keyPrefix String
-  /** Plan the key is allowed to use. Defaults to the owner's plan. */
+  keyHash      String    @unique
+  /**
+   * Display prefix, e.g. "aether_live_a1b2c3d4".
+   */
+  keyPrefix    String
+  /**
+   * Plan the key is allowed to use. Defaults to the owner's plan.
+   */
   planOverride String?
-  lastUsedAt DateTime?
-  revokedAt  DateTime?
-  createdAt  DateTime @default(now())
+  lastUsedAt   DateTime?
+  revokedAt    DateTime?
+  createdAt    DateTime  @default(now())
 
   requests GatewayRequest[]
 
@@ -295,29 +367,37 @@ model ApiKey {
 }
 
 model GatewayRequest {
-  id         String   @id @default(uuid())
-  userId     String?
-  user       User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
-  apiKeyId   String?
-  apiKey     ApiKey?  @relation(fields: [apiKeyId], references: [id], onDelete: SetNull)
-  /** The model slug the caller asked for. */
-  modelSlug  String
-  /** Provider that actually served the request. */
-  provider   String
-  upstreamModel String
-  status     String   // SUCCESS | FAILURE
-  statusCode Int?
-  latencyMs  Int      @default(0)
-  inputTokens  Int    @default(0)
-  outputTokens Int    @default(0)
-  totalTokens  Int    @default(0)
-  /** True when a failover provider served the request after the first failed. */
-  fallbackTriggered Boolean @default(false)
-  errorMessage String?
-  endpoint    String?
-  /** The chat conversation a playground request belonged to, if any. */
-  conversationId String?
-  createdAt   DateTime @default(now())
+  id                String   @id @default(uuid())
+  userId            String?
+  user              User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  apiKeyId          String?
+  apiKey            ApiKey?  @relation(fields: [apiKeyId], references: [id], onDelete: SetNull)
+  /**
+   * The model slug the caller asked for.
+   */
+  modelSlug         String
+  /**
+   * Provider that actually served the request.
+   */
+  provider          String
+  upstreamModel     String
+  status            String // SUCCESS | FAILURE
+  statusCode        Int?
+  latencyMs         Int      @default(0)
+  inputTokens       Int      @default(0)
+  outputTokens      Int      @default(0)
+  totalTokens       Int      @default(0)
+  /**
+   * True when a failover provider served the request after the first failed.
+   */
+  fallbackTriggered Boolean  @default(false)
+  errorMessage      String?
+  endpoint          String?
+  /**
+   * The chat conversation a playground request belonged to, if any.
+   */
+  conversationId    String?
+  createdAt         DateTime @default(now())
 
   @@index([userId, createdAt])
   @@index([createdAt])
@@ -325,46 +405,168 @@ model GatewayRequest {
 }
 
 model Plan {
-  id              String  @id @default(uuid())
-  slug            String  @unique
-  name            String
-  description     String?
+  id                 String   @id @default(uuid())
+  slug               String   @unique
+  name               String
+  description        String?
   /**
    * The monthly token allowance. This is the only limit a plan carries, and
    * the only thing it is priced against. Null means no monthly cap, which is
    * what the Unlimited plan is.
    */
-  monthlyTokens   Int?
+  monthlyTokens      Int?
   /**
    * The one-time token grant an account gets when it is created.
-   *
    * Null means the plan has no sign-up grant, which is every paid plan. The
    * free plan gives ten million tokens at sign-up and then a daily ceiling, so
    * an account can try the whole catalogue without a card and without a
    * budget that resets every month.
    */
-  signupTokens    Int?
+  signupTokens       Int?
   /**
    * The token ceiling for one day.
-   *
    * This is a burst guard, not an allowance. It stops one account taking the
    * service down for everyone else in a single afternoon, and it does not
    * stop a paying customer using what they pay for over a month.
    */
-  dailyTokens     Int?
+  dailyTokens        Int?
   /**
    * Requests allowed per minute. This is a guard that keeps one account from
    * taking the service down for everyone else, not a monthly allowance.
    */
-  rateLimitPerMinute Int  @default(15)
-  /** Tokens allowed per minute. */
-  tokensPerMinute   Int  @default(60000)
-  /** Price in cents per month. */
-  priceCents      Int     @default(0)
-  /** Price in cents per year. */
-  yearlyPriceCents Int    @default(0)
-  sortOrder       Int     @default(0)
-  isActive        Boolean @default(true)
+  rateLimitPerMinute Int      @default(15)
+  /**
+   * Tokens allowed per minute.
+   */
+  tokensPerMinute    Int      @default(60000)
+  /**
+   * Price in cents per month.
+   */
+  priceCents         Int      @default(0)
+  /**
+   * Price in cents per year.
+   */
+  yearlyPriceCents   Int      @default(0)
+  sortOrder          Int      @default(0)
+  isActive           Boolean  @default(true)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+}
+
+/**
+ * A crypto subscription payment, created before the user is sent to the
+ * NOWPayments invoice and updated when the IPN webhook reports it settled.
+ * The row's own id is what ties the invoice to the account. The order id sent
+ * to NOWPayments is `sub_<id>`, so the webhook can find the payment by
+ * primary key instead of parsing a description, and no webhook can ever
+ * credit the wrong account.
+ */
+model SubscriptionPayment {
+  id              String   @id @default(uuid())
+  userId          String
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /**
+   * The plan being bought, e.g. "pro".
+   */
+  planId          String
+  /**
+   * "monthly" | "yearly"
+   */
+  billingInterval String
+  /**
+   * The price the invoice was created for, in cents.
+   */
+  amountCents     Int
+  /**
+   * NOWPayments invoice id, once the invoice exists.
+   */
+  invoiceId       String?  @unique
+  /**
+   * The order id sent to NOWPayments: `sub_<id>`.
+   */
+  orderId         String   @unique
+  /**
+   * "pending" | "paid" | "expired" | "failed"
+   */
+  status          String   @default("pending")
+  /**
+   * The crypto the invoice was actually paid in, from the webhook.
+   */
+  payCurrency     String?
+  /**
+   * What the webhook reported the payer actually sent.
+   */
+  payAmount       Float?
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
+
+  @@index([userId, createdAt])
+}
+
+/**
+ * A reward code a user earns by completing a quest. Codes are issued to a
+ * specific account and can be redeemed exactly once, on the site or in the
+ * Telegram bot. The token grant is stored on the row, so the code is worth
+ * what it was worth when it was earned even if the quest reward changes later.
+ */
+model RedeemCode {
+  id         String    @id @default(uuid())
+  /**
+   * The account this code was issued to.
+   */
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  code       String    @unique
+  /**
+   * Which quest earned this code, e.g. "telegram_verify".
+   */
+  questId    String
+  /**
+   * Tokens granted when the code is redeemed.
+   */
+  tokens     Int
+  /**
+   * "active" | "redeemed"
+   */
+  status     String    @default("active")
+  /**
+   * When the code was redeemed, if it has been.
+   */
+  redeemedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([userId, status])
+}
+
+/**
+ * Quest completion, one row per account per quest. Telegram bot quests check
+ * this table before issuing a reward code, so a quest cannot be farmed.
+ */
+model QuestCompletion {
+  id          String   @id @default(uuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  questId     String
+  /**
+   * The reward code issued for finishing this quest, if any.
+   */
+  redeemCode  String?
+  completedAt DateTime @default(now())
+
+  @@unique([userId, questId])
+  @@index([userId])
+}
+
+/**
+ * A daily quest completion, one row per account per day.
+ */
+model DailyCheckin {
+  id     String   @id @default(uuid())
+  userId String
+  user   User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  day    DateTime
+  streak Int      @default(1)
+
+  @@unique([userId, day])
+  @@index([userId])
 }

@@ -218,15 +218,39 @@ export function RewardsManager() {
     setSuccess(null);
     setBusyAction('daily');
     try {
-      // Add client record and mock +100K token grant or trigger wallet action
+      const res = await fetch('/api/quests', {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify({ action: 'claim_daily' }),
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(payload?.error || 'The daily bonus could not be claimed.');
+      }
+      setDailyClaimed(true);
       const today = new Date().toISOString().slice(0, 10);
       try {
         localStorage.setItem('aether.daily_claim_date', today);
       } catch {
         // Ignore
       }
-      setDailyClaimed(true);
-      setSuccess('Daily developer bonus claimed! +100,000 tokens added to your usage pool today.');
+      const tokens = payload?.data?.tokens;
+      if (payload?.data?.alreadyClaimed) {
+        setDailyClaimed(true);
+      } else {
+        setSuccess(
+          `Daily developer bonus claimed! ${(tokens ?? 0).toLocaleString()} tokens added to your balance.`
+        );
+        // Refresh the balance so the grant is visible, not just claimed.
+        const walletRes = await fetch('/api/wallet', {
+          headers: { Authorization: `Bearer ${token}` },
+          cache: 'no-store',
+        });
+        const walletPayload = await walletRes.json().catch(() => ({}));
+        if (walletPayload?.data) setState(walletPayload.data);
+      }
+    } catch (err: unknown) {
+      setError((err as Error).message);
     } finally {
       setBusyAction(null);
     }

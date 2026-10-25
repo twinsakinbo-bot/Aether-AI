@@ -445,38 +445,6 @@ export async function getEnabledProviders(): Promise<ProviderRecord[]> {
 
   inFlight = (async () => {
     try {
-      const count = await prisma.provider.count();
-
-      // If the database already has providers, read from it exclusively.
-      // Do NOT seed from environment variables, because those are meant only
-      // for the initial bootstrapping when the table is empty.
-      if (count > 0) {
-        const rows = (
-          await prisma.provider.findMany({
-            where: { isEnabled: true },
-            orderBy: [{ priority: 'asc' }, { isSystem: 'asc' }, { createdAt: 'asc' }],
-            select: {
-              id: true,
-              name: true,
-              displayName: true,
-              type: true,
-              apiUrl: true,
-              model: true,
-              apiKey: true,
-              priority: true,
-              isEnabled: true,
-              isSystem: true,
-            },
-          })
-        ).map(withDecryptedKey);
-        cached = rows;
-        cachedAt = Date.now();
-        return rows;
-      }
-
-      // Database is empty – seed from environment so the gateway works on first boot.
-      await seedProvidersFromEnv();
-
       const rows = (
         await prisma.provider.findMany({
           where: { isEnabled: true },
@@ -495,9 +463,41 @@ export async function getEnabledProviders(): Promise<ProviderRecord[]> {
           },
         })
       ).map(withDecryptedKey);
-      cached = rows;
+
+      // If the database already has providers, read from it exclusively.
+      // Do NOT seed from environment variables, because those are meant only
+      // for the initial bootstrapping when the table is empty.
+      if (rows.length > 0) {
+        cached = rows;
+        cachedAt = Date.now();
+        return rows;
+      }
+
+      // Database is empty, so seed from environment and the gateway works on
+      // first boot. The seed writes the rows, so the read below finds them.
+      await seedProvidersFromEnv();
+
+      const seeded = (
+        await prisma.provider.findMany({
+          where: { isEnabled: true },
+          orderBy: [{ priority: 'asc' }, { isSystem: 'asc' }, { createdAt: 'asc' }],
+          select: {
+            id: true,
+            name: true,
+            displayName: true,
+            type: true,
+            apiUrl: true,
+            model: true,
+            apiKey: true,
+            priority: true,
+            isEnabled: true,
+            isSystem: true,
+          },
+        })
+      ).map(withDecryptedKey);
+      cached = seeded;
       cachedAt = Date.now();
-      return rows;
+      return seeded;
     } catch (err: unknown) {
       console.warn('[Gateway] Could not load providers from database:', (err as Error).message);
       // As a last resort, fall back to environment seeds so the gateway

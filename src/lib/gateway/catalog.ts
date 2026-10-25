@@ -1456,6 +1456,9 @@ export interface ProviderSyncReport {
  * remembered to press the sync button in the admin dashboard. The sync is
  * fired without awaiting it so a page render is not held up by two upstream
  * catalogue fetches, and concurrent callers collapse onto one run.
+ *
+ * The caller has already read the catalogue and found it empty, so this does
+ * no count of its own. That keeps a cold catalogue read to a single query.
  */
 let bootstrapInFlight: Promise<void> | null = null;
 let lastBootstrapAttempt = 0;
@@ -1470,15 +1473,6 @@ async function bootstrapCatalogIfEmpty(): Promise<void> {
   if (bootstrapInFlight) return bootstrapInFlight;
 
   lastBootstrapAttempt = Date.now();
-
-  try {
-    const count = await prisma.gatewayModel.count();
-    if (count > 0) return;
-  } catch {
-    // A database read failure here is not fatal. The catalogue read that
-    // follows reports the real problem.
-    return;
-  }
 
   bootstrapInFlight = (async () => {
     try {
@@ -1612,12 +1606,8 @@ export async function listCatalog(options?: { includeDisabled?: boolean }) {
     if (cached) return cached;
   }
 
-  // Kick off a build when the catalogue is empty, without blocking the read.
-  if (!catalogCache.enabled?.length) {
-    void bootstrapCatalogIfEmpty();
-  }
-
   const rows = await fetchCatalogFromDb(includeDisabled);
+
   if (!isTest && rows.length > 0) {
     if (includeDisabled) {
       catalogCache.all = rows;
@@ -1625,7 +1615,13 @@ export async function listCatalog(options?: { includeDisabled?: boolean }) {
       catalogCache.enabled = rows;
     }
     catalogCache.expiresAt = Date.now() + CATALOG_CACHE_TTL_MS;
+  } else if (!isTest) {
+    // The catalogue is empty, so kick off a build without blocking the read.
+    // The row fetch above already told us the table is empty, so this costs
+    // no extra query.
+    void bootstrapCatalogIfEmpty();
   }
+
   return rows;
 }
 /** One catalogue entry by its published slug. */

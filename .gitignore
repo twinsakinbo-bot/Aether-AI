@@ -58,3 +58,5 @@ Screenshot*.png
 .tmp_*
 /is-a-bot-domain
 
+.bak/
+head-layout.tmp

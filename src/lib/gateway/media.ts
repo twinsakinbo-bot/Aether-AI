@@ -42,6 +42,8 @@ export interface MediaResult {
   id?: string;
   /** The job's status. */
   status?: string;
+  /** The finished video, once a job completes. A data URL or an https link. */
+  video?: string;
 }
 
 /** The protocol the gateway's own media routes speak. */
@@ -312,5 +314,87 @@ export async function readMediaResult(
 
   const id = typeof json.id === 'string' ? json.id : undefined;
   const status = typeof json.status === 'string' ? json.status : undefined;
-  return { id, status };
+  // A backend that answers with the finished file rather than a job id is
+  // read by the same rules the status poll uses.
+  const finished = readVideoStatusResult(json);
+  return finished.video ? { id, status: 'succeeded', video: finished.video } : { id, status };
+}
+
+/**
+ * Reads the answer to a video job status check.
+ *
+ * A job that is still running carries a status and nothing else. A finished
+ * job carries the file itself, as a URL or as base64, and both conventions
+ * appear in the wild. Every known spelling of "done" is accepted, because a
+ * backend that says "completed" and one that says "succeeded" mean the same
+ * thing and neither should read as still-running.
+ */
+export function readVideoStatusResult(json: Record<string, unknown>): MediaResult {
+  const id = typeof json.id === 'string' ? json.id : undefined;
+  const status = typeof json.status === 'string' ? json.status : undefined;
+
+  const videoUrl =
+    (typeof json.video_url === 'string' && json.video_url) ||
+    (typeof json.url === 'string' && json.url) ||
+    (typeof json.video === 'string' && json.video) ||
+    undefined;
+
+  const b64 =
+    (typeof json.video_base64 === 'string' && json.video_base64) ||
+    (typeof json.b64_json === 'string' && json.b64_json) ||
+    undefined;
+
+  const result: MediaResult = { id, status };
+  if (videoUrl) {
+    result.video = videoUrl.startsWith('data:') || videoUrl.startsWith('http')
+      ? videoUrl
+      : `data:video/mp4;base64,${videoUrl}`;
+    result.status = 'succeeded';
+  } else if (b64) {
+    result.video = b64.startsWith('data:') ? b64 : `data:video/mp4;base64,${b64}`;
+    result.status = 'succeeded';
+  }
+
+  // Nested shapes. Some backends answer { data: { video_url } } or
+  // { result: { url } } rather than putting the file at the top level.
+  for (const key of ['data', 'result', 'output', 'video']) {
+    const nested = json[key];
+    if (nested && typeof nested === 'object' && !result.video) {
+      const nestedResult = readVideoStatusResult(nested as Record<string, unknown>);
+      if (nestedResult.video) return nestedResult;
+    }
+  }
+
+  return result;
+}
+
+/** The calls that ask a backend how a video job is getting on, in order. */
+export function videoStatusCalls(
+  row: ProviderRecord,
+  jobId: string
+): MediaCall[] {
+  const base = baseOf(row);
+  const origin = originOf(row.apiUrl);
+  const bearer: Record<string, string> = row.apiKey
+    ? { Authorization: `Bearer ${row.apiKey}` }
+    : {};
+
+  return [
+    {
+      url: `${base}/videos/generations/${encodeURIComponent(jobId)}`,
+      headers: bearer,
+      body: undefined,
+    },
+    {
+      url: `${origin}/v4/ai/video-model/status`,
+      headers: {
+        'Content-Type': 'application/json',
+        ...bearer,
+        'ai-gateway-protocol-version': GATEWAY_PROTOCOL_VERSION,
+        'ai-gateway-auth-method': 'bearer',
+        'ai-video-model-specification-version': 'v4',
+      },
+      body: { id: jobId },
+    },
+  ];
 }

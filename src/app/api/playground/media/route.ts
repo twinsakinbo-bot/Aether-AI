@@ -172,9 +172,14 @@ export async function POST(req: NextRequest) {
     } else if (kind === 'transcription') {
       payload.text = result.text ?? '';
     } else {
-      if (!result.id) throw new Error('The backend returned no video job.');
-      payload.id = result.id;
-      payload.status = result.status ?? 'queued';
+      if (result.video) {
+        payload.video = result.video;
+        payload.status = 'succeeded';
+      } else {
+        if (!result.id) throw new Error('The backend returned no video job.');
+        payload.id = result.id;
+        payload.status = result.status ?? 'queued';
+      }
     }
 
     await recordRequest({

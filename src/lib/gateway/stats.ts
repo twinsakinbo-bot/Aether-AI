@@ -21,64 +21,68 @@ export interface ModelStats {
   samples: number;
 }
 
-const EMPTY: ModelStats = { latencyMs: null, successRate: null, samples: 0 };
-
 /**
  * Recent statistics for every model that has been called.
  *
  * Only the recent window is read, because a model that was fast in March and
- * slow today should not be reported as fast. The window is short enough that
- * the query stays cheap, and the result is cached in memory for a minute
- * because the catalogue page asks for it on every render.
+ * slow today should not be reported as fast. The result is cached in memory
+ * for a minute because the catalogue page asks for it on every render.
+ *
+ * The counts and the median are computed by the database rather than by
+ * pulling every request row into the process and sorting it here. The same
+ * answer comes back, but the rows never cross the wire.
  */
 const WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 
 let cache: { at: number; stats: Map<string, ModelStats> } | null = null;
 const CACHE_TTL_MS = 60_000;
 
+/** The median latency per model, over the same window as the counts. */
+type MedianRow = { modelSlug: string; median: number | null };
+
 export async function getModelStats(): Promise<Map<string, ModelStats>> {
   if (cache && Date.now() - cache.at < CACHE_TTL_MS) return cache.stats;
 
   const stats = new Map<string, ModelStats>();
+  const since = new Date(Date.now() - WINDOW_MS);
 
   try {
-    const rows = await prisma.gatewayRequest.findMany({
-      where: { createdAt: { gte: new Date(Date.now() - WINDOW_MS) } },
-      select: {
-        modelSlug: true,
-        latencyMs: true,
-        status: true,
-      },
-      take: 20_000,
-    });
+    // Three reads that run side by side: the totals per model, the failures
+    // per model, and the median latency per model. All three are answered by
+    // the database, so the request rows never cross the wire.
+    const [totals, failures, medians] = await Promise.all([
+      prisma.gatewayRequest.groupBy({
+        by: ['modelSlug'],
+        where: { createdAt: { gte: since } },
+        _count: { _all: true },
+      }),
+      prisma.gatewayRequest.groupBy({
+        by: ['modelSlug'],
+        where: { createdAt: { gte: since }, status: 'FAILURE' },
+        _count: { _all: true },
+      }),
+      prisma.$queryRaw<MedianRow[]>`
+        SELECT "modelSlug",
+               percentile_cont(0.5) WITHIN GROUP (ORDER BY "latencyMs")::float8 AS median
+        FROM "GatewayRequest"
+        WHERE "createdAt" >= ${since} AND "latencyMs" > 0
+        GROUP BY "modelSlug"
+      `,
+    ]);
 
-    const grouped = new Map<string, { latencies: number[]; ok: number; total: number }>();
-
-    for (const row of rows) {
-      let entry = grouped.get(row.modelSlug);
-      if (!entry) {
-        entry = { latencies: [], ok: 0, total: 0 };
-        grouped.set(row.modelSlug, entry);
-      }
-      entry.total += 1;
-      if (row.status === 'SUCCESS') entry.ok += 1;
-      if (row.latencyMs > 0) entry.latencies.push(row.latencyMs);
+    const failuresBySlug = new Map(failures.map((row) => [row.modelSlug, row._count._all]));
+    const medianBySlug = new Map<string, number | null>();
+    for (const row of medians) {
+      medianBySlug.set(row.modelSlug, row.median === null ? null : Math.round(row.median));
     }
 
-    for (const [slug, entry] of grouped) {
-      entry.latencies.sort((a, b) => a - b);
-      const middle = Math.floor(entry.latencies.length / 2);
-      const median =
-        entry.latencies.length === 0
-          ? null
-          : entry.latencies.length % 2 === 1
-            ? entry.latencies[middle]
-            : Math.round((entry.latencies[middle - 1] + entry.latencies[middle]) / 2);
-
-      stats.set(slug, {
-        latencyMs: median,
-        successRate: entry.total > 0 ? entry.ok / entry.total : null,
-        samples: entry.total,
+    for (const row of totals) {
+      const samples = row._count._all;
+      const failed = failuresBySlug.get(row.modelSlug) ?? 0;
+      stats.set(row.modelSlug, {
+        latencyMs: medianBySlug.get(row.modelSlug) ?? null,
+        successRate: samples > 0 ? (samples - failed) / samples : null,
+        samples,
       });
     }
   } catch (err: unknown) {

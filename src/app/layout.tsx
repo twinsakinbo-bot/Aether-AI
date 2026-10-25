@@ -20,7 +20,7 @@ const sora = Sora({
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   title: {
-    default: 'Aether — AI gateway',
+    default: 'Aether, an AI gateway',
     template: '%s · Aether',
   },
   description:
@@ -39,14 +39,14 @@ export const metadata: Metadata = {
   openGraph: {
     type: 'website',
     siteName: 'Aether',
-    title: 'Aether — one API for every model',
+    title: 'Aether, one API for every model',
     description:
       'One OpenAI-compatible endpoint in front of every model, with automatic routing and failover between providers.',
     url: '/',
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'Aether — one API for every model',
+    title: 'Aether, one API for every model',
     description:
       'One OpenAI-compatible endpoint in front of every model, with automatic routing and failover between providers.',
   },

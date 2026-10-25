@@ -113,6 +113,32 @@ export async function POST(req: NextRequest) {
   try {
     const result = await routeMedia(model, 'video', { prompt: body.prompt });
 
+    if (result.video) {
+      // The backend answered with the finished file rather than a job id.
+      await recordRequest({
+        userId: client.userId,
+        apiKeyId: client.id,
+        modelSlug: model.slug,
+        provider: result.provider,
+        upstreamModel: model.upstreamModel,
+        status: 'SUCCESS',
+        statusCode: 200,
+        latencyMs: Date.now() - startedAt,
+        inputTokens: estimate,
+        totalTokens: estimate,
+        endpoint: '/api/v1/videos/generations',
+      });
+
+      return NextResponse.json({
+        id: result.id || `vid_${Date.now()}`,
+        object: 'video.generation',
+        created: Math.floor(Date.now() / 1000),
+        model: model.slug,
+        status: 'succeeded',
+        video: result.video,
+      });
+    }
+
     if (!result.id) {
       return NextResponse.json(
         { error: { message: 'The backend returned no video job.', type: 'server_error' } },
