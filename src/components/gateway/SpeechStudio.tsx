@@ -34,7 +34,7 @@ const VOICES: SpeechVoice[] = [
     gender: 'female',
     lang: 'vi',
     desc: 'Gentle, expressive tone with melodic native pronunciation',
-    gradient: 'linear-gradient(135deg, #f97316 0%, #ec4899 50%, #8b5cf6 100%)',
+    gradient: 'linear-gradient(135deg, #0ea5e9 0%, #0066ff 50%, #1e40af 100%)',
   },
   {
     id: 'alloy',
@@ -58,7 +58,7 @@ const VOICES: SpeechVoice[] = [
     gender: 'male',
     lang: 'en-US',
     desc: 'Smooth, resonant, thoughtful voice for storytelling and audiobooks',
-    gradient: 'linear-gradient(135deg, #3b82f6 0%, #8b5cf6 100%)',
+    gradient: 'linear-gradient(135deg, #0066ff 0%, #1e40af 100%)',
   },
   {
     id: 'shimmer',
@@ -66,7 +66,7 @@ const VOICES: SpeechVoice[] = [
     gender: 'female',
     lang: 'en-US',
     desc: 'Clear, gentle, soothing tone perfect for tutorials and meditation',
-    gradient: 'linear-gradient(135deg, #a855f7 0%, #ec4899 100%)',
+    gradient: 'linear-gradient(135deg, #2b8bff 0%, #0066ff 100%)',
   },
   {
     id: 'onyx',

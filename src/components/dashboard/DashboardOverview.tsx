@@ -193,7 +193,7 @@ export function DashboardOverview() {
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="font-display text-2xl sm:text-3xl font-semibold tracking-tight">
-            Hello, {displayName} <span aria-hidden="true">👋</span>
+            Hello, {displayName}
           </h1>
           <p className="text-sm mt-1" style={{ color: 'var(--text-secondary)' }}>
             Here&apos;s an overview of your Aether account today.
@@ -461,7 +461,7 @@ export function DashboardOverview() {
             </div>
 
             <p className="text-xs leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-              Higher token ceilings, every frontier model, and smart multi-provider routing — added directly into your usage quota.
+              Higher token ceilings, every frontier model, and smart multi-provider routing, added directly into your usage quota.
             </p>
 
             <ul className="space-y-2 text-xs pt-1">

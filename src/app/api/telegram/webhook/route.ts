@@ -75,7 +75,7 @@ function questListText(linked: boolean): string {
   const lines = QUESTS.map((q) => {
     const reward = `+${(q.rewardTokens / 1_000_000).toFixed(0)}M tokens`;
     const flag = q.daily ? ' (daily)' : '';
-    return `• ${q.name}${flag} — ${reward}`;
+    return `• ${q.name}${flag}: ${reward}`;
   });
   const head = linked
     ? '⚡ Your quests:'
@@ -235,7 +235,7 @@ export async function POST(req: NextRequest) {
     if (/^\/(start|help|channel)/i.test(rawText)) {
       await sendTelegramMessage(
         chatId,
-        `⚡ Welcome to Aether AI Gateway (@Aether_AI_Gateway_Bot)!\n\n🎯 Complete quests, earn token codes:\n1️⃣ Join our channel: https://t.me/AetherGateway\n2️⃣ Get your verification code: https://obasi-ai.vercel.app/dashboard/wallet\n3️⃣ Send it here to link your account (+50M tokens) and unlock quests\n\nThen use:\n• /quests — see available quests\n• /daily — daily check-in (+1M tokens)\n• /code AETHR-XXXXXX — redeem a reward code`,
+        `⚡ Welcome to Aether AI Gateway (@Aether_AI_Gateway_Bot)!\n\n🎯 Complete quests, earn token codes:\n1️⃣ Join our channel: https://t.me/AetherGateway\n2️⃣ Get your verification code: https://obasi-ai.vercel.app/dashboard/wallet\n3️⃣ Send it here to link your account (+50M tokens) and unlock quests\n\nThen use:\n• /quests: see available quests\n• /daily: daily check-in (+1M tokens)\n• /code AETHR-XXXXXX: redeem a reward code`,
         {
           inline_keyboard: [
             [{ text: '📢 Join @AetherGateway', url: 'https://t.me/AetherGateway' }],
