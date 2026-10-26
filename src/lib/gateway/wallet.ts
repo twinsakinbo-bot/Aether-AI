@@ -1,6 +1,7 @@
 import { createHash } from 'crypto';
 import { prisma } from '@/lib/db/prisma';
 import { invalidateUserUsageCache } from './usage';
+import { linkTelegramChat } from './quests';
 
 /** 50,000,000 bonus tokens granted when a user verifies their Telegram account. */
 export const TELEGRAM_BONUS_TOKENS = 50_000_000;
@@ -331,7 +332,9 @@ export async function verifyTelegramReward(
   });
 
   if (handleTaken) {
-    throw new Error('This Telegram username has already been linked to another account.');
+    throw new Error(
+      'That Telegram account is already linked to a different Aether account. One Telegram can be linked to one account.'
+    );
   }
 
   await prisma.$transaction([
@@ -423,6 +426,15 @@ export async function verifyTelegramByBotWebhook(input: {
   }
 
   if (matchedUser.telegramVerifiedAt) {
+    // Already verified, but the bot still needs to remember which chat this
+    // account lives in, otherwise it cannot find the account to issue quest
+    // rewards later. Record the chat id without granting the bonus twice.
+    try {
+      await linkTelegramChat(matchedUser.id, String(input.telegramUserId));
+    } catch {
+      // The chat may already belong to another account; the verification
+      // itself still stands.
+    }
     return {
       ok: true,
       alreadyVerified: true,

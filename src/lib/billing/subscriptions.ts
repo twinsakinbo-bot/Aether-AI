@@ -111,7 +111,7 @@ export async function createSubscriptionInvoice(
       order_id: orderId,
       order_description: `Aether Gateway ${plan.name} plan (${interval}) - ${payment.id}`,
       ipn_callback_url: `${base}/api/billing/subscription/webhook`,
-      success_url: `${base}/report board?payment=success`,
+      success_url: `${base}/dashboard?payment=success`,
       cancel_url: `${base}/pricing?payment=cancel`,
     }),
   });

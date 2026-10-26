@@ -80,7 +80,7 @@ function questListText(linked: boolean): string {
   const head = linked
     ? '⚡ Your quests:'
     : '⚡ Quests unlock once your Telegram is linked. Send your TG-XXXXXX code from the Wallet page first.';
-  return `${head}\n${lines.join('\n')}\n\nUse /daily for your daily check-in, /code <AETHR-XXXXXX> to redeem a quest reward in chat.`;
+  return `${head}\n${lines.join('\n')}\n\nUse /daily for your daily check-in and /code <AETHR-XXXXXX> to redeem a quest reward. The same code can be redeemed on the site at https://obasi-ai.vercel.app/dashboard/rewards.`;
 }
 
 /**
@@ -100,10 +100,10 @@ async function issueQuestReward(
   const quest = QUESTS.find((q) => q.id === questId);
   await sendTelegramMessage(
     chatId,
-    `✅ Quest complete: ${quest?.name || questId}\n\n🎁 Your reward code: \`${result.code.code}\`\n Worth +${result.code.tokens.toLocaleString('en-US')} tokens.\n\nRedeem it on https://obasi-ai.vercel.app/report board/rewards or send /code ${result.code.code} here.`,
+    `✅ Quest complete: ${quest?.name || questId}\n\n🎁 Your reward code: \`${result.code.code}\`\n Worth +${result.code.tokens.toLocaleString('en-US')} tokens.\n\nRedeem it on https://obasi-ai.vercel.app/dashboard/rewards or send /code ${result.code.code} here.`,
     {
       inline_keyboard: [
-        [{ text: '🚀 Redeem on Aether', url: 'https://obasi-ai.vercel.app/report board/rewards' }],
+        [{ text: '🚀 Redeem on Aether', url: 'https://obasi-ai.vercel.app/dashboard/rewards' }],
       ],
     }
   );
@@ -141,7 +141,7 @@ export async function POST(req: NextRequest) {
     if (codeRedeem && !linkedUserId) {
       await sendTelegramMessage(
         chatId,
-        'Link your account first: send your TG-XXXXXX code from https://obasi-ai.vercel.app/report board/wallet.'
+        'Link your account first: send your TG-XXXXXX code from https://obasi-ai.vercel.app/dashboard/wallet.'
       );
       return NextResponse.json({ ok: true });
     }
@@ -206,7 +206,7 @@ export async function POST(req: NextRequest) {
 
       await sendTelegramMessage(chatId, result.message, {
         inline_keyboard: [
-          [{ text: '🚀 Open Aether report board', url: 'https://obasi-ai.vercel.app/report board/wallet' }],
+          [{ text: '🚀 Open Aether dashboard', url: 'https://obasi-ai.vercel.app/dashboard/wallet' }],
           [{ text: '📢 @AetherGateway Channel', url: 'https://t.me/AetherGateway' }],
         ],
       });
@@ -224,7 +224,7 @@ export async function POST(req: NextRequest) {
       if (!linkedUserId) {
         await sendTelegramMessage(
           chatId,
-          'Link your account first: send your TG-XXXXXX code from https://obasi-ai.vercel.app/report board/wallet.'
+          'Link your account first: send your TG-XXXXXX code from https://obasi-ai.vercel.app/dashboard/wallet.'
         );
         return NextResponse.json({ ok: true });
       }
@@ -235,11 +235,11 @@ export async function POST(req: NextRequest) {
     if (/^\/(start|help|channel)/i.test(rawText)) {
       await sendTelegramMessage(
         chatId,
-        `⚡ Welcome to Aether AI Gateway (@Aether_AI_Gateway_Bot)!\n\n🎯 Complete quests, earn token codes:\n1️⃣ Join our channel: https://t.me/AetherGateway\n2️⃣ Get your verification code: https://obasi-ai.vercel.app/report board/wallet\n3️⃣ Send it here to link your account (+50M tokens) and unlock quests\n\nThen use:\n• /quests — see available quests\n• /daily — daily check-in (+1M tokens)\n• /code AETHR-XXXXXX — redeem a reward code`,
+        `⚡ Welcome to Aether AI Gateway (@Aether_AI_Gateway_Bot)!\n\n🎯 Complete quests, earn token codes:\n1️⃣ Join our channel: https://t.me/AetherGateway\n2️⃣ Get your verification code: https://obasi-ai.vercel.app/dashboard/wallet\n3️⃣ Send it here to link your account (+50M tokens) and unlock quests\n\nThen use:\n• /quests — see available quests\n• /daily — daily check-in (+1M tokens)\n• /code AETHR-XXXXXX — redeem a reward code`,
         {
           inline_keyboard: [
             [{ text: '📢 Join @AetherGateway', url: 'https://t.me/AetherGateway' }],
-            [{ text: '🔑 Get My Verification Code', url: 'https://obasi-ai.vercel.app/report board/wallet' }],
+            [{ text: '🔑 Get My Verification Code', url: 'https://obasi-ai.vercel.app/dashboard/wallet' }],
           ],
         }
       );
@@ -248,7 +248,7 @@ export async function POST(req: NextRequest) {
 
     await sendTelegramMessage(
       chatId,
-      `Send your TG-XXXXXX verification code to link your account (from https://obasi-ai.vercel.app/report board/wallet), then try /quests and /daily to earn token codes.`
+      `Send your TG-XXXXXX verification code to link your account (from https://obasi-ai.vercel.app/dashboard/wallet), then try /quests and /daily to earn token codes.`
     );
     return NextResponse.json({ ok: true });
   } catch {

@@ -269,19 +269,48 @@ export async function linkTelegramChat(
   userId: string,
   telegramChatId: string
 ): Promise<{ ok: boolean; message: string }> {
-  const existing = await prisma.user.findFirst({
-    where: { telegramChatId },
-    select: { id: true },
-  });
-  if (existing && existing.id !== userId) {
-    return { ok: false, message: 'This Telegram account is already linked to another Aether account.' };
+  // One Telegram, one Aether account. Both directions are checked: a chat
+  // cannot point at a second account, and an account cannot be re-pointed
+  // at a second chat without releasing the first one, because that would
+  // silently strand the rewards the old chat had earned.
+  const [chatOwner, accountState] = await Promise.all([
+    prisma.user.findFirst({
+      where: { telegramChatId },
+      select: { id: true },
+    }),
+    prisma.user.findUnique({
+      where: { id: userId },
+      select: { telegramChatId: true, telegramVerifiedAt: true },
+    }),
+  ]);
+
+  if (!accountState) {
+    return { ok: false, message: 'That Aether account could not be found.' };
+  }
+
+  if (chatOwner && chatOwner.id !== userId) {
+    return {
+      ok: false,
+      message:
+        'This Telegram account is already linked to a different Aether account. One Telegram can be linked to one account.',
+    };
+  }
+
+  if (accountState.telegramChatId && accountState.telegramChatId !== telegramChatId) {
+    // The account was already linked to a different chat. Release the old
+    // chat instead of leaving it pointing at this account, so the old chat
+    // stops being able to act for it.
+    await prisma.user.update({
+      where: { id: userId },
+      data: { telegramChatId: null },
+    });
   }
 
   await prisma.user.update({
     where: { id: userId },
     data: {
       telegramChatId,
-      telegramVerifiedAt: new Date(),
+      telegramVerifiedAt: accountState.telegramVerifiedAt ?? new Date(),
     },
   });
 
