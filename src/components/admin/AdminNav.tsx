@@ -31,7 +31,7 @@ export function AdminNav() {
   return (
     <nav
       aria-label="Admin sections"
-      className="flex lg:flex-col gap-1 overflow-x-auto lg:overflow-visible pb-1 lg:pb-0 -mx-1 px-1"
+      className="flex flex-wrap lg:flex-nowrap lg:flex-col gap-1.5 lg:gap-1"
     >
       {NAV.map((item) => {
         const active = isActive(pathname, item.href, item.exact);
@@ -41,10 +41,13 @@ export function AdminNav() {
             key={item.href}
             href={item.href}
             aria-current={active ? 'page' : undefined}
-            className="inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm whitespace-nowrap transition-colors"
+            className="inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm whitespace-nowrap border lg:border-transparent transition-colors"
             style={{
               color: active ? 'var(--accent)' : 'var(--text-secondary)',
               background: active ? 'var(--accent-subtle)' : 'transparent',
+              borderColor: active
+                ? 'color-mix(in srgb, var(--accent) 28%, transparent)'
+                : 'var(--border-subtle)',
             }}
           >
             <Icon className="w-4 h-4" aria-hidden="true" />

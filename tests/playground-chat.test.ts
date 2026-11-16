@@ -105,4 +105,42 @@ describe('the status page', () => {
       expect(page.toLowerCase()).not.toContain(backend);
     }
   });
+
+  it('shows Offline instead of 100.00% when unhealthy and falls back cleanly on empty subsystems', () => {
+    expect(page).toMatch(/const down = !status\.healthy/);
+    expect(page).toMatch(/down \? 'Offline'/);
+    expect(page).toMatch(/fallbackSubsystems/);
+    expect(page).toMatch(/Unavailable/);
+  });
+
+  it('exposes /api/status for live SiteHeader and AppTopBar telemetry pills', () => {
+    const apiStatus = read('src', 'app', 'api', 'status', 'route.ts');
+    expect(apiStatus).toMatch(/readStatus\(1\)/);
+    expect(apiStatus).toMatch(/'operational'/);
+    expect(apiStatus).toMatch(/'degraded'/);
+    expect(apiStatus).toMatch(/'down'/);
+
+    expect(read('src', 'components', 'site', 'SiteHeader.tsx')).toMatch(/useLiveStatus/);
+    expect(read('src', 'components', 'app', 'AppTopBar.tsx')).toMatch(/useLiveStatus/);
+  });
+});
+
+describe('the dashboard usage chart and quickstart experience', () => {
+  it('supports keyboard focus and arrow navigation across usage data points', () => {
+    const chart = read('src', 'components', 'dashboard', 'DailyTokenChart.tsx');
+    expect(chart).toMatch(/aria-live="polite"/);
+    expect(chart).toMatch(/tabIndex=\{0\}/);
+    expect(chart).toMatch(/role="button"/);
+    expect(chart).toMatch(/ArrowRight/);
+    expect(chart).toMatch(/ArrowLeft/);
+    expect(chart).toMatch(/Home/);
+    expect(chart).toMatch(/End/);
+  });
+
+  it('personalizes quickstart snippets with active key prefix and restores setup guide', () => {
+    const overview = read('src', 'components', 'dashboard', 'DashboardOverview.tsx');
+    expect(overview).toMatch(/primaryPrefix/);
+    expect(overview).toMatch(/reopenOnboarding/);
+    expect(overview).toMatch(/Setup guide/);
+  });
 });

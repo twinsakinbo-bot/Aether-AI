@@ -466,15 +466,53 @@ export function SpeechStudio({
 
             {activeTab === 'settings' ? (
               <div className="space-y-5">
+                {(() => {
+                  const speechModels = models.filter(
+                    (m) => (m.kind || '').toLowerCase() === 'speech' || (m.kind || '').toLowerCase() === 'transcription'
+                  );
+                  if (speechModels.length === 0) return null;
+                  const activeSpeechSlug =
+                    speechModels.find((m) => m.slug === selectedModel)?.slug || speechModels[0].slug;
+                  return (
+                    <div>
+                      <label
+                        htmlFor="speech-model-select"
+                        className="block text-xs font-semibold mb-2"
+                        style={{ color: 'var(--text-secondary)' }}
+                      >
+                        Speech Model
+                      </label>
+                      <select
+                        id="speech-model-select"
+                        value={activeSpeechSlug}
+                        onChange={(e) => onSelectModel(e.target.value)}
+                        className="w-full rounded-xl border px-3 py-2 text-xs font-medium outline-none transition-colors focus:border-[var(--accent)]"
+                        style={{
+                          borderColor: 'var(--border-color)',
+                          background: 'var(--bg-main)',
+                          color: 'var(--text-primary)',
+                        }}
+                      >
+                        {speechModels.map((m) => (
+                          <option key={m.slug} value={m.slug}>
+                            {m.displayName} {m.isFree ? '(Free)' : ''}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  );
+                })()}
+
                 {/* Voice Card Selector */}
                 <div>
                   <label className="block text-xs font-semibold mb-2" style={{ color: 'var(--text-secondary)' }}>
                     Voice
                   </label>
 
-                  <div
+                  <button
+                    type="button"
                     onClick={() => setVoicePickerOpen(true)}
-                    className="group rounded-2xl border p-3 flex items-center justify-between gap-3 cursor-pointer transition-all hover:border-[var(--accent)]"
+                    className="w-full text-left group rounded-2xl border p-3 flex items-center justify-between gap-3 cursor-pointer transition-all hover:border-[var(--accent)]"
                     style={{
                       borderColor: 'var(--border-color)',
                       background: 'var(--bg-main)',
@@ -504,7 +542,7 @@ export function SpeechStudio({
                     >
                       <ArrowLeftRight className="w-3.5 h-3.5" />
                     </div>
-                  </div>
+                  </button>
                 </div>
 
                 {/* Voice Modifiers */}

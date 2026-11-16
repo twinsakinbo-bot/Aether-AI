@@ -36,7 +36,7 @@ export default async function ChatPage() {
   }));
 
   return (
-    <AppShell models={options}>
+    <AppShell models={options} fill>
       <Suspense
         fallback={
           <div
@@ -47,7 +47,7 @@ export default async function ChatPage() {
           </div>
         }
       >
-        <PlaygroundClient models={options} />
+        <PlaygroundClient models={options} mode="chat" />
       </Suspense>
     </AppShell>
   );

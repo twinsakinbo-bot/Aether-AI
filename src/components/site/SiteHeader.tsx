@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 import { Menu, X, KeyRound, LayoutDashboard } from 'lucide-react';
 import { Logo } from '@/components/ui/Logo';
 import { ThemeToggle } from '@/components/theme/ThemeToggle';
+import { useLiveStatus } from '@/lib/gateway/useLiveStatus';
 
 /**
  * The marketing and application header.
@@ -27,6 +28,20 @@ export function SiteHeader() {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const [signedIn, setSignedIn] = useState(false);
+  const liveStatus = useLiveStatus();
+
+  const statusColor =
+    liveStatus.state === 'down'
+      ? 'var(--danger)'
+      : liveStatus.state === 'degraded'
+        ? 'var(--warning)'
+        : 'var(--success)';
+  const statusLabel =
+    liveStatus.state === 'down'
+      ? 'Interrupted'
+      : liveStatus.state === 'degraded'
+        ? 'Degraded'
+        : 'Operational';
 
   useEffect(() => {
     setOpen(false);
@@ -82,8 +97,10 @@ export function SiteHeader() {
 
           <div className="hidden sm:flex items-center gap-4 shrink-0 text-[11.5px]" style={{ color: 'var(--text-muted)' }}>
             <Link href="/status" className="inline-flex items-center gap-1.5 transition-colors hover:text-[var(--text-primary)]">
-              <span className="w-1.5 h-1.5 rounded-full bg-[var(--success)]" />
-              <span>Operational</span>
+              <span className="w-1.5 h-1.5 rounded-full" style={{ background: statusColor }} />
+              <span style={{ color: liveStatus.state === 'operational' ? undefined : statusColor }}>
+                {statusLabel}
+              </span>
             </Link>
             <span aria-hidden="true" style={{ color: 'var(--border-color)' }}>·</span>
             <Link href="/rankings" className="transition-colors hover:text-[var(--text-primary)]">
@@ -208,10 +225,14 @@ export function SiteHeader() {
               </Link>
               <Link
                 href="/status"
-                className="px-3 py-2 rounded-lg text-xs font-mono"
-                style={{ color: 'var(--text-muted)', background: 'var(--surface-raised)' }}
+                className="px-3 py-2 rounded-lg text-xs font-mono inline-flex items-center justify-between gap-2"
+                style={{ color: liveStatus.state === 'operational' ? 'var(--text-muted)' : statusColor, background: 'var(--surface-raised)' }}
               >
-                Status →
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ background: statusColor }} />
+                  {statusLabel}
+                </span>
+                <span>→</span>
               </Link>
             </div>
             <div className="h-px my-2" style={{ background: 'var(--border-color)' }} />

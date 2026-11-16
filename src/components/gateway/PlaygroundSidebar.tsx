@@ -60,7 +60,7 @@ export function PlaygroundSidebar({
 
   return (
     <aside
-      className="w-64 shrink-0 flex flex-col border-r h-full"
+      className="w-64 shrink-0 flex flex-col border-r h-full pb-16 lg:pb-0"
       style={{ borderColor: 'var(--border-color)', background: 'var(--bg-sidebar)' }}
       aria-label="Conversations"
     >

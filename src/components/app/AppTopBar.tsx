@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation';
 import { Gift, Plus } from 'lucide-react';
 import { Logo } from '@/components/ui/Logo';
 import { ThemeToggle } from '@/components/theme/ThemeToggle';
+import { useLiveStatus } from '@/lib/gateway/useLiveStatus';
 import { ModelSearch, SearchableModel } from './ModelSearch';
 
 /**
@@ -24,6 +25,26 @@ const NAV = [
 
 export function AppTopBar({ models = [] }: { models?: SearchableModel[] }) {
   const pathname = usePathname();
+  const liveStatus = useLiveStatus();
+
+  const pillColor =
+    liveStatus.state === 'down'
+      ? 'var(--danger)'
+      : liveStatus.state === 'degraded'
+        ? 'var(--warning)'
+        : 'var(--success)';
+  const pillBg =
+    liveStatus.state === 'down'
+      ? 'var(--danger-subtle)'
+      : liveStatus.state === 'degraded'
+        ? 'var(--warning-subtle)'
+        : 'var(--success-subtle)';
+  const pillLabel =
+    liveStatus.state === 'down'
+      ? 'API Offline'
+      : liveStatus.state === 'degraded'
+        ? 'API Degraded'
+        : 'API Online';
 
   return (
     <header
@@ -81,13 +102,13 @@ export function AppTopBar({ models = [] }: { models?: SearchableModel[] }) {
           href="/status"
           className="hidden sm:inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border text-xs font-medium transition-colors hover:opacity-90 shrink-0"
           style={{
-            borderColor: 'color-mix(in srgb, var(--success) 30%, transparent)',
-            background: 'var(--success-subtle)',
-            color: 'var(--success)',
+            borderColor: `color-mix(in srgb, ${pillColor} 30%, transparent)`,
+            background: pillBg,
+            color: pillColor,
           }}
         >
-          <span className="w-1.5 h-1.5 rounded-full bg-[var(--success)]" />
-          <span>API Online</span>
+          <span className="w-1.5 h-1.5 rounded-full" style={{ background: pillColor }} />
+          <span>{pillLabel}</span>
         </Link>
 
         <ThemeToggle />

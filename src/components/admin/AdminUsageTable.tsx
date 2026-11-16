@@ -57,8 +57,58 @@ export function AdminUsageTable({ requests }: { requests: RecentGatewayRequest[]
         className="rounded-2xl border overflow-hidden"
         style={{ borderColor: 'var(--border-color)', background: 'var(--bg-surface)' }}
       >
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[520px] md:min-w-[860px] text-sm">
+        {/* Mobile card list (zero horizontal overflow) */}
+        <ul className="md:hidden divide-y" style={{ borderColor: 'var(--border-subtle)' }}>
+          {requests.map((request) => (
+            <li key={request.id}>
+              <button
+                type="button"
+                onClick={() => setSelected(request)}
+                className="w-full text-left px-4 py-3.5 transition-colors hover:bg-[var(--bg-main)]"
+                aria-label={`Open the detail of the request for ${request.modelSlug}`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono text-xs font-medium truncate">
+                    {request.modelSlug}
+                  </span>
+                  <span
+                    className="inline-flex items-center gap-1.5 font-mono text-[11px] shrink-0"
+                    style={{
+                      color:
+                        request.status === 'SUCCESS' ? 'var(--accent)' : 'var(--text-secondary)',
+                    }}
+                  >
+                    {request.statusCode ?? request.status}
+                    {request.fallbackTriggered ? (
+                      <span style={{ color: 'var(--text-muted)' }}>failover</span>
+                    ) : null}
+                  </span>
+                </div>
+                <div
+                  className="mt-1 flex items-center justify-between gap-2 font-mono text-[11px]"
+                  style={{ color: 'var(--text-secondary)' }}
+                >
+                  <span className="truncate">{request.account || 'no account'}</span>
+                  <span className="shrink-0" style={{ color: 'var(--text-muted)' }}>
+                    {request.provider}
+                  </span>
+                </div>
+                <div
+                  className="mt-1.5 flex items-center justify-between gap-2 font-mono text-[11px]"
+                  style={{ color: 'var(--text-muted)' }}
+                >
+                  <span>{formatTimestamp(request.createdAt)}</span>
+                  <span className="tabular-nums">
+                    {formatLatency(request.latencyMs)} · {formatNumber(request.totalTokens)} tok
+                  </span>
+                </div>
+              </button>
+            </li>
+          ))}
+        </ul>
+
+        <div className="hidden md:block overflow-x-auto">
+          <table className="w-full md:min-w-[860px] text-sm">
             <thead>
               <tr style={{ borderBottom: '1px solid var(--border-color)' }}>
                 {[

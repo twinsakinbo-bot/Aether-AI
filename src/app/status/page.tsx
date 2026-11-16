@@ -70,23 +70,43 @@ export default async function StatusPage() {
       ? 'Most requests are going through, and our automatic failover router is actively steering around elevated error rates.'
       : 'Every endpoint, failover ladder, and multimodal pipeline is online and routing live traffic at full speed.';
 
+  const reliabilityValue = down ? 'Offline' : `${(status.successRate * 100).toFixed(2)}%`;
+  const formattedSuccessRate = down ? '—' : `${(status.successRate * 100).toFixed(1)}%`;
+
+  const fallbackSubsystems = [
+    { name: 'Chat Completions API', route: 'POST /api/v1/chat/completions' },
+    { name: 'Anthropic Messages Wire API', route: 'POST /api/v1/messages' },
+    { name: 'Playground & AI Chat Runtime', route: 'POST /api/playground' },
+    { name: 'Model Catalog & Live Discovery', route: 'GET /api/v1/models' },
+  ];
+
   const stats = [
     {
       label: 'Models live',
-      value: formatNumber(status.modelsPublished),
-      hint: `${formatNumber(status.freeModels)} free tier models active`,
+      value: down ? '—' : formatNumber(status.modelsPublished),
+      hint: down
+        ? 'catalogue read unavailable'
+        : `${formatNumber(status.freeModels)} free tier models active`,
       icon: Cpu,
     },
     {
       label: 'Requests, 24 hours',
-      value: formatCompact(status.requests24h),
-      hint: status.tokens24h > 0 ? `${formatCompact(status.tokens24h)} tokens processed` : 'metered across all routes',
+      value: down ? '—' : formatCompact(status.requests24h),
+      hint: down
+        ? 'telemetry unavailable offline'
+        : status.tokens24h > 0
+          ? `${formatCompact(status.tokens24h)} tokens processed`
+          : 'metered across all routes',
       icon: Activity,
     },
     {
       label: 'Success rate',
-      value: `${(status.successRate * 100).toFixed(1)}%`,
-      hint: status.failovers24h > 0 ? `${status.failovers24h} failover recoveries` : 'rolling 24-hour window',
+      value: formattedSuccessRate,
+      hint: down
+        ? 'paused during interruption'
+        : status.failovers24h > 0
+          ? `${status.failovers24h} failover recoveries`
+          : 'rolling 24-hour window',
       icon: ShieldCheck,
     },
     {
@@ -165,13 +185,27 @@ export default async function StatusPage() {
 
             <div
               className="rounded-2xl border px-4 py-3 self-start md:self-center shrink-0"
-              style={{ borderColor: 'var(--border-color)', background: 'var(--bg-main)' }}
+              style={{
+                borderColor: down
+                  ? 'color-mix(in srgb, var(--danger) 35%, var(--border-color))'
+                  : 'var(--border-color)',
+                background: 'var(--bg-main)',
+              }}
             >
               <div className="text-[10px] font-mono uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
-                24H Reliability
+                {down ? 'Telemetry status' : '24H Reliability'}
               </div>
-              <div className="font-mono text-xl font-semibold tabular-nums mt-0.5" style={{ color: 'var(--accent)' }}>
-                {(status.successRate * 100).toFixed(2)}%
+              <div
+                className="font-mono text-xl font-semibold tabular-nums mt-0.5"
+                style={{
+                  color: down
+                    ? 'var(--danger)'
+                    : degraded
+                      ? 'var(--warning)'
+                      : 'var(--accent)',
+                }}
+              >
+                {reliabilityValue}
               </div>
             </div>
           </div>
@@ -209,7 +243,7 @@ export default async function StatusPage() {
 
         {/* Subsystem Uptime Matrix (with Real 24h Hourly Bars) */}
         <section aria-labelledby="subsystems-heading" className="mb-10">
-          <div className="flex items-center justify-between mb-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
             <div>
               <h2
                 id="subsystems-heading"
@@ -230,93 +264,138 @@ export default async function StatusPage() {
             className="rounded-2xl border divide-y overflow-hidden"
             style={{ borderColor: 'var(--border-color)', background: 'var(--bg-surface)' }}
           >
-            {status.subsystems.map((sub) => (
-              <div
-                key={sub.name}
-                className="p-4 sm:px-6 sm:py-4 flex flex-col md:flex-row md:items-center justify-between gap-4"
-                style={{ borderColor: 'var(--border-subtle)' }}
-              >
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2.5">
+            {status.subsystems.length === 0 ? (
+              <>
+                <div className="p-4 sm:px-6 sm:py-4 flex items-center gap-3" style={{ background: 'var(--danger-subtle)' }}>
+                  <CircleAlert className="w-4 h-4 shrink-0" style={{ color: 'var(--danger)' }} aria-hidden="true" />
+                  <p className="text-xs sm:text-sm" style={{ color: 'var(--text-primary)' }}>
+                    Subsystem telemetry could not be loaded because the primary catalogue store is currently unreachable.
+                  </p>
+                </div>
+                {fallbackSubsystems.map((sub) => (
+                  <div
+                    key={sub.name}
+                    className="p-4 sm:px-6 sm:py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                    style={{ borderColor: 'var(--border-subtle)' }}
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2.5">
+                        <span
+                          className="w-2 h-2 rounded-full shrink-0"
+                          style={{ background: 'var(--danger)' }}
+                        />
+                        <p className="font-medium text-sm">{sub.name}</p>
+                      </div>
+                      <p className="font-mono text-xs mt-1" style={{ color: 'var(--text-muted)' }}>
+                        {sub.route}
+                      </p>
+                    </div>
+                    <div className="flex items-center justify-between sm:justify-end gap-4">
+                      <span className="font-mono text-xs tabular-nums" style={{ color: 'var(--text-muted)' }}>
+                        —
+                      </span>
+                      <span
+                        className="text-[11px] font-mono font-medium px-2.5 py-1 rounded-full"
+                        style={{
+                          background: 'var(--danger-subtle)',
+                          color: 'var(--danger)',
+                        }}
+                      >
+                        Unavailable
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </>
+            ) : (
+              status.subsystems.map((sub) => (
+                <div
+                  key={sub.name}
+                  className="p-4 sm:px-6 sm:py-4 flex flex-col md:flex-row md:items-center justify-between gap-4"
+                  style={{ borderColor: 'var(--border-subtle)' }}
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2.5">
+                      <span
+                        className="w-2 h-2 rounded-full shrink-0"
+                        style={{
+                          background:
+                            sub.state === 'Outage'
+                              ? 'var(--danger)'
+                              : sub.state === 'Degraded'
+                              ? 'var(--warning)'
+                              : 'var(--success)',
+                        }}
+                      />
+                      <p className="font-medium text-sm">{sub.name}</p>
+                    </div>
+                    <p className="font-mono text-xs mt-1" style={{ color: 'var(--text-muted)' }}>
+                      {sub.route}
+                    </p>
+                  </div>
+
+                  <div className="flex items-center justify-between md:justify-end gap-4">
+                    {/* Real 24-hour visual uptime strip */}
+                    <div className="hidden sm:flex items-center gap-1" aria-label="Hourly uptime strip">
+                      {sub.hourlyUptime.map((bucket, idx) => {
+                        const isIdle = bucket.status === 'idle';
+                        const isOk = bucket.status === 'ok';
+                        const isDegraded = bucket.status === 'degraded';
+                        const isError = bucket.status === 'error';
+
+                        const barBg = isError
+                          ? 'var(--danger)'
+                          : isDegraded
+                          ? 'var(--warning)'
+                          : isOk
+                          ? 'var(--success)'
+                          : 'color-mix(in srgb, var(--accent) 26%, transparent)';
+
+                        const tooltipText = isIdle
+                          ? `Hour ${bucket.hour}:00 UTC · System idle (0 req)`
+                          : `Hour ${bucket.hour}:00 UTC · ${bucket.requests} requests · ${bucket.errors} errors (${((1 - bucket.errors / bucket.requests) * 100).toFixed(0)}% ok)`;
+
+                        return (
+                          <span
+                            key={idx}
+                            title={tooltipText}
+                            className="w-1.5 h-5 rounded-sm cursor-help transition-all hover:scale-110"
+                            style={{
+                              background: barBg,
+                              opacity: isIdle ? 0.35 : isError ? 1 : 0.9,
+                            }}
+                          />
+                        );
+                      })}
+                    </div>
+
+                    <span className="font-mono text-xs tabular-nums" style={{ color: 'var(--text-muted)' }}>
+                      {formatLatency(sub.p50LatencyMs)}
+                    </span>
+
                     <span
-                      className="w-2 h-2 rounded-full shrink-0"
+                      className="text-[11px] font-mono font-medium px-2.5 py-1 rounded-full"
                       style={{
                         background:
+                          sub.state === 'Outage'
+                            ? 'var(--danger-subtle)'
+                            : sub.state === 'Degraded'
+                            ? 'var(--warning-subtle)'
+                            : 'var(--success-subtle)',
+                        color:
                           sub.state === 'Outage'
                             ? 'var(--danger)'
                             : sub.state === 'Degraded'
                             ? 'var(--warning)'
                             : 'var(--success)',
                       }}
-                    />
-                    <p className="font-medium text-sm">{sub.name}</p>
+                    >
+                      {sub.state}
+                    </span>
                   </div>
-                  <p className="font-mono text-xs mt-1" style={{ color: 'var(--text-muted)' }}>
-                    {sub.route}
-                  </p>
                 </div>
-
-                <div className="flex items-center justify-between md:justify-end gap-4">
-                  {/* Real 24-hour visual uptime strip */}
-                  <div className="hidden sm:flex items-center gap-1" aria-label="Hourly uptime strip">
-                    {sub.hourlyUptime.map((bucket, idx) => {
-                      const isIdle = bucket.status === 'idle';
-                      const isOk = bucket.status === 'ok';
-                      const isDegraded = bucket.status === 'degraded';
-                      const isError = bucket.status === 'error';
-
-                      const barBg = isError
-                        ? 'var(--danger)'
-                        : isDegraded
-                        ? 'var(--warning)'
-                        : isOk
-                        ? 'var(--success)'
-                        : 'color-mix(in srgb, var(--accent) 26%, transparent)';
-
-                      const tooltipText = isIdle
-                        ? `Hour ${bucket.hour}:00 UTC · System idle (0 req)`
-                        : `Hour ${bucket.hour}:00 UTC · ${bucket.requests} requests · ${bucket.errors} errors (${((1 - bucket.errors / bucket.requests) * 100).toFixed(0)}% ok)`;
-
-                      return (
-                        <span
-                          key={idx}
-                          title={tooltipText}
-                          className="w-1.5 h-5 rounded-sm cursor-help transition-all hover:scale-110"
-                          style={{
-                            background: barBg,
-                            opacity: isIdle ? 0.35 : isError ? 1 : 0.9,
-                          }}
-                        />
-                      );
-                    })}
-                  </div>
-
-                  <span className="font-mono text-xs tabular-nums" style={{ color: 'var(--text-muted)' }}>
-                    {formatLatency(sub.p50LatencyMs)}
-                  </span>
-
-                  <span
-                    className="text-[11px] font-mono font-medium px-2.5 py-1 rounded-full"
-                    style={{
-                      background:
-                        sub.state === 'Outage'
-                          ? 'var(--danger-subtle)'
-                          : sub.state === 'Degraded'
-                          ? 'var(--warning-subtle)'
-                          : 'var(--success-subtle)',
-                      color:
-                        sub.state === 'Outage'
-                          ? 'var(--danger)'
-                          : sub.state === 'Degraded'
-                          ? 'var(--warning)'
-                          : 'var(--success)',
-                    }}
-                  >
-                    {sub.state}
-                  </span>
-                </div>
-              </div>
-            ))}
+              ))
+            )}
           </div>
         </section>
 

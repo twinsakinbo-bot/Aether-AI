@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState, useCallback } from 'react';
+import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import {
   AlertTriangle,
@@ -10,6 +11,7 @@ import {
   Code2,
   Copy,
   Image as ImageIcon,
+  Layers,
   MessageSquare,
   PanelLeftOpen,
   Pencil,
@@ -113,7 +115,14 @@ function formatThread(turns: ChatTurn[]): string {
     .join('\n\n');
 }
 
-export function PlaygroundClient({ models: initialModels }: { models: PlaygroundModel[] }) {
+export function PlaygroundClient({
+  models: initialModels,
+  mode = 'playground',
+}: {
+  models: PlaygroundModel[];
+  mode?: 'chat' | 'playground';
+}) {
+  const isChatMode = mode === 'chat';
   const searchParams = useSearchParams();
   const [models, setModels] = useState<PlaygroundModel[]>(initialModels);
   const [model, setModel] = useState(searchParams.get('model') || 'auto');
@@ -135,13 +144,14 @@ export function PlaygroundClient({ models: initialModels }: { models: Playground
 
   const abortRef = useRef<AbortController | null>(null);
   const outputRef = useRef<HTMLDivElement | null>(null);
+  const sidebarInitRef = useRef(false);
 
   // Conversation management
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
   const [presets, setPresets] = useState<PresetSummary[]>([]);
   const [totalTokens, setTotalTokens] = useState(0);
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
 
   // Modality & non-chat media state
   const [modality, setModality] = useState<Modality>('chat');
@@ -252,6 +262,11 @@ export function PlaygroundClient({ models: initialModels }: { models: Playground
     getSession().then((session) => {
       setSignedIn(Boolean(session));
       if (!session?.access_token) return;
+
+      if (!sidebarInitRef.current && typeof window !== 'undefined' && window.innerWidth >= 1024) {
+        sidebarInitRef.current = true;
+        setSidebarOpen(true);
+      }
 
       fetchConversations();
       fetchPresets();
@@ -549,7 +564,7 @@ export function PlaygroundClient({ models: initialModels }: { models: Playground
   };
 
   return (
-    <div className="flex flex-1 min-h-0 relative pb-12 md:pb-0">
+    <div className="flex flex-1 min-h-0 relative pb-0">
       {/* Two-Pane Model Selector Modal */}
       <ModelSelectorModal
         open={modelModalOpen}
@@ -560,67 +575,85 @@ export function PlaygroundClient({ models: initialModels }: { models: Playground
         onClose={() => setModelModalOpen(false)}
       />
 
-      {/* Conversations Sidebar (Desktop & Mobile Slide-Over) */}
-      {sidebarOpen && signedIn && (
-        <div className="hidden lg:flex h-full">
-          <PlaygroundSidebar
-            conversations={conversations}
-            activeId={activeConversationId}
-            presets={presets}
-            onOpen={openConversation}
-            onNew={() => {
-              setActiveConversationId(null);
-              reset();
-            }}
-            onDelete={async (id) => {
-              const session = await getSession();
-              if (!session?.access_token) return;
-              await fetch(`/api/playground/conversations/${id}`, {
-                method: 'DELETE',
-                headers: { Authorization: `Bearer ${session.access_token}` },
-              });
-              if (activeConversationId === id) {
+      {/* Conversations Sidebar (Desktop Inline & Mobile Slide-Over) */}
+      {sidebarOpen && signedIn && (modality === 'chat' || isChatMode) && (
+        <>
+          <div
+            className="lg:hidden fixed inset-0 z-40 bg-black/60 backdrop-blur-[1px]"
+            onClick={() => setSidebarOpen(false)}
+            aria-hidden="true"
+          />
+          <div className="fixed inset-y-0 left-0 z-50 flex lg:static lg:z-auto h-full shadow-2xl lg:shadow-none">
+            <PlaygroundSidebar
+              conversations={conversations}
+              activeId={activeConversationId}
+              presets={presets}
+              onOpen={(id) => {
+                void openConversation(id);
+                if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+                  setSidebarOpen(false);
+                }
+              }}
+              onNew={() => {
                 setActiveConversationId(null);
                 reset();
-              }
-              fetchConversations();
-            }}
-            onUsePreset={(preset) => {
-              setModality('chat');
-              setSystemPrompt(preset.systemPrompt);
-              setShowSystemDrawer(true);
-            }}
-            onSavePreset={async () => {
-              const textToSave = systemPrompt.trim() || prompt.trim();
-              if (!textToSave) {
-                setError('Write a system prompt before saving a preset.');
-                return;
-              }
-              const session = await getSession();
-              if (!session?.access_token) return;
-              const label = textToSave.replace(/\s+/g, ' ').slice(0, 32);
-              await fetch('/api/playground/presets', {
-                method: 'POST',
-                headers: {
-                  'Content-Type': 'application/json',
-                  Authorization: `Bearer ${session.access_token}`,
-                },
-                body: JSON.stringify({ name: label || 'My preset', systemPrompt: textToSave }),
-              });
-              fetchPresets();
-            }}
-            onDeletePreset={async (id) => {
-              const session = await getSession();
-              if (!session?.access_token) return;
-              await fetch(`/api/playground/presets?id=${encodeURIComponent(id)}`, {
-                method: 'DELETE',
-                headers: { Authorization: `Bearer ${session.access_token}` },
-              });
-              fetchPresets();
-            }}
-            onClose={() => setSidebarOpen(false)}
-          />
-        </div>
+                if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+                  setSidebarOpen(false);
+                }
+              }}
+              onDelete={async (id) => {
+                const session = await getSession();
+                if (!session?.access_token) return;
+                await fetch(`/api/playground/conversations/${id}`, {
+                  method: 'DELETE',
+                  headers: { Authorization: `Bearer ${session.access_token}` },
+                });
+                if (activeConversationId === id) {
+                  setActiveConversationId(null);
+                  reset();
+                }
+                fetchConversations();
+              }}
+              onUsePreset={(preset) => {
+                setModality('chat');
+                setSystemPrompt(preset.systemPrompt);
+                setShowSystemDrawer(true);
+                if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+                  setSidebarOpen(false);
+                }
+              }}
+              onSavePreset={async () => {
+                const textToSave = systemPrompt.trim() || prompt.trim();
+                if (!textToSave) {
+                  setError('Write a system prompt before saving a preset.');
+                  return;
+                }
+                const session = await getSession();
+                if (!session?.access_token) return;
+                const label = textToSave.replace(/\s+/g, ' ').slice(0, 32);
+                await fetch('/api/playground/presets', {
+                  method: 'POST',
+                  headers: {
+                    'Content-Type': 'application/json',
+                    Authorization: `Bearer ${session.access_token}`,
+                  },
+                  body: JSON.stringify({ name: label || 'My preset', systemPrompt: textToSave }),
+                });
+                fetchPresets();
+              }}
+              onDeletePreset={async (id) => {
+                const session = await getSession();
+                if (!session?.access_token) return;
+                await fetch(`/api/playground/presets?id=${encodeURIComponent(id)}`, {
+                  method: 'DELETE',
+                  headers: { Authorization: `Bearer ${session.access_token}` },
+                });
+                fetchPresets();
+              }}
+              onClose={() => setSidebarOpen(false)}
+            />
+          </div>
+        </>
       )}
 
       {/* Main Workspace Stage */}
@@ -631,7 +664,7 @@ export function PlaygroundClient({ models: initialModels }: { models: Playground
           style={{ borderColor: 'var(--border-color)', background: 'var(--bg-sidebar)' }}
         >
           <div className="flex items-center gap-2 min-w-0">
-            {signedIn && !sidebarOpen && (
+            {signedIn && !sidebarOpen && (modality === 'chat' || isChatMode) && (
               <button
                 type="button"
                 onClick={() => setSidebarOpen(true)}
@@ -649,7 +682,7 @@ export function PlaygroundClient({ models: initialModels }: { models: Playground
               <button
                 type="button"
                 onClick={() => setModelModalOpen(true)}
-                className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-medium transition-colors hover:border-[var(--accent)] max-w-[260px] sm:max-w-[320px]"
+                className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-medium transition-colors hover:border-[var(--accent)] max-w-[230px] sm:max-w-[320px]"
                 style={{
                   borderColor: 'var(--border-color)',
                   background: 'var(--bg-surface)',
@@ -670,47 +703,54 @@ export function PlaygroundClient({ models: initialModels }: { models: Playground
               </button>
             ) : modality === 'audio' ? (
               <div className="flex items-center gap-2 px-1 py-1">
-                <Volume2 className="w-5 h-5" style={{ color: 'var(--accent)' }} />
-                <span className="font-semibold text-sm sm:text-base">Text to Speech</span>
+                <Volume2 className="w-5 h-5" style={{ color: 'var(--accent)' }} aria-hidden="true" />
+                <span className="font-semibold text-sm sm:text-base">Speech Studio</span>
               </div>
             ) : modality === 'image' ? (
               <div className="flex items-center gap-2 px-1 py-1">
-                <ImageIcon className="w-5 h-5" style={{ color: 'var(--accent)' }} />
-                <span className="font-semibold text-sm sm:text-base">Text to image</span>
+                <ImageIcon className="w-5 h-5" style={{ color: 'var(--accent)' }} aria-hidden="true" />
+                <span className="font-semibold text-sm sm:text-base">Image Studio</span>
               </div>
-            ) : null}
+            ) : (
+              <div className="flex items-center gap-2 px-1 py-1">
+                <Video className="w-5 h-5" style={{ color: 'var(--accent)' }} aria-hidden="true" />
+                <span className="font-semibold text-sm sm:text-base">Video Studio</span>
+              </div>
+            )}
           </div>
 
           {/* Right Toolbar: Modality Switcher + System Prompt + API Code */}
           <div className="flex flex-wrap items-center gap-1.5">
-            <div
-              role="tablist"
-              aria-label="Modality"
-              className="inline-flex items-center rounded-xl border p-0.5"
-              style={{ borderColor: 'var(--border-color)', background: 'var(--bg-main)' }}
-            >
-              {TABS.map((tab) => {
-                const active = modality === tab.id;
-                const Icon = tab.icon;
-                return (
-                  <button
-                    key={tab.id}
-                    role="tab"
-                    type="button"
-                    aria-selected={active}
-                    onClick={() => switchModality(tab.id)}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors"
-                    style={{
-                      background: active ? 'var(--bg-surface)' : 'transparent',
-                      color: active ? 'var(--accent)' : 'var(--text-muted)',
-                    }}
-                  >
-                    <Icon className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span className="hidden sm:inline">{tab.label}</span>
-                  </button>
-                );
-              })}
-            </div>
+            {!isChatMode && (
+              <div
+                role="tablist"
+                aria-label="Modality"
+                className="inline-flex items-center rounded-xl border p-0.5"
+                style={{ borderColor: 'var(--border-color)', background: 'var(--bg-main)' }}
+              >
+                {TABS.map((tab) => {
+                  const active = modality === tab.id;
+                  const Icon = tab.icon;
+                  return (
+                    <button
+                      key={tab.id}
+                      role="tab"
+                      type="button"
+                      aria-selected={active}
+                      onClick={() => switchModality(tab.id)}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors"
+                      style={{
+                        background: active ? 'var(--bg-surface)' : 'transparent',
+                        color: active ? 'var(--accent)' : 'var(--text-muted)',
+                      }}
+                    >
+                      <Icon className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span className="hidden sm:inline">{tab.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
 
             {modality === 'chat' && (
               <button
@@ -738,20 +778,36 @@ export function PlaygroundClient({ models: initialModels }: { models: Playground
               </button>
             )}
 
-            <button
-              type="button"
-              onClick={() => setShowEndpoints((v) => !v)}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-medium transition-colors"
-              style={{
-                borderColor: showEndpoints ? 'var(--accent)' : 'var(--border-color)',
-                background: showEndpoints ? 'var(--accent-subtle)' : 'var(--bg-surface)',
-                color: showEndpoints ? 'var(--accent)' : 'var(--text-secondary)',
-              }}
-              title="API Endpoints & cURL"
-            >
-              <Code2 className="w-3.5 h-3.5" aria-hidden="true" />
-              <span className="hidden md:inline">Endpoints</span>
-            </button>
+            {isChatMode ? (
+              <Link
+                href="/playground"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-medium transition-colors hover:border-[var(--accent)]"
+                style={{
+                  borderColor: 'var(--border-color)',
+                  background: 'var(--bg-surface)',
+                  color: 'var(--text-secondary)',
+                }}
+                title="Open API Playground & Multimodal Studios"
+              >
+                <Layers className="w-3.5 h-3.5" aria-hidden="true" />
+                <span className="hidden sm:inline">API Studio</span>
+              </Link>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setShowEndpoints((v) => !v)}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-medium transition-colors"
+                style={{
+                  borderColor: showEndpoints ? 'var(--accent)' : 'var(--border-color)',
+                  background: showEndpoints ? 'var(--accent-subtle)' : 'var(--bg-surface)',
+                  color: showEndpoints ? 'var(--accent)' : 'var(--text-secondary)',
+                }}
+                title="API Endpoints & cURL"
+              >
+                <Code2 className="w-3.5 h-3.5" aria-hidden="true" />
+                <span className="hidden md:inline">Endpoints</span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -862,7 +918,7 @@ export function PlaygroundClient({ models: initialModels }: { models: Playground
         )}
 
         {/* Collapsible Endpoints & Code Drawer */}
-        {showEndpoints && (
+        {!isChatMode && showEndpoints && (
           <div
             className="border-b px-4 sm:px-6 py-4 space-y-3"
             style={{ borderColor: 'var(--border-color)', background: 'var(--bg-surface)' }}
@@ -1151,22 +1207,21 @@ export function PlaygroundClient({ models: initialModels }: { models: Playground
                     </div>
 
                     <div className="flex items-center gap-2">
-                      {/* Bottom Composer Model Selector Trigger */}
+                      {/* Quick parameter pill (deduplicated from top model picker) */}
                       <button
                         type="button"
-                        onClick={() => setModelModalOpen(true)}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium transition-colors hover:bg-[var(--bg-main)] max-w-[200px]"
-                        style={{ color: 'var(--text-secondary)' }}
+                        onClick={() => setShowSystemDrawer((v) => !v)}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-mono transition-colors hover:bg-[var(--bg-main)]"
+                        style={{
+                          color: showSystemDrawer ? 'var(--accent)' : 'var(--text-muted)',
+                        }}
+                        aria-label="Toggle generation parameters"
+                        title="Toggle generation parameters & system prompt"
                       >
-                        {model === 'auto' ? (
-                          <Zap className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--accent)' }} />
-                        ) : (
-                          <VendorMark vendor={activeModelObj?.vendor || 'Other'} size={14} />
-                        )}
-                        <span className="truncate font-semibold" style={{ color: 'var(--text-primary)' }}>
-                          {activeModelDisplayName}
-                        </span>
-                        <ChevronDown className="w-3 h-3 shrink-0" style={{ color: 'var(--text-muted)' }} />
+                        <Sliders className="w-3 h-3 shrink-0" aria-hidden="true" />
+                        <span>temp {temperature.toFixed(1)}</span>
+                        <span aria-hidden="true">·</span>
+                        <span>{maxTokens >= 1024 ? `${Math.round(maxTokens / 1024)}k` : maxTokens}</span>
                       </button>
 
                       {streaming ? (

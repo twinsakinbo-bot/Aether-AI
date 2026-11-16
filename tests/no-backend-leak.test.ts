@@ -58,6 +58,7 @@ const PUBLIC_ROUTES = [
   ['src', 'app', 'api', 'playground', 'route.ts'],
   ['src', 'app', 'api', 'usage', 'route.ts'],
   ['src', 'app', 'api', 'keys', 'route.ts'],
+  ['src', 'app', 'api', 'status', 'route.ts'],
 ];
 
 describe('no public page names a backend', () => {

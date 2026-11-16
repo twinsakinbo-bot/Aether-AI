@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Pencil, Plus, Trash2 } from 'lucide-react';
+import { AlertTriangle, Pencil, Plus, Trash2 } from 'lucide-react';
 import { adminRequest } from './api';
 import { Modal } from './Modal';
 import { CatalogSyncButton } from './CatalogSyncButton';
@@ -179,13 +179,17 @@ export function ProvidersManager({ providers }: { providers: AdminProvider[] }) 
         <div
           className="rounded-xl border p-3.5 text-xs flex items-center justify-between gap-3"
           style={{
-            borderColor: 'rgba(245, 158, 11, 0.35)',
-            background: 'rgba(245, 158, 11, 0.06)',
+            borderColor: 'color-mix(in srgb, var(--warning) 35%, var(--border-color))',
+            background: 'var(--warning-subtle)',
             color: 'var(--text-secondary)',
           }}
         >
-          <div className="flex items-center gap-2.5">
-            <span className="text-amber-500 font-semibold text-sm">⚠️</span>
+          <div className="flex items-start sm:items-center gap-2.5">
+            <AlertTriangle
+              className="w-4 h-4 shrink-0 mt-0.5 sm:mt-0"
+              style={{ color: 'var(--warning)' }}
+              aria-hidden="true"
+            />
             <span>
               <strong>Unconfigured Provider:</strong>{' '}
               {providers.filter((p) => !p.hasApiKey).map((p) => p.displayName).join(', ')}{' '}
@@ -217,11 +221,11 @@ export function ProvidersManager({ providers }: { providers: AdminProvider[] }) 
           style={{ borderColor: 'var(--border-color)', background: 'var(--bg-surface)' }}
         >
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[520px] md:min-w-[820px] text-sm">
+            <table className="w-full md:min-w-[820px] text-sm">
               <thead>
                 <tr style={{ borderBottom: '1px solid var(--border-color)' }}>
                   <th
-                    className="text-left font-mono uppercase tracking-wider text-[10px] px-4 py-3 whitespace-nowrap"
+                    className="text-left font-mono uppercase tracking-wider text-[10px] px-3 sm:px-4 py-3 whitespace-nowrap"
                     style={{ color: 'var(--text-muted)' }}
                   >
                     Provider
@@ -251,19 +255,19 @@ export function ProvidersManager({ providers }: { providers: AdminProvider[] }) 
                     Models
                   </th>
                   <th
-                    className="text-left font-mono uppercase tracking-wider text-[10px] px-4 py-3 whitespace-nowrap"
+                    className="text-left font-mono uppercase tracking-wider text-[10px] px-4 py-3 whitespace-nowrap hidden sm:table-cell"
                     style={{ color: 'var(--text-muted)' }}
                   >
                     Key
                   </th>
                   <th
-                    className="text-left font-mono uppercase tracking-wider text-[10px] px-4 py-3 whitespace-nowrap"
+                    className="text-left font-mono uppercase tracking-wider text-[10px] px-3 sm:px-4 py-3 whitespace-nowrap"
                     style={{ color: 'var(--text-muted)' }}
                   >
                     Enabled
                   </th>
                   <th
-                    className="text-right font-mono uppercase tracking-wider text-[10px] px-4 py-3 whitespace-nowrap"
+                    className="text-right font-mono uppercase tracking-wider text-[10px] px-3 sm:px-4 py-3 whitespace-nowrap"
                     style={{ color: 'var(--text-muted)' }}
                   >
                     Actions
@@ -278,7 +282,7 @@ export function ProvidersManager({ providers }: { providers: AdminProvider[] }) 
                     style={{ borderTop: '1px solid var(--border-subtle)' }}
                     className="align-middle"
                   >
-                    <td className="px-4 py-3">
+                    <td className="px-3 sm:px-4 py-3 max-w-[180px] sm:max-w-none">
                       <div className="flex items-center gap-2.5">
                         <ProviderMark
                           name={provider.name}
@@ -289,11 +293,20 @@ export function ProvidersManager({ providers }: { providers: AdminProvider[] }) 
                         />
                         <div className="min-w-0">
                           <div className="font-medium truncate">{provider.displayName}</div>
-                          <div
-                            className="font-mono text-[11px] mt-0.5"
-                            style={{ color: 'var(--text-muted)' }}
-                          >
-                            {provider.name}
+                          <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                            <span
+                              className="font-mono text-[11px] truncate"
+                              style={{ color: 'var(--text-muted)' }}
+                            >
+                              {provider.name}
+                            </span>
+                            <span className="sm:hidden">
+                              {provider.hasApiKey ? (
+                                <Badge tone="success">Key set</Badge>
+                              ) : (
+                                <Badge tone="error">Missing key</Badge>
+                              )}
+                            </span>
                           </div>
                         </div>
                       </div>
@@ -350,7 +363,7 @@ export function ProvidersManager({ providers }: { providers: AdminProvider[] }) 
                       </div>
                     </td>
 
-                    <td className="px-4 py-3">
+                    <td className="px-4 py-3 hidden sm:table-cell">
                       {provider.hasApiKey ? (
                         <Badge tone="success">Key set</Badge>
                       ) : (
@@ -363,7 +376,7 @@ export function ProvidersManager({ providers }: { providers: AdminProvider[] }) 
                       ) : null}
                     </td>
 
-                    <td className="px-4 py-3">
+                    <td className="px-3 sm:px-4 py-3">
                       <div className="flex items-center gap-2">
                         <Toggle
                           checked={isEnabled(provider)}
@@ -373,7 +386,7 @@ export function ProvidersManager({ providers }: { providers: AdminProvider[] }) 
                         {!provider.hasApiKey && !isEnabled(provider) ? (
                           <span
                             className="text-[10px] font-mono hidden xl:inline"
-                            style={{ color: 'var(--amber-400, #f59e0b)' }}
+                            style={{ color: 'var(--warning)' }}
                           >
                             Needs key
                           </span>
@@ -381,7 +394,7 @@ export function ProvidersManager({ providers }: { providers: AdminProvider[] }) 
                       </div>
                     </td>
 
-                    <td className="px-4 py-3">
+                    <td className="px-3 sm:px-4 py-3">
                       <div className="flex items-center justify-end gap-1">
                         <button
                           type="button"
@@ -394,7 +407,7 @@ export function ProvidersManager({ providers }: { providers: AdminProvider[] }) 
                         </button>
                         {provider.isSystem ? (
                           <span
-                            className="px-2 text-[10px] font-mono"
+                            className="hidden sm:inline px-2 text-[10px] font-mono"
                             style={{ color: 'var(--text-muted)' }}
                           >
                             Seeded

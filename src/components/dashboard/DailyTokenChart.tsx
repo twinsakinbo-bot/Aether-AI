@@ -1,13 +1,13 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { formatCompact, formatNumber, formatShortDay } from './format';
 import type { DailyUsagePoint } from './types';
 
 /**
  * Interactive daily usage chart with Area / Bar modes, Metric selector
  * (Tokens, Requests, Errors), 7D / 14D / 30D range switcher, and live hover
- * inspection card.
+ * or keyboard inspection card.
  */
 
 const WIDTH = 780;
@@ -43,9 +43,16 @@ export function DailyTokenChart({
   const [mode, setMode] = useState<ChartMode>('area');
   const [range, setRange] = useState<ChartRange>(compact ? 14 : 30);
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+  const pointRefs = useRef<Array<SVGGElement | null>>([]);
 
   const allData = points.length > 0 ? points : [];
   const data = allData.slice(-range);
+
+  const focusPoint = (index: number) => {
+    const clamped = Math.max(0, Math.min(data.length - 1, index));
+    setHoverIdx(clamped);
+    pointRefs.current[clamped]?.focus();
+  };
 
   const valueOf = (p: DailyUsagePoint): number => {
     if (metric === 'requests') return p.requests;
@@ -238,8 +245,9 @@ export function DailyTokenChart({
         </div>
       </div>
 
-      {/* Live Hover Readout Banner */}
+      {/* Live Hover / Focus Readout Banner */}
       <div
+        aria-live="polite"
         className="flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3.5 py-2 text-xs min-h-[38px]"
         style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-main)' }}
       >
@@ -264,7 +272,7 @@ export function DailyTokenChart({
           </>
         ) : (
           <span style={{ color: 'var(--text-muted)' }}>
-            Hover or tap any day on the chart to inspect exact token, request, and error counts.
+            Hover, tap, or use arrow keys on the chart to inspect exact token, request, and error counts.
           </span>
         )}
       </div>
@@ -367,18 +375,46 @@ export function DailyTokenChart({
             })
           )}
 
-          {/* Interactive Hover Columns & Data Points */}
+          {/* Interactive Hover & Keyboard-Accessible Day Columns */}
           {data.map((point, index) => {
             const val = valueOf(point);
             const x = xFor(index);
             const y = yFor(val);
             const isHovered = hoverIdx === index;
+            const ariaSummary = `${formatShortDay(point.date)}: ${formatNumber(point.tokens)} tokens, ${formatNumber(point.requests)} requests, ${formatNumber(point.errors)} errors`;
             return (
               <g
                 key={point.date}
+                ref={(el) => {
+                  pointRefs.current[index] = el;
+                }}
+                tabIndex={0}
+                role="button"
+                aria-label={ariaSummary}
+                aria-pressed={isHovered}
                 onMouseEnter={() => setHoverIdx(index)}
+                onFocus={() => setHoverIdx(index)}
+                onBlur={() => setHoverIdx((curr) => (curr === index ? null : curr))}
                 onClick={() => setHoverIdx(index)}
-                className="cursor-pointer"
+                onKeyDown={(e) => {
+                  if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+                    e.preventDefault();
+                    focusPoint(index + 1);
+                  } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+                    e.preventDefault();
+                    focusPoint(index - 1);
+                  } else if (e.key === 'Home') {
+                    e.preventDefault();
+                    focusPoint(0);
+                  } else if (e.key === 'End') {
+                    e.preventDefault();
+                    focusPoint(data.length - 1);
+                  } else if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    setHoverIdx(index);
+                  }
+                }}
+                className="cursor-pointer focus:outline-none"
               >
                 {isHovered && (
                   <line
@@ -399,14 +435,27 @@ export function DailyTokenChart({
                   fill="transparent"
                 />
                 {mode === 'area' && (
-                  <circle
-                    cx={x}
-                    cy={y}
-                    r={isHovered ? 5 : val > 0 ? 3.2 : 2}
-                    fill={isHovered ? 'var(--bg-surface)' : strokeColor}
-                    stroke={strokeColor}
-                    strokeWidth={isHovered ? 2.5 : 0}
-                  />
+                  <>
+                    {isHovered && (
+                      <circle
+                        cx={x}
+                        cy={y}
+                        r={8}
+                        fill="none"
+                        stroke={strokeColor}
+                        strokeOpacity={0.35}
+                        strokeWidth={2}
+                      />
+                    )}
+                    <circle
+                      cx={x}
+                      cy={y}
+                      r={isHovered ? 5 : val > 0 ? 3.2 : 2}
+                      fill={isHovered ? 'var(--bg-surface)' : strokeColor}
+                      stroke={strokeColor}
+                      strokeWidth={isHovered ? 2.5 : 0}
+                    />
+                  </>
                 )}
               </g>
             );

@@ -46,13 +46,15 @@ export function StatCard({
   label,
   value,
   hint,
+  className = '',
 }: {
   label: string;
   value: string;
   hint?: string;
+  className?: string;
 }) {
   return (
-    <div className="aether-card p-4 sm:p-5">
+    <div className={`aether-card p-4 sm:p-5 ${className}`}>
       <p
         className="text-[10px] font-mono uppercase tracking-wider"
         style={{ color: 'var(--text-muted)' }}

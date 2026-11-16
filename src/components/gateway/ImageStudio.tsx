@@ -271,29 +271,34 @@ export function ImageStudio({
 
   return (
     <div className="flex-1 flex flex-col min-h-0 relative">
-      {/* Top Bar for Image Mode */}
+      {/* Filter & View Bar for Image Studio */}
       <div
-        className="px-4 sm:px-6 py-2.5 border-b flex items-center justify-between gap-3 shrink-0"
+        className="px-4 sm:px-6 py-2 border-b flex items-center justify-between gap-3 shrink-0"
         style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-main)' }}
       >
-        <div className="flex items-center gap-2">
-          <ImageIcon className="w-5 h-5" style={{ color: 'var(--accent)' }} />
-          <h1 className="font-semibold text-sm sm:text-base tracking-tight">Text to image</h1>
+        <div className="flex items-center gap-2 text-xs font-medium min-w-0" style={{ color: 'var(--text-secondary)' }}>
+          <span className="whitespace-nowrap shrink-0">
+            {filteredImages.length} {filteredImages.length === 1 ? 'image' : 'images'}
+          </span>
+          <span className="shrink-0" style={{ color: 'var(--text-muted)' }}>·</span>
+          <span className="font-mono text-[11px] truncate" style={{ color: 'var(--text-muted)' }}>
+            {activeModelDisplayName}
+          </span>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 shrink-0">
           {/* Search box */}
           <div
             className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl border text-xs"
             style={{ borderColor: 'var(--border-color)', background: 'var(--bg-surface)' }}
           >
-            <Search className="w-3.5 h-3.5 text-[var(--text-muted)]" />
+            <Search className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search prompts..."
-              className="bg-transparent focus:outline-none text-xs w-28 sm:w-44 text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
+              className="bg-transparent focus:outline-none text-xs w-24 sm:w-44 text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
             />
             {searchQuery && (
               <button
@@ -313,6 +318,7 @@ export function ImageStudio({
             className="p-1.5 rounded-lg border text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors"
             style={{ borderColor: 'var(--border-color)', background: 'var(--bg-surface)' }}
             title={isGrid ? 'Switch to stream view' : 'Switch to grid view'}
+            aria-label={isGrid ? 'Switch to stream view' : 'Switch to grid view'}
           >
             {isGrid ? <List className="w-4 h-4" /> : <LayoutGrid className="w-4 h-4" />}
           </button>
@@ -320,7 +326,7 @@ export function ImageStudio({
       </div>
 
       {/* Main Scrollable Canvas Area */}
-      <div className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8 pb-32">
+      <div className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8 pb-52 sm:pb-44">
         <div className="max-w-4xl mx-auto space-y-8">
           {/* Error alert */}
           {error && (
@@ -528,7 +534,7 @@ export function ImageStudio({
       </div>
 
       {/* Floating Bottom Composer Dock */}
-      <div className="absolute bottom-4 sm:bottom-6 inset-x-0 px-4 pointer-events-none flex justify-center z-30">
+      <div className="absolute bottom-3 sm:bottom-5 inset-x-0 px-3 sm:px-4 pointer-events-none flex justify-center z-30">
         <div
           className="pointer-events-auto w-full max-w-2xl rounded-2xl border shadow-2xl p-3 sm:p-3.5 space-y-2.5 backdrop-blur-xl transition-all"
           style={{

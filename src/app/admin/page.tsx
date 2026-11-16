@@ -93,8 +93,14 @@ export default async function AdminOverviewPage() {
       </div>
 
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
-        {stats.map((stat) => (
-          <StatCard key={stat.label} label={stat.label} value={stat.value} hint={stat.hint} />
+        {stats.map((stat, idx) => (
+          <StatCard
+            key={stat.label}
+            label={stat.label}
+            value={stat.value}
+            hint={stat.hint}
+            className={idx === 4 ? 'col-span-2 lg:col-span-1' : ''}
+          />
         ))}
       </div>
 
@@ -130,29 +136,29 @@ export default async function AdminOverviewPage() {
               style={{ borderColor: 'var(--border-color)', background: 'var(--bg-surface)' }}
             >
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[440px] text-sm">
+                <table className="w-full text-sm">
                   <thead>
                     <tr style={{ borderBottom: '1px solid var(--border-color)' }}>
                       <th
-                        className="text-left font-mono uppercase tracking-wider text-[10px] px-4 py-3 whitespace-nowrap"
+                        className="text-left font-mono uppercase tracking-wider text-[10px] px-3 sm:px-4 py-3 whitespace-nowrap"
                         style={{ color: 'var(--text-muted)' }}
                       >
                         Provider
                       </th>
                       <th
-                        className="text-left font-mono uppercase tracking-wider text-[10px] px-4 py-3 whitespace-nowrap"
+                        className="text-left font-mono uppercase tracking-wider text-[10px] px-3 sm:px-4 py-3 whitespace-nowrap"
                         style={{ color: 'var(--text-muted)' }}
                       >
                         Models
                       </th>
                       <th
-                        className="text-left font-mono uppercase tracking-wider text-[10px] px-4 py-3 whitespace-nowrap"
+                        className="text-left font-mono uppercase tracking-wider text-[10px] px-3 sm:px-4 py-3 whitespace-nowrap hidden sm:table-cell"
                         style={{ color: 'var(--text-muted)' }}
                       >
                         Priority
                       </th>
                       <th
-                        className="text-left font-mono uppercase tracking-wider text-[10px] px-4 py-3 whitespace-nowrap"
+                        className="text-right sm:text-left font-mono uppercase tracking-wider text-[10px] px-3 sm:px-4 py-3 whitespace-nowrap"
                         style={{ color: 'var(--text-muted)' }}
                       >
                         State
@@ -166,26 +172,26 @@ export default async function AdminOverviewPage() {
                         style={{ borderTop: '1px solid var(--border-subtle)' }}
                         className="align-middle"
                       >
-                        <td className="px-4 py-3">
-                          <div className="font-medium">{provider.displayName}</div>
+                        <td className="px-3 sm:px-4 py-3 max-w-[160px] sm:max-w-none">
+                          <div className="font-medium truncate">{provider.displayName}</div>
                           <div
-                            className="font-mono text-[11px] mt-0.5"
+                            className="font-mono text-[11px] mt-0.5 truncate"
                             style={{ color: 'var(--text-muted)' }}
                           >
                             {provider.name}
                           </div>
                         </td>
-                        <td className="px-4 py-3">
+                        <td className="px-3 sm:px-4 py-3">
                           <span className="font-mono text-[11px] tabular-nums">
                             {provider.modelCount}
                           </span>
                         </td>
-                        <td className="px-4 py-3">
+                        <td className="px-3 sm:px-4 py-3 hidden sm:table-cell">
                           <span className="font-mono text-[11px] tabular-nums">
                             {provider.priority}
                           </span>
                         </td>
-                        <td className="px-4 py-3">
+                        <td className="px-3 sm:px-4 py-3 text-right sm:text-left">
                           {provider.isEnabled ? (
                             <Badge tone="success">Enabled</Badge>
                           ) : (

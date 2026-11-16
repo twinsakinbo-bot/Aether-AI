@@ -107,7 +107,7 @@ export function CatalogSyncButton() {
                       {row.serving} of {row.listed} served
                     </>
                   ) : (
-                    <span className="text-amber-400 font-mono text-[10px]">
+                    <span className="font-mono text-[10px]" style={{ color: 'var(--warning)' }}>
                       {row.reason || 'could not be reached'}
                     </span>
                   )}

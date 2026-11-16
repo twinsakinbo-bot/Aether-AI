@@ -309,11 +309,11 @@ export function ModelsManager({
           style={{ borderColor: 'var(--border-color)', background: 'var(--bg-surface)' }}
         >
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[520px] md:min-w-[900px] text-sm">
+            <table className="w-full md:min-w-[880px] text-sm">
               <thead>
                 <tr style={{ borderBottom: '1px solid var(--border-color)' }}>
                   <th
-                    className="text-left font-mono uppercase tracking-wider text-[10px] px-4 py-3 whitespace-nowrap"
+                    className="text-left font-mono uppercase tracking-wider text-[10px] px-3 sm:px-4 py-3 whitespace-nowrap"
                     style={{ color: 'var(--text-muted)' }}
                   >
                     Model
@@ -331,7 +331,7 @@ export function ModelsManager({
                     Upstream
                   </th>
                   <th
-                    className="text-left font-mono uppercase tracking-wider text-[10px] px-4 py-3 whitespace-nowrap"
+                    className="text-left font-mono uppercase tracking-wider text-[10px] px-4 py-3 whitespace-nowrap hidden sm:table-cell"
                     style={{ color: 'var(--text-muted)' }}
                   >
                     Tier
@@ -355,19 +355,19 @@ export function ModelsManager({
                     Price / M
                   </th>
                   <th
-                    className="text-left font-mono uppercase tracking-wider text-[10px] px-4 py-3 whitespace-nowrap"
+                    className="text-left font-mono uppercase tracking-wider text-[10px] px-3 sm:px-4 py-3 whitespace-nowrap"
                     style={{ color: 'var(--text-muted)' }}
                   >
                     Enabled
                   </th>
                   <th
-                    className="text-left font-mono uppercase tracking-wider text-[10px] px-4 py-3 whitespace-nowrap"
+                    className="text-left font-mono uppercase tracking-wider text-[10px] px-4 py-3 whitespace-nowrap hidden sm:table-cell"
                     style={{ color: 'var(--text-muted)' }}
                   >
                     Auto
                   </th>
                   <th
-                    className="text-right font-mono uppercase tracking-wider text-[10px] px-4 py-3 whitespace-nowrap"
+                    className="text-right font-mono uppercase tracking-wider text-[10px] px-3 sm:px-4 py-3 whitespace-nowrap"
                     style={{ color: 'var(--text-muted)' }}
                   >
                     Actions
@@ -388,13 +388,18 @@ export function ModelsManager({
                       style={{ borderTop: '1px solid var(--border-subtle)' }}
                       className="align-middle"
                     >
-                      <td className="px-4 py-3">
-                        <div className="font-medium">{model.displayName}</div>
-                        <div
-                          className="font-mono text-[11px] mt-0.5"
-                          style={{ color: 'var(--text-muted)' }}
-                        >
-                          {model.slug}
+                      <td className="px-3 sm:px-4 py-3 max-w-[180px] sm:max-w-none">
+                        <div className="font-medium truncate">{model.displayName}</div>
+                        <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                          <span
+                            className="font-mono text-[11px] truncate max-w-[160px] sm:max-w-none"
+                            style={{ color: 'var(--text-muted)' }}
+                          >
+                            {model.slug}
+                          </span>
+                          <span className="sm:hidden">
+                            <Badge tone="accent">{model.tier}</Badge>
+                          </span>
                         </div>
                       </td>
 
@@ -419,7 +424,7 @@ export function ModelsManager({
                         </span>
                       </td>
 
-                      <td className="px-4 py-3">
+                      <td className="px-4 py-3 hidden sm:table-cell">
                         <Badge tone="accent">{model.tier}</Badge>
                       </td>
 
@@ -465,7 +470,7 @@ export function ModelsManager({
                         </span>
                       </td>
 
-                      <td className="px-4 py-3">
+                      <td className="px-3 sm:px-4 py-3">
                         <Toggle
                           checked={isEnabled(model)}
                           onChange={() => toggle(model, 'isEnabled', !isEnabled(model))}
@@ -473,7 +478,7 @@ export function ModelsManager({
                         />
                       </td>
 
-                      <td className="px-4 py-3">
+                      <td className="px-4 py-3 hidden sm:table-cell">
                         <Toggle
                           checked={isAuto(model)}
                           onChange={() => toggle(model, 'isAutoSelectable', !isAuto(model))}
@@ -481,7 +486,7 @@ export function ModelsManager({
                         />
                       </td>
 
-                      <td className="px-4 py-3">
+                      <td className="px-3 sm:px-4 py-3">
                         <div className="flex items-center justify-end gap-1">
                           <button
                             type="button"

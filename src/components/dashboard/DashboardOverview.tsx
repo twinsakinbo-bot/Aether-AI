@@ -75,7 +75,12 @@ export function DashboardOverview() {
     initialCached ? initialCached.requests.slice(0, 6) : []
   );
   const [account, setAccount] = useState<AccountInfo | null>(null);
-  const [keys, setKeys] = useState<{ total: number; active: number }>({ total: 0, active: 0 });
+  const [keys, setKeys] = useState<{
+    total: number;
+    active: number;
+    primaryName?: string;
+    primaryPrefix?: string;
+  }>({ total: 0, active: 0 });
   const [modelStats, setModelStats] = useState<{ total: number; free: number }>({ total: 0, free: 0 });
   const [selectedRequest, setSelectedRequest] = useState<RequestLogEntry | null>(null);
   const [quickLang, setQuickLang] = useState<QuickstartLang>('curl');
@@ -157,10 +162,17 @@ export function DashboardOverview() {
       }
       if (me?.data) setAccount(me.data as AccountInfo);
       if (keyList?.data) {
-        const list = keyList.data as Array<{ revokedAt: string | null }>;
+        const list = keyList.data as Array<{
+          name?: string;
+          keyPrefix?: string;
+          revokedAt: string | null;
+        }>;
+        const activeKeys = list.filter((key) => !key.revokedAt);
         setKeys({
           total: list.length,
-          active: list.filter((key) => !key.revokedAt).length,
+          active: activeKeys.length,
+          primaryName: activeKeys[0]?.name,
+          primaryPrefix: activeKeys[0]?.keyPrefix,
         });
       }
     };
@@ -228,17 +240,18 @@ export function DashboardOverview() {
     typeof window !== 'undefined'
       ? window.location.origin
       : process.env.NEXT_PUBLIC_SITE_URL || 'https://obasi-ai.vercel.app';
+  const keyPlaceholder = keys.primaryPrefix ? `${keys.primaryPrefix}...` : 'aether_live_...';
 
   const snippets: Record<QuickstartLang, string> = {
     curl: `curl ${siteUrl}/api/v1/chat/completions \\
-  -H "Authorization: Bearer aether_live_..." \\
+  -H "Authorization: Bearer ${keyPlaceholder}" \\
   -H "Content-Type: application/json" \\
   -d '{"model":"aether-llama-3-3-70b","messages":[{"role":"user","content":"Hello"}]}'`,
     js: `import OpenAI from "openai";
 
 const client = new OpenAI({
   baseURL: "${siteUrl}/api/v1",
-  apiKey: process.env.AETHER_API_KEY,
+  apiKey: process.env.AETHER_API_KEY, // ${keyPlaceholder}
 });
 
 const res = await client.chat.completions.create({
@@ -249,7 +262,7 @@ const res = await client.chat.completions.create({
 
 client = OpenAI(
     base_url="${siteUrl}/api/v1",
-    api_key="aether_live_...",
+    api_key="${keyPlaceholder}",
 )
 
 res = client.chat.completions.create(
@@ -274,6 +287,15 @@ res = client.chat.completions.create(
     setOnboardingDismissed(true);
     try {
       localStorage.setItem(ONBOARDING_STORAGE_KEY, '1');
+    } catch {
+      // Ignore storage error
+    }
+  };
+
+  const reopenOnboarding = () => {
+    setOnboardingDismissed(false);
+    try {
+      localStorage.removeItem(ONBOARDING_STORAGE_KEY);
     } catch {
       // Ignore storage error
     }
@@ -329,6 +351,22 @@ res = client.chat.completions.create(
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {onboardingDismissed && !allStepsDone && (
+            <button
+              type="button"
+              onClick={reopenOnboarding}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-medium transition-colors hover:border-[var(--border-strong)]"
+              style={{
+                borderColor: 'var(--border-color)',
+                background: 'var(--bg-surface)',
+                color: 'var(--text-secondary)',
+              }}
+            >
+              <CheckCircle2 className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} aria-hidden="true" />
+              <span>Setup guide ({completedSteps}/3)</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => {
@@ -909,7 +947,7 @@ res = client.chat.completions.create(
               </div>
             </div>
 
-            {keys.active === 0 && (
+            {keys.active === 0 ? (
               <div
                 className="flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs"
                 style={{
@@ -923,7 +961,29 @@ res = client.chat.completions.create(
                   Create key →
                 </Link>
               </div>
-            )}
+            ) : keys.primaryPrefix ? (
+              <div
+                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs"
+                style={{
+                  borderColor: 'var(--border-subtle)',
+                  background: 'var(--bg-main)',
+                  color: 'var(--text-secondary)',
+                }}
+              >
+                <span className="inline-flex items-center gap-1.5 min-w-0">
+                  <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ background: 'var(--success)' }} />
+                  <span className="truncate">
+                    Active key: <strong style={{ color: 'var(--text-primary)' }}>{keys.primaryName || 'Default key'}</strong>
+                  </span>
+                  <code className="font-mono text-[11px] px-1.5 py-0.5 rounded" style={{ background: 'var(--bg-surface)', color: 'var(--accent)' }}>
+                    {keys.primaryPrefix}…
+                  </code>
+                </span>
+                <Link href="/dashboard/api-keys" className="font-semibold shrink-0" style={{ color: 'var(--accent)' }}>
+                  Manage keys →
+                </Link>
+              </div>
+            ) : null}
 
             <pre
               className="rounded-xl border p-3.5 text-[11.5px] font-mono overflow-x-auto leading-relaxed"

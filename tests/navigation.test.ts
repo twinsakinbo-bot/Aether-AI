@@ -86,3 +86,26 @@ describe('the account endpoint the sidebar reads', () => {
     expect(me).not.toMatch(/req\.json/);
   });
 });
+
+describe('chat and playground distinction', () => {
+  const chatPage = read('src', 'app', 'chat', 'page.tsx');
+  const client = read('src', 'components', 'gateway', 'PlaygroundClient.tsx');
+
+  it('mounts /chat with the AppShell and focused chat mode', () => {
+    expect(chatPage).toMatch(/AppShell/);
+    expect(chatPage).toMatch(/mode="chat"/);
+  });
+
+  it('distinguishes chat mode from API studio tabs and endpoints', () => {
+    expect(client).toMatch(/isChatMode\s*=\s*mode\s*===\s*'chat'/);
+    expect(client).toMatch(/\{!isChatMode\s*&&/);
+    expect(client).toMatch(/href="\/playground"/);
+  });
+});
+
+describe('admin navigation responsiveness', () => {
+  it('wraps navigation items on small screens instead of forcing horizontal scroll', () => {
+    const adminNav = read('src', 'components', 'admin', 'AdminNav.tsx');
+    expect(adminNav).toMatch(/flex-wrap/);
+  });
+});
