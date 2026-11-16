@@ -251,9 +251,9 @@ function LoginForm() {
               role="alert"
               className="mb-4 p-3 rounded-xl border text-xs flex items-start gap-2"
               style={{
-                background: 'rgba(225, 29, 72, 0.08)',
-                borderColor: 'rgba(225, 29, 72, 0.22)',
-                color: '#e11d48',
+                background: 'var(--danger-subtle)',
+                borderColor: 'color-mix(in srgb, var(--danger) 30%, transparent)',
+                color: 'var(--danger)',
               }}
             >
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
@@ -265,9 +265,9 @@ function LoginForm() {
               role="status"
               className="mb-4 p-3 rounded-xl border text-xs flex items-start gap-2"
               style={{
-                background: 'rgba(16, 185, 129, 0.08)',
-                borderColor: 'rgba(16, 185, 129, 0.22)',
-                color: '#059669',
+                background: 'var(--success-subtle)',
+                borderColor: 'color-mix(in srgb, var(--success) 30%, transparent)',
+                color: 'var(--success)',
               }}
             >
               <Check className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />

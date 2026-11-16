@@ -20,7 +20,7 @@ const COLUMNS = [
       { label: 'API keys', href: '/dashboard/api-keys' },
       { label: 'Usage', href: '/dashboard/usage' },
       { label: 'Wallet & Top-Up', href: '/dashboard/wallet' },
-      { label: 'Status', href: '/status' },
+      { label: 'Free Rewards', href: '/dashboard/rewards' },
     ],
   },
   {
@@ -51,7 +51,7 @@ const COLUMNS = [
 
 export function SiteFooter() {
   return (
-    <footer className="relative z-10 border-t border-[var(--border-color)] pb-24 sm:pb-28">
+    <footer className="relative z-10 border-t border-[var(--border-color)] pb-10 sm:pb-12">
       <div className="max-w-6xl mx-auto px-5 sm:px-6 py-12 grid grid-cols-2 sm:grid-cols-6 gap-8 text-xs">
         <div className="col-span-2 sm:col-span-2">
           <Link href="/" className="inline-flex items-center gap-2.5 mb-3">
@@ -62,7 +62,7 @@ export function SiteFooter() {
             One OpenAI-compatible API for every frontier model. Pooled multi-provider routing, automatic failover, and token-accurate billing.
           </p>
           <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full border text-[11px] font-mono" style={{ borderColor: 'var(--border-color)', background: 'var(--bg-surface)', color: 'var(--text-secondary)' }}>
-            <span className="w-1.5 h-1.5 rounded-full bg-[#42cf8c]" />
+            <span className="w-1.5 h-1.5 rounded-full bg-[var(--success)]" />
             All gateway regions operational
           </div>
         </div>

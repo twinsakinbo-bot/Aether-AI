@@ -12,7 +12,12 @@ export const dynamic = 'force-dynamic';
  * including which backend served it.
  */
 export default async function PlaygroundPage() {
-  const models = await listCatalog();
+  let models: Awaited<ReturnType<typeof listCatalog>> = [];
+  try {
+    models = await listCatalog();
+  } catch {
+    // Studio remains usable with built-in auto routing if catalog DB is unavailable.
+  }
 
   const options = models.map((model) => ({
     slug: model.slug,

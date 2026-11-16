@@ -130,9 +130,9 @@ export function PlaygroundSidebar({
                       onClick={() => onOpen(conversation.id)}
                       className="w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-left text-xs font-medium transition-colors"
                       style={{
-                        background: active ? 'rgba(66, 207, 140, 0.14)' : 'transparent',
-                        color: active ? '#42cf8c' : 'var(--text-secondary)',
-                        border: active ? '1px solid rgba(66, 207, 140, 0.28)' : '1px solid transparent',
+                        background: active ? 'var(--accent-subtle)' : 'transparent',
+                        color: active ? 'var(--accent)' : 'var(--text-secondary)',
+                        border: active ? '1px solid var(--border-strong)' : '1px solid transparent',
                       }}
                       aria-current={active ? 'true' : undefined}
                     >
@@ -161,7 +161,7 @@ export function PlaygroundSidebar({
                           : 'opacity-0 group-hover:opacity-100 focus:opacity-100'
                       }`}
                       style={{
-                        color: confirming === conversation.id ? '#f43f5e' : 'var(--text-muted)',
+                        color: confirming === conversation.id ? 'var(--danger)' : 'var(--text-muted)',
                         background: 'var(--bg-surface)',
                       }}
                       aria-label={`Delete the conversation ${conversation.title}`}
@@ -211,7 +211,7 @@ export function PlaygroundSidebar({
                     style={{ color: 'var(--text-secondary)' }}
                     title={preset.systemPrompt}
                   >
-                    <Bookmark className="w-3.5 h-3.5 shrink-0" style={{ color: '#42cf8c' }} />
+                    <Bookmark className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--accent)' }} />
                     <span className="truncate pr-5">{preset.name}</span>
                   </button>
 

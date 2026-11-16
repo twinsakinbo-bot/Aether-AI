@@ -321,9 +321,10 @@ export function SpeechStudio({
                   type="button"
                   onClick={handleGenerate}
                   disabled={!text.trim() || generating}
-                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl font-medium text-xs sm:text-sm text-white transition-all disabled:opacity-50 disabled:cursor-not-allowed shadow-sm hover:brightness-105"
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl font-medium text-xs sm:text-sm transition-all disabled:opacity-50 disabled:cursor-not-allowed shadow-sm hover:brightness-105"
                   style={{
-                    background: '#10b981',
+                    background: 'var(--accent)',
+                    color: 'var(--accent-contrast)',
                   }}
                 >
                   {generating ? (
@@ -341,9 +342,9 @@ export function SpeechStudio({
               <div
                 className="p-3.5 rounded-xl border text-xs leading-relaxed"
                 style={{
-                  borderColor: 'rgba(239, 68, 68, 0.3)',
-                  background: 'rgba(239, 68, 68, 0.08)',
-                  color: '#ef4444',
+                  borderColor: 'color-mix(in srgb, var(--danger) 35%, var(--border-color))',
+                  background: 'var(--danger-subtle)',
+                  color: 'var(--danger)',
                 }}
               >
                 {error}
@@ -363,7 +364,7 @@ export function SpeechStudio({
                   <div className="flex items-center gap-2 min-w-0">
                     <div
                       className="w-2.5 h-2.5 rounded-full shrink-0 animate-pulse"
-                      style={{ background: '#10b981' }}
+                      style={{ background: 'var(--success)' }}
                     />
                     <span className="font-semibold text-xs truncate">
                       {selectedVoice.name}
@@ -379,7 +380,7 @@ export function SpeechStudio({
                   <a
                     href={currentAudioUrl}
                     download={`speech-${selectedVoice.id}.mp3`}
-                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border text-xs font-medium transition-colors hover:border-[#10b981]/50"
+                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border text-xs font-medium transition-colors hover:border-[var(--accent)]"
                     style={{
                       borderColor: 'var(--border-color)',
                       color: 'var(--text-primary)',
@@ -396,8 +397,8 @@ export function SpeechStudio({
                   <button
                     type="button"
                     onClick={togglePlayPause}
-                    className="w-10 h-10 rounded-full flex items-center justify-center text-white shrink-0 shadow-md transition-transform hover:scale-105"
-                    style={{ background: '#10b981' }}
+                    className="w-10 h-10 rounded-full flex items-center justify-center shrink-0 shadow-md transition-transform hover:scale-105"
+                    style={{ background: 'var(--accent)', color: 'var(--accent-contrast)' }}
                     aria-label={isPlaying ? 'Pause' : 'Play'}
                   >
                     {isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 ml-0.5" />}
@@ -411,7 +412,7 @@ export function SpeechStudio({
                       step={0.1}
                       value={currentTime}
                       onChange={handleSeek}
-                      className="w-full accent-[#10b981] h-1.5 rounded-lg cursor-pointer"
+                      className="w-full accent-[var(--accent)] h-1.5 rounded-lg cursor-pointer"
                     />
                     <div className="flex justify-between text-[11px] font-mono" style={{ color: 'var(--text-muted)' }}>
                       <span>{formatTime(currentTime)}</span>
@@ -473,7 +474,7 @@ export function SpeechStudio({
 
                   <div
                     onClick={() => setVoicePickerOpen(true)}
-                    className="group rounded-2xl border p-3 flex items-center justify-between gap-3 cursor-pointer transition-all hover:border-[#10b981]/50"
+                    className="group rounded-2xl border p-3 flex items-center justify-between gap-3 cursor-pointer transition-all hover:border-[var(--accent)]"
                     style={{
                       borderColor: 'var(--border-color)',
                       background: 'var(--bg-main)',
@@ -538,7 +539,7 @@ export function SpeechStudio({
                       step={0.05}
                       value={speed}
                       onChange={(e) => setSpeed(parseFloat(e.target.value))}
-                      className="w-full accent-[#10b981] h-1.5 rounded-lg cursor-pointer"
+                      className="w-full accent-[var(--accent)] h-1.5 rounded-lg cursor-pointer"
                     />
                   </div>
 
@@ -555,7 +556,7 @@ export function SpeechStudio({
                   history.map((item) => (
                     <div
                       key={item.id}
-                      className="rounded-xl border p-2.5 space-y-1.5 transition-colors hover:border-[#10b981]/40"
+                      className="rounded-xl border p-2.5 space-y-1.5 transition-colors hover:border-[var(--accent)]"
                       style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-main)' }}
                     >
                       <div className="flex items-start justify-between gap-2">
@@ -585,7 +586,8 @@ export function SpeechStudio({
                                 setIsPlaying(true);
                               }
                             }}
-                            className="inline-flex items-center gap-1 text-[#10b981] font-semibold hover:underline"
+                            className="inline-flex items-center gap-1 font-semibold hover:underline"
+                            style={{ color: 'var(--accent)' }}
                           >
                             <Play className="w-3 h-3 fill-current" />
                             <span>Play</span>
@@ -638,11 +640,12 @@ export function SpeechStudio({
                       setSelectedVoice(v);
                       setVoicePickerOpen(false);
                     }}
-                    className={`rounded-xl border p-3 flex items-center justify-between gap-3 cursor-pointer transition-all ${
+                    className="rounded-xl border p-3 flex items-center justify-between gap-3 cursor-pointer transition-all hover:border-[var(--accent)]"
+                    style={
                       selected
-                        ? 'border-[#10b981] bg-[#10b981]/10'
-                        : 'border-[var(--border-color)] hover:border-[#10b981]/50 bg-[var(--bg-main)]'
-                    }`}
+                        ? { borderColor: 'var(--accent)', background: 'var(--accent-subtle)' }
+                        : { borderColor: 'var(--border-color)', background: 'var(--bg-main)' }
+                    }
                   >
                     <div className="flex items-center gap-3 min-w-0">
                       <div
@@ -664,7 +667,7 @@ export function SpeechStudio({
                       </div>
                     </div>
 
-                    {selected && <Check className="w-4 h-4 text-[#10b981] shrink-0" />}
+                    {selected && <Check className="w-4 h-4 shrink-0" style={{ color: 'var(--accent)' }} />}
                   </div>
                 );
               })}

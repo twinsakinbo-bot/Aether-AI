@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Plus, Wallet } from 'lucide-react';
+import { Gift, Plus } from 'lucide-react';
 import { Logo } from '@/components/ui/Logo';
 import { ThemeToggle } from '@/components/theme/ThemeToggle';
 import { ModelSearch, SearchableModel } from './ModelSearch';
@@ -10,7 +10,7 @@ import { ModelSearch, SearchableModel } from './ModelSearch';
 /**
  * The application top bar.
  *
- * Carries quick navigation, live API operational indicator, wallet shortcut,
+ * Carries quick navigation, live API operational indicator, rewards shortcut,
  * and command palette search.
  */
 
@@ -44,8 +44,11 @@ export function AppTopBar({ models = [] }: { models?: SearchableModel[] }) {
             <Link
               key={item.href}
               href={item.href}
-              className="transition-colors hover:opacity-80"
-              style={{ color: active ? 'var(--text-primary)' : 'var(--text-secondary)' }}
+              className="transition-colors hover:text-[var(--text-primary)]"
+              style={{
+                color: active ? 'var(--accent)' : 'var(--text-secondary)',
+                fontWeight: active ? 600 : 500,
+              }}
               aria-current={active ? 'page' : undefined}
             >
               {item.label}
@@ -57,18 +60,18 @@ export function AppTopBar({ models = [] }: { models?: SearchableModel[] }) {
       <div className="flex-1 flex justify-end items-center gap-2 sm:gap-2.5 min-w-0">
         <ModelSearch models={models} />
 
-        {/* Wallet Quick Pill */}
+        {/* Free Rewards Quick Pill */}
         <Link
-          href="/dashboard/wallet"
+          href="/dashboard/rewards"
           className="hidden sm:inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border text-xs font-mono transition-colors hover:opacity-90 shrink-0"
           style={{
-            borderColor: 'rgba(66, 207, 140, 0.28)',
-            background: 'rgba(66, 207, 140, 0.1)',
-            color: '#42cf8c',
+            borderColor: 'var(--border-strong)',
+            background: 'var(--accent-subtle)',
+            color: 'var(--accent)',
           }}
-          title="Wallet & Free Bonus Tokens"
+          title="Free Bonus Tokens & Referrals"
         >
-          <Wallet className="w-3.5 h-3.5" aria-hidden="true" />
+          <Gift className="w-3.5 h-3.5" aria-hidden="true" />
           <span>+50M Bonus</span>
           <Plus className="w-3 h-3 opacity-80" aria-hidden="true" />
         </Link>
@@ -78,12 +81,12 @@ export function AppTopBar({ models = [] }: { models?: SearchableModel[] }) {
           href="/status"
           className="hidden sm:inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border text-xs font-medium transition-colors hover:opacity-90 shrink-0"
           style={{
-            borderColor: 'rgba(66, 207, 140, 0.25)',
-            background: 'rgba(66, 207, 140, 0.08)',
-            color: '#42cf8c',
+            borderColor: 'color-mix(in srgb, var(--success) 30%, transparent)',
+            background: 'var(--success-subtle)',
+            color: 'var(--success)',
           }}
         >
-          <span className="w-1.5 h-1.5 rounded-full bg-[#42cf8c]" />
+          <span className="w-1.5 h-1.5 rounded-full bg-[var(--success)]" />
           <span>API Online</span>
         </Link>
 

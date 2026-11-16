@@ -47,7 +47,7 @@ function formatPrice(value: number): string {
 /** Three bars that stand in for a signal strength. */
 function StatusBars({ successRate }: { successRate: number | null }) {
   const level = successRate === null ? 3 : successRate > 0.98 ? 3 : successRate > 0.9 ? 2 : 1;
-  const color = level === 3 ? '#42cf8c' : level === 2 ? '#eab308' : '#f97316';
+  const color = level === 3 ? 'var(--success)' : level === 2 ? 'var(--warning)' : 'var(--danger)';
 
   return (
     <span
@@ -149,13 +149,13 @@ export function ModelSquare({ models }: { models: ModelCardData[] }) {
       onClick={onClick}
       className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium transition-colors"
       style={{
-        background: active ? 'rgba(66, 207, 140, 0.14)' : 'var(--bg-surface)',
-        border: `1px solid ${active ? 'rgba(66, 207, 140, 0.4)' : 'var(--border-color)'}`,
-        color: active ? '#42cf8c' : 'var(--text-secondary)',
+        background: active ? 'var(--accent-subtle)' : 'var(--bg-surface)',
+        border: `1px solid ${active ? 'var(--border-strong)' : 'var(--border-color)'}`,
+        color: active ? 'var(--accent)' : 'var(--text-secondary)',
       }}
     >
       {label}
-      <span className="tabular-nums" style={{ color: 'var(--text-muted)' }}>
+      <span className="tabular-nums" style={{ color: active ? 'var(--accent)' : 'var(--text-muted)' }}>
         {count}
       </span>
     </button>
@@ -226,31 +226,77 @@ export function ModelSquare({ models }: { models: ModelCardData[] }) {
 
       {/* ---------------------------------------------------------- grid */}
       <div className="flex-1 min-w-0">
-        <div className="flex items-center justify-between gap-2 mb-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
           <p className="text-[11.5px] font-mono" style={{ color: 'var(--text-muted)' }}>
             Showing <strong style={{ color: 'var(--text-primary)' }}>{visible.length}</strong> of {models.length} models
           </p>
-          <span className="inline-flex items-center gap-1.5 text-[11px] font-mono" style={{ color: '#42cf8c' }}>
-            <span className="w-1.5 h-1.5 rounded-full bg-[#42cf8c]" />
+          <span className="inline-flex items-center gap-1.5 text-[11px] font-mono" style={{ color: 'var(--success)' }}>
+            <span className="w-1.5 h-1.5 rounded-full" style={{ background: 'var(--success)' }} />
             Pooled failover active
           </span>
         </div>
 
         {visible.length === 0 ? (
           <div
-            className="rounded-2xl border p-10 text-center"
+            className="rounded-2xl border p-10 text-center space-y-4"
             style={{ borderColor: 'var(--border-color)', background: 'var(--bg-surface)' }}
           >
-            <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
-              No model matches those filters.
-            </p>
+            {models.length === 0 ? (
+              <>
+                <p className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
+                  Model catalog is currently syncing or temporarily unavailable.
+                </p>
+                <p className="text-xs max-w-md mx-auto leading-relaxed" style={{ color: 'var(--text-muted)' }}>
+                  You can inspect live upstream health on the Status page or test built-in automatic routing in the Playground.
+                </p>
+                <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+                  <Link
+                    href="/status"
+                    className="inline-flex items-center justify-center px-3.5 py-2 rounded-xl text-xs font-semibold transition-opacity hover:opacity-90"
+                    style={{ background: 'var(--accent)', color: 'var(--accent-contrast)' }}
+                  >
+                    Check Gateway Status
+                  </Link>
+                  <Link
+                    href="/playground"
+                    className="inline-flex items-center justify-center px-3.5 py-2 rounded-xl border text-xs font-medium transition-colors hover:bg-[var(--bg-main)]"
+                    style={{ borderColor: 'var(--border-color)', color: 'var(--text-primary)' }}
+                  >
+                    Open Playground
+                  </Link>
+                </div>
+              </>
+            ) : (
+              <>
+                <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
+                  No model matches those filters.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQuery('');
+                    setGroup(null);
+                    setVendor(null);
+                    setTag(null);
+                  }}
+                  className="inline-flex items-center justify-center px-3.5 py-2 rounded-xl border text-xs font-semibold transition-colors hover:border-[var(--accent)]"
+                  style={{
+                    borderColor: 'var(--border-strong)',
+                    background: 'var(--accent-subtle)',
+                    color: 'var(--accent)',
+                  }}
+                >
+                  Clear all filters
+                </button>
+              </>
+            )}
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3.5">
             {visible.map((model) => (
               <article
                 key={model.slug}
-                className="aether-card content-auto p-4 sm:p-5 flex flex-col"
+                className="aether-card aether-card-interactive content-auto p-4 sm:p-5 flex flex-col"
               >
                 {/* header */}
                 <div className="flex items-start gap-2.5 mb-3">
@@ -264,11 +310,11 @@ export function ModelSquare({ models }: { models: ModelCardData[] }) {
                   <button
                     type="button"
                     onClick={() => void copy(model.slug)}
-                    className="shrink-0 p-1.5 rounded-lg border transition-colors"
+                    className="shrink-0 p-1.5 rounded-lg border transition-colors hover:border-[var(--accent)]"
                     style={{
-                      color: copied === model.slug ? '#42cf8c' : 'var(--text-muted)',
-                      borderColor: copied === model.slug ? 'rgba(66, 207, 140, 0.35)' : 'var(--border-subtle)',
-                      background: 'rgba(255, 255, 255, 0.02)',
+                      color: copied === model.slug ? 'var(--success)' : 'var(--text-muted)',
+                      borderColor: copied === model.slug ? 'var(--success)' : 'var(--border-color)',
+                      background: copied === model.slug ? 'var(--success-subtle)' : 'var(--bg-main)',
                     }}
                     aria-label={`Copy the id of ${model.name}`}
                   >
@@ -286,8 +332,8 @@ export function ModelSquare({ models }: { models: ModelCardData[] }) {
                     <span
                       className="px-2 py-0.5 rounded font-semibold text-[11px]"
                       style={{
-                        background: 'rgba(66, 207, 140, 0.12)',
-                        color: '#42cf8c',
+                        background: 'var(--success-subtle)',
+                        color: 'var(--success)',
                       }}
                     >
                       Free tier ($0 / 1M)
@@ -352,7 +398,7 @@ export function ModelSquare({ models }: { models: ModelCardData[] }) {
                   <Link
                     href={`/models/${model.slug}`}
                     className="inline-flex items-center gap-1 text-[11.5px] font-mono font-medium whitespace-nowrap transition-opacity hover:opacity-80"
-                    style={{ color: '#42cf8c' }}
+                    style={{ color: 'var(--accent)' }}
                   >
                     Inspect
                     <span aria-hidden="true">→</span>
@@ -387,7 +433,7 @@ function FilterGroup({
             type="button"
             onClick={onClear}
             className="text-[10px] font-mono transition-colors hover:text-[var(--text-primary)]"
-            style={{ color: '#42cf8c' }}
+            style={{ color: 'var(--accent)' }}
           >
             reset
           </button>

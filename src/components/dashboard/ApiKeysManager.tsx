@@ -31,6 +31,10 @@ function formatBudgetText(budget: number | null): string {
   return `${budget.toLocaleString()} / mo`;
 }
 
+type KeyQuickLang = 'curl' | 'js' | 'python';
+
+const KEY_NAME_PRESETS = ['Production', 'Local dev', 'CI / Staging', 'AI Agent'];
+
 /**
  * API key management.
  *
@@ -52,6 +56,7 @@ export function ApiKeysManager() {
 
   /** The plaintext key, held only while the reveal panel is open. */
   const [created, setCreated] = useState<CreatedApiKey | null>(null);
+  const [quickLang, setQuickLang] = useState<KeyQuickLang>('curl');
 
   const [confirmRevokeId, setConfirmRevokeId] = useState<string | null>(null);
   const [revokingId, setRevokingId] = useState<string | null>(null);
@@ -114,6 +119,21 @@ export function ApiKeysManager() {
     setCreated(null);
   };
 
+  const origin =
+    typeof window !== 'undefined'
+      ? window.location.origin
+      : process.env.NEXT_PUBLIC_SITE_URL || 'https://obasi-ai.vercel.app';
+
+  const quickSnippet = created
+    ? {
+        curl: `curl ${origin}/api/v1/chat/completions \\\n  -H "Authorization: Bearer ${created.key}" \\\n  -H "Content-Type: application/json" \\\n  -d '{"model":"aether-llama-3-3-70b","messages":[{"role":"user","content":"Hello"}]}'`,
+        js: `import OpenAI from "openai";\n\nconst client = new OpenAI({\n  baseURL: "${origin}/api/v1",\n  apiKey: "${created.key}",\n});\n\nconst res = await client.chat.completions.create({\n  model: "aether-llama-3-3-70b",\n  messages: [{ role: "user", content: "Hello" }],\n});`,
+        python: `from openai import OpenAI\n\nclient = OpenAI(\n    base_url="${origin}/api/v1",\n    api_key="${created.key}",\n)\n\nres = client.chat.completions.create(\n    model="aether-llama-3-3-70b",\n    messages=[{"role": "user", "content": "Hello"}],\n)`,
+      }[quickLang]
+    : '';
+
+  const activeCount = keys.filter((k) => !k.revokedAt).length;
+
   return (
     <div className="space-y-6">
       {/* ------------------------------------------------- the new key panel */}
@@ -132,7 +152,7 @@ export function ApiKeysManager() {
                 Copy your new key
               </h2>
               <p className="text-sm mt-1" style={{ color: 'var(--text-secondary)' }}>
-                The full key for <span className="font-mono">{created.name}</span>.
+                The full secret key for <span className="font-mono font-medium">{created.name}</span>.
               </p>
             </div>
             <button
@@ -146,10 +166,12 @@ export function ApiKeysManager() {
             </button>
           </div>
 
-          <WarningNote>
-            This is the only time the full key is shown. Aether stores a hash of it, so the key
-            cannot be retrieved later. Save it somewhere safe before you close this panel.
-          </WarningNote>
+          <div className="mt-3">
+            <WarningNote>
+              This is the only time the full key is shown. Aether stores a hash of it, so the key
+              cannot be retrieved later. Save it somewhere safe before you close this panel.
+            </WarningNote>
+          </div>
 
           <div
             className="mt-4 rounded-xl border p-3 flex flex-col sm:flex-row sm:items-center gap-3"
@@ -161,15 +183,66 @@ export function ApiKeysManager() {
             <CopyButton value={created.key} className="shrink-0 self-start sm:self-auto" />
           </div>
 
-          <button
-            type="button"
-            onClick={dismissCreated}
-            className="mt-4 inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-medium transition-all hover:brightness-110"
-            style={{ background: 'var(--accent)', color: 'var(--accent-contrast)' }}
+          {/* Ready-to-run snippet with the newly minted key */}
+          <div
+            className="mt-4 rounded-xl border overflow-hidden"
+            style={{ borderColor: 'var(--border-color)', background: 'var(--bg-code)' }}
           >
-            <Check className="w-3.5 h-3.5" aria-hidden="true" />
-            I&apos;ve saved it
-          </button>
+            <div
+              className="flex items-center justify-between gap-2 px-3 py-2 border-b"
+              style={{ borderColor: 'var(--border-color)', background: 'var(--bg-code-header)' }}
+            >
+              <div className="flex items-center gap-1" role="tablist" aria-label="Snippet language">
+                {(
+                  [
+                    { id: 'curl', label: 'cURL' },
+                    { id: 'js', label: 'JS / TS' },
+                    { id: 'python', label: 'Python' },
+                  ] as const
+                ).map((item) => {
+                  const selected = quickLang === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={selected}
+                      onClick={() => setQuickLang(item.id)}
+                      className="px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors"
+                      style={{
+                        background: selected ? 'var(--accent-subtle)' : 'transparent',
+                        color: selected ? 'var(--accent)' : 'var(--text-muted)',
+                      }}
+                    >
+                      {item.label}
+                    </button>
+                  );
+                })}
+              </div>
+              <CopyButton value={quickSnippet} />
+            </div>
+            <pre
+              className="px-3.5 py-3 text-[11.5px] leading-relaxed font-mono overflow-x-auto"
+              style={{ color: 'var(--text-primary)' }}
+            >
+              <code>{quickSnippet}</code>
+            </pre>
+          </div>
+
+          <div className="mt-4 flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              onClick={dismissCreated}
+              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold transition-all hover:brightness-110"
+              style={{ background: 'var(--accent)', color: 'var(--accent-contrast)' }}
+            >
+              <Check className="w-3.5 h-3.5" aria-hidden="true" />
+              I&apos;ve saved it
+            </button>
+            <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
+              Test immediately against any model in the catalog.
+            </span>
+          </div>
         </section>
       )}
 
@@ -185,10 +258,31 @@ export function ApiKeysManager() {
             Create a key
           </h2>
         </div>
-        <p className="text-sm leading-relaxed mb-4" style={{ color: 'var(--text-secondary)' }}>
+        <p className="text-sm leading-relaxed mb-3" style={{ color: 'var(--text-secondary)' }}>
           A key is the credential your app sends to the gateway. One key is enough to start: the
-          free plan includes ten million tokens at sign-up.
+          free plan includes ten million tokens at sign-up plus one million a day.
         </p>
+
+        <div className="flex flex-wrap items-center gap-1.5 mb-3">
+          <span className="text-[11px] font-medium mr-1" style={{ color: 'var(--text-muted)' }}>
+            Quick labels:
+          </span>
+          {KEY_NAME_PRESETS.map((preset) => (
+            <button
+              key={preset}
+              type="button"
+              onClick={() => setName(preset)}
+              className="px-2.5 py-1 rounded-lg border text-[11px] font-medium transition-colors hover:border-[var(--border-strong)]"
+              style={{
+                borderColor: name === preset ? 'var(--accent)' : 'var(--border-color)',
+                background: name === preset ? 'var(--accent-subtle)' : 'var(--bg-elevated)',
+                color: name === preset ? 'var(--accent)' : 'var(--text-secondary)',
+              }}
+            >
+              {preset}
+            </button>
+          ))}
+        </div>
 
         <form onSubmit={handleCreate} className="flex flex-col sm:flex-row gap-2">
           <label htmlFor="key-name" className="sr-only">
@@ -200,8 +294,8 @@ export function ApiKeysManager() {
             value={name}
             onChange={(event) => setName(event.target.value)}
             maxLength={80}
-            placeholder="Production backend"
-            className="flex-1 rounded-xl border px-3.5 py-2.5 text-sm outline-none transition-colors"
+            placeholder="e.g. Production backend"
+            className="flex-1 rounded-xl border px-3.5 py-2.5 text-sm outline-none transition-colors focus:border-[var(--accent)]"
             style={{
               borderColor: 'var(--border-color)',
               background: 'var(--bg-elevated)',
@@ -216,6 +310,7 @@ export function ApiKeysManager() {
               id="key-budget"
               value={budgetOption}
               onChange={(e) => setBudgetOption(e.target.value)}
+              title="Optional per-key monthly spending cap"
               className="rounded-xl border px-3 py-2.5 text-xs outline-none transition-colors cursor-pointer"
               style={{
                 borderColor: 'var(--border-color)',
@@ -223,16 +318,16 @@ export function ApiKeysManager() {
                 color: 'var(--text-primary)',
               }}
             >
-              <option value="0">No limit (Account ceiling)</option>
-              <option value="1000000">1M tokens / mo</option>
-              <option value="5000000">5M tokens / mo</option>
-              <option value="10000000">10M tokens / mo</option>
-              <option value="25000000">25M tokens / mo</option>
+              <option value="0">Cap: Account ceiling</option>
+              <option value="1000000">Cap: 1M tokens / mo</option>
+              <option value="5000000">Cap: 5M tokens / mo</option>
+              <option value="10000000">Cap: 10M tokens / mo</option>
+              <option value="25000000">Cap: 25M tokens / mo</option>
             </select>
             <button
               type="submit"
               disabled={creating}
-              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium transition-all hover:brightness-110 disabled:opacity-60 whitespace-nowrap"
+              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold transition-all hover:brightness-110 disabled:opacity-60 whitespace-nowrap"
               style={{ background: 'var(--accent)', color: 'var(--accent-contrast)' }}
             >
               {creating ? (
@@ -251,7 +346,7 @@ export function ApiKeysManager() {
             style={{ color: 'var(--text-secondary)' }}
             role="alert"
           >
-            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" aria-hidden="true" />
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" style={{ color: 'var(--danger)' }} aria-hidden="true" />
             {createError}
           </p>
         )}
@@ -264,9 +359,19 @@ export function ApiKeysManager() {
         aria-labelledby="keys-heading"
       >
         <div className="flex items-center justify-between gap-3 mb-4">
-          <h2 id="keys-heading" className="font-display text-[15px] font-semibold">
-            Your keys
-          </h2>
+          <div className="flex items-center gap-2.5">
+            <h2 id="keys-heading" className="font-display text-[15px] font-semibold">
+              Your keys
+            </h2>
+            {!loading && keys.length > 0 && (
+              <span
+                className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-mono font-medium"
+                style={{ background: 'var(--accent-subtle)', color: 'var(--accent)' }}
+              >
+                {activeCount} active
+              </span>
+            )}
+          </div>
           <button
             type="button"
             onClick={() => void load()}
@@ -281,11 +386,15 @@ export function ApiKeysManager() {
 
         {error && (
           <p
-            className="mb-4 flex items-start gap-2 rounded-xl border border-rose-500/30 dark:border-rose-400/30 bg-rose-500/10 dark:bg-rose-400/10 px-3 py-2.5 text-xs"
-            style={{ color: 'var(--text-primary)' }}
+            className="mb-4 flex items-start gap-2 rounded-xl border px-3 py-2.5 text-xs"
+            style={{
+              borderColor: 'color-mix(in srgb, var(--danger) 35%, transparent)',
+              background: 'var(--danger-subtle)',
+              color: 'var(--text-primary)',
+            }}
             role="alert"
           >
-            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" aria-hidden="true" />
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" style={{ color: 'var(--danger)' }} aria-hidden="true" />
             {error}
           </p>
         )}
@@ -303,8 +412,8 @@ export function ApiKeysManager() {
             <KeyRound className="w-7 h-7 mx-auto mb-3" style={{ color: 'var(--text-muted)' }} aria-hidden="true" />
             <h3 className="font-display text-base font-semibold mb-1.5">No API keys yet</h3>
             <p className="text-sm max-w-sm mx-auto leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-              Create a key above to start sending requests. You get 1,000,000 free tokens every
-              month on the free plan.
+              Create a key above to start sending requests. The free plan includes 10,000,000 tokens
+              at sign-up plus a 1,000,000 daily ceiling.
             </p>
           </div>
         ) : (
@@ -314,13 +423,13 @@ export function ApiKeysManager() {
               <table className="w-full min-w-[840px] text-sm">
                 <thead>
                   <tr style={{ color: 'var(--text-muted)' }}>
-                    <th className="text-left text-[10px] font-mono uppercase tracking-wider pb-3">Name</th>
-                    <th className="text-left text-[10px] font-mono uppercase tracking-wider pb-3">Prefix</th>
-                    <th className="text-left text-[10px] font-mono uppercase tracking-wider pb-3">Budget cap</th>
-                    <th className="text-left text-[10px] font-mono uppercase tracking-wider pb-3">Created</th>
-                    <th className="text-left text-[10px] font-mono uppercase tracking-wider pb-3">Last used</th>
-                    <th className="text-right text-[10px] font-mono uppercase tracking-wider pb-3">Requests</th>
-                    <th className="text-left text-[10px] font-mono uppercase tracking-wider pb-3">Status</th>
+                    <th className="text-left text-[10px] font-mono uppercase tracking-wider pb-3 pr-4">Name</th>
+                    <th className="text-left text-[10px] font-mono uppercase tracking-wider pb-3 pr-4">Prefix</th>
+                    <th className="text-left text-[10px] font-mono uppercase tracking-wider pb-3 pr-4">Budget cap</th>
+                    <th className="text-left text-[10px] font-mono uppercase tracking-wider pb-3 pr-4">Created</th>
+                    <th className="text-left text-[10px] font-mono uppercase tracking-wider pb-3 pr-4">Last used</th>
+                    <th className="text-right text-[10px] font-mono uppercase tracking-wider pb-3 pr-4">Requests</th>
+                    <th className="text-left text-[10px] font-mono uppercase tracking-wider pb-3 pr-4">Status</th>
                     <th className="text-right text-[10px] font-mono uppercase tracking-wider pb-3">Action</th>
                   </tr>
                 </thead>
@@ -380,7 +489,7 @@ export function ApiKeysManager() {
                                 type="button"
                                 onClick={() => void handleRevoke(key.id)}
                                 disabled={revokingId === key.id}
-                                className="px-2.5 py-1 rounded-lg text-[11px] font-medium text-white bg-rose-600 hover:bg-rose-500 disabled:opacity-60"
+                                className="px-2.5 py-1 rounded-lg text-[11px] font-medium text-white bg-[var(--danger)] hover:opacity-90 disabled:opacity-60"
                               >
                                 {revokingId === key.id ? 'Revoking' : 'Revoke key'}
                               </button>
@@ -478,7 +587,7 @@ export function ApiKeysManager() {
                           type="button"
                           onClick={() => void handleRevoke(key.id)}
                           disabled={revokingId === key.id}
-                          className="px-3 py-1.5 rounded-lg text-xs font-medium text-white bg-rose-600 hover:bg-rose-500 disabled:opacity-60"
+                          className="px-3 py-1.5 rounded-lg text-xs font-medium text-white bg-[var(--danger)] hover:opacity-90 disabled:opacity-60"
                         >
                           {revokingId === key.id ? 'Revoking' : 'Revoke key'}
                         </button>

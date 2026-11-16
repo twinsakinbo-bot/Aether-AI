@@ -214,7 +214,7 @@ export function ProviderFormModal({
                       isEnabled: tmpl.keyless ? true : prev.isEnabled,
                     }));
                   }}
-                  className="px-2.5 py-1 text-xs font-medium rounded-lg border transition-all hover:border-[#42cf8c] hover:text-[#42cf8c]"
+                  className="px-2.5 py-1 text-xs font-medium rounded-lg border transition-all hover:border-[var(--accent)] hover:text-[var(--accent)]"
                   style={{ borderColor: 'var(--border-color)', background: 'var(--bg-surface)' }}
                 >
                   {tmpl.displayName}
@@ -384,11 +384,11 @@ export function ProviderFormModal({
             </div>
             {!values.apiKey.trim() && !(editing && provider?.hasApiKey) ? (
               values.name.includes('pollinations') || values.apiUrl.includes('pollinations') ? (
-                <span className="text-[11px] text-[#42cf8c]">
+                <span className="text-[11px]" style={{ color: 'var(--success)' }}>
                   Keyless provider (no key needed)
                 </span>
               ) : (
-                <span className="text-[11px]" style={{ color: 'var(--amber-400, #f59e0b)' }}>
+                <span className="text-[11px]" style={{ color: 'var(--warning)' }}>
                   API key required to enable
                 </span>
               )

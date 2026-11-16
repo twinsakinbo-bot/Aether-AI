@@ -22,8 +22,7 @@ import {
 import { useDashboardSession } from './DashboardSessionProvider';
 import type { WalletState } from '@/lib/gateway/wallet';
 import { PLANS, Plan } from '@/lib/billing/plans';
-import { getBillingState, upgradePlan, cancelPlan, BillingState } from '@/lib/billing/billing';
-import { getUserProfile } from '@/lib/auth/user-context';
+import { getBillingState, cancelPlan, BillingState } from '@/lib/billing/billing';
 
 const TOPUP_PRESETS = [
   { cents: 200, label: '$2', tokens: '10M tokens', popular: false },
@@ -43,7 +42,13 @@ interface UsageQuota {
   planSlug: string;
   monthlyTokens: number | null;
   usedTokens: number;
+  signupUsedTokens?: number;
   remainingTokens: number | null;
+  signupTokens: number | null;
+  dailyTokens: number | null;
+  dailyUsedTokens: number;
+  bonusTokens?: number;
+  walletBalanceCents?: number;
   periodStart: string;
   periodEnd: string;
 }
@@ -55,6 +60,7 @@ export function WalletManager() {
     : 'topup';
 
   const [activeTab, setActiveTab] = useState<'topup' | 'plans' | 'ledger'>(initialTab);
+  const [billingInterval, setBillingInterval] = useState<'monthly' | 'yearly'>('monthly');
 
   const session = useDashboardSession();
   const token = session.status === 'ready' ? session.token : null;
@@ -100,7 +106,7 @@ export function WalletManager() {
         headers: { Authorization: `Bearer ${token}` },
         cache: 'no-store',
       }).then((r) => r.json()),
-      fetch('/api/usage/quota', {
+      fetch('/api/usage?days=1&limit=1', {
         headers: { Authorization: `Bearer ${token}` },
         cache: 'no-store',
       })
@@ -202,12 +208,20 @@ export function WalletManager() {
     }
   };
 
+  const activePlanId = quota?.planSlug || billingState.planId || 'free';
+
   const handlePlanUpgrade = async (plan: Plan) => {
     setError(null);
     setSuccess(null);
-    if (plan.id === billingState.planId) return;
+    if (plan.id === activePlanId) return;
 
     if (plan.id === 'free') {
+      if (quota?.planSlug && quota.planSlug !== 'free') {
+        setError(
+          'Your paid subscription remains active until the end of your current billing period.'
+        );
+        return;
+      }
       cancelPlan();
       setBillingState(getBillingState());
       setSuccess('Switched to Free plan.');
@@ -221,31 +235,53 @@ export function WalletManager() {
         headers: authHeaders(),
         body: JSON.stringify({
           planId: plan.id,
-          period: 'monthly',
+          interval: billingInterval,
         }),
       });
-      const payload = await res.json();
-      if (res.ok && payload.checkoutUrl) {
-        window.location.href = payload.checkoutUrl;
-      } else {
-        // Fallback local upgrade for test / dev environment
-        upgradePlan(plan.id);
-        setBillingState(getBillingState());
-        setSuccess(`Successfully updated subscription to ${plan.name} plan!`);
+      const payload = await res.json().catch(() => ({}));
+      const checkoutUrl = payload?.data?.invoiceUrl || payload?.checkoutUrl;
+      if (res.ok && checkoutUrl) {
+        window.location.href = checkoutUrl;
+        return;
       }
-    } catch {
-      upgradePlan(plan.id);
-      setBillingState(getBillingState());
-      setSuccess(`Updated subscription to ${plan.name} plan.`);
+      throw new Error(
+        payload?.error ||
+          'Subscription invoice checkout is currently unavailable. Use Instant Crypto Top-Up on the Balance tab to unlock paid models immediately.'
+      );
+    } catch (err: unknown) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Could not start checkout. Use Instant Crypto Top-Up to fund your wallet directly.'
+      );
     } finally {
       setBusyAction(null);
     }
   };
 
-  const currentPlan = PLANS.find((p) => p.id === billingState.planId) || PLANS[0];
-  const usedTokens = quota?.usedTokens ?? 0;
-  const monthlyTokens = currentPlan.monthlyTokens ?? 10_000_000;
-  const usagePercentage = Math.min(100, Math.round((usedTokens / monthlyTokens) * 100));
+  const currentPlan = PLANS.find((p) => p.id === activePlanId) || PLANS[0];
+  const isFreePlan = currentPlan.id === 'free';
+  const isUnlimitedPlan = currentPlan.monthlyTokens === null && !isFreePlan;
+  const usedTokens = isFreePlan
+    ? (quota?.signupUsedTokens ?? quota?.usedTokens ?? 0)
+    : (quota?.usedTokens ?? 0);
+  const bonusReserve = quota?.bonusTokens ?? state?.bonusTokens ?? 0;
+  const allowanceTokens = isUnlimitedPlan
+    ? null
+    : (quota?.monthlyTokens ??
+      currentPlan.monthlyTokens ??
+      currentPlan.signupTokens ??
+      10_000_000);
+  const usagePercentage =
+    allowanceTokens && allowanceTokens > 0
+      ? Math.min(100, Math.round((usedTokens / allowanceTokens) * 100))
+      : 0;
+  const dailyAllowanceTokens = quota?.dailyTokens ?? currentPlan.dailyTokens ?? null;
+  const dailyUsedTokens = quota?.dailyUsedTokens ?? 0;
+  const dailyPercentage =
+    dailyAllowanceTokens && dailyAllowanceTokens > 0
+      ? Math.min(100, Math.round((dailyUsedTokens / dailyAllowanceTokens) * 100))
+      : 0;
 
   return (
     <div className="space-y-8 pb-16">
@@ -256,7 +292,7 @@ export function WalletManager() {
           className="pointer-events-none absolute -right-16 -top-16 h-60 w-60 rounded-full opacity-20 blur-3xl"
           style={{ background: 'var(--accent)' }}
         />
-        <div className="relative flex flex-col gap-6 sm:flex-row sm:items-center sm:justify-between">
+        <div className="relative flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
           <div>
             <div className="inline-flex items-center gap-2 rounded-full border border-[var(--border-strong)] bg-[var(--surface)] px-3 py-1 text-xs font-medium text-[var(--accent)]">
               <Sparkles className="h-3.5 w-3.5" />
@@ -266,26 +302,35 @@ export function WalletManager() {
               Wallet &amp; Billing
             </h1>
             <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-[var(--fg-muted)]">
-              Manage your instant crypto wallet balance, monthly token allowances, subscription plan
+              Manage your instant crypto wallet balance, bonus token reserve, subscription plan
               tiers, and automated failover billing in one place.
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3">
-              <div className="text-[11px] font-mono uppercase tracking-wider text-[var(--fg-subtle)]">
-                Wallet Balance
+          <div className="grid grid-cols-3 gap-2 sm:gap-3 shrink-0">
+            <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] px-2.5 py-2.5 sm:px-4 sm:py-3">
+              <div className="text-[9.5px] sm:text-[11px] font-mono uppercase tracking-normal sm:tracking-wider text-[var(--fg-subtle)] truncate">
+                Wallet
               </div>
-              <div className="mt-0.5 text-xl font-bold tabular-nums text-[var(--fg)]">
+              <div className="mt-0.5 text-base sm:text-xl font-bold tabular-nums text-[var(--fg)]">
                 ${((state?.walletBalanceCents ?? 0) / 100).toFixed(2)}
               </div>
             </div>
 
-            <div className="rounded-xl border border-[var(--border-strong)] bg-[var(--accent-soft)] px-4 py-3">
-              <div className="text-[11px] font-mono uppercase tracking-wider text-[var(--accent)]">
-                Active Tier
+            <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] px-2.5 py-2.5 sm:px-4 sm:py-3">
+              <div className="text-[9.5px] sm:text-[11px] font-mono uppercase tracking-normal sm:tracking-wider text-[var(--fg-subtle)] truncate">
+                Bonus Pool
               </div>
-              <div className="mt-0.5 text-xl font-bold capitalize text-[var(--fg)]">
+              <div className="mt-0.5 text-base sm:text-xl font-bold tabular-nums text-[var(--success)]">
+                +{formatTokens(bonusReserve)}
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-[var(--border-strong)] bg-[var(--accent-soft)] px-2.5 py-2.5 sm:px-4 sm:py-3">
+              <div className="text-[9.5px] sm:text-[11px] font-mono uppercase tracking-normal sm:tracking-wider text-[var(--accent)] truncate">
+                Plan Tier
+              </div>
+              <div className="mt-0.5 text-base sm:text-xl font-bold capitalize text-[var(--fg)] truncate">
                 {currentPlan.name}
               </div>
             </div>
@@ -296,7 +341,7 @@ export function WalletManager() {
       {/* Standalone Rewards Callout Banner */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-5 py-3.5">
         <div className="flex items-center gap-3">
-          <div className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-[var(--accent-soft)] text-[var(--accent)]">
+          <div className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[var(--accent-soft)] text-[var(--accent)]">
             <Gift className="h-4.5 w-4.5" />
           </div>
           <div>
@@ -310,18 +355,18 @@ export function WalletManager() {
         </div>
         <Link
           href="/dashboard/rewards"
-          className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--surface-raised)] px-3.5 py-1.5 text-xs font-semibold text-[var(--accent)] transition-colors hover:bg-[var(--accent-soft)]"
+          className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--surface-raised)] px-3.5 py-1.5 text-xs font-semibold text-[var(--accent)] transition-colors hover:bg-[var(--accent-soft)]"
         >
           Go to Free Rewards <ArrowRight className="h-3.5 w-3.5" />
         </Link>
       </div>
 
       {/* Tabs Switcher */}
-      <div className="flex items-center gap-2 border-b border-[var(--border)] pb-2">
+      <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 border-b border-[var(--border)] pb-2.5">
         <button
           type="button"
           onClick={() => setActiveTab('topup')}
-          className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition-all ${
+          className={`flex shrink-0 whitespace-nowrap items-center gap-1.5 sm:gap-2 rounded-xl px-3 py-1.5 sm:px-4 sm:py-2 text-xs font-semibold transition-all ${
             activeTab === 'topup'
               ? 'border border-[var(--accent)]/40 bg-[var(--accent-soft)] text-[var(--accent)] shadow-sm'
               : 'text-[var(--fg-muted)] hover:text-[var(--fg)]'
@@ -334,7 +379,7 @@ export function WalletManager() {
         <button
           type="button"
           onClick={() => setActiveTab('plans')}
-          className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition-all ${
+          className={`flex shrink-0 whitespace-nowrap items-center gap-1.5 sm:gap-2 rounded-xl px-3 py-1.5 sm:px-4 sm:py-2 text-xs font-semibold transition-all ${
             activeTab === 'plans'
               ? 'border border-[var(--accent)]/40 bg-[var(--accent-soft)] text-[var(--accent)] shadow-sm'
               : 'text-[var(--fg-muted)] hover:text-[var(--fg)]'
@@ -347,7 +392,7 @@ export function WalletManager() {
         <button
           type="button"
           onClick={() => setActiveTab('ledger')}
-          className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition-all ${
+          className={`flex shrink-0 whitespace-nowrap items-center gap-1.5 sm:gap-2 rounded-xl px-3 py-1.5 sm:px-4 sm:py-2 text-xs font-semibold transition-all ${
             activeTab === 'ledger'
               ? 'border border-[var(--accent)]/40 bg-[var(--accent-soft)] text-[var(--accent)] shadow-sm'
               : 'text-[var(--fg-muted)] hover:text-[var(--fg)]'
@@ -376,19 +421,19 @@ export function WalletManager() {
       {activeTab === 'topup' && (
         <div className="grid grid-cols-1 lg:grid-cols-[1.2fr_0.8fr] gap-6">
           <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 sm:p-7 space-y-6">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <div className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent)]">
+            <div className="flex flex-wrap items-start justify-between gap-2.5">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent)]">
                   <Wallet className="h-5 w-5" />
                 </div>
-                <div>
+                <div className="min-w-0">
                   <h2 className="text-lg font-semibold text-[var(--fg)]">Instant Crypto Top-Up</h2>
                   <p className="text-xs text-[var(--fg-muted)]">
                     Zero markup. 100+ cryptocurrencies accepted via NOWPayments.
                   </p>
                 </div>
               </div>
-              <span className="rounded-full border border-[var(--success)]/40 bg-[var(--success)]/10 px-2.5 py-0.5 text-[11px] font-medium text-[var(--success)] flex items-center gap-1.5">
+              <span className="shrink-0 whitespace-nowrap rounded-full border border-[var(--success)]/40 bg-[var(--success)]/10 px-2.5 py-0.5 text-[11px] font-medium text-[var(--success)] inline-flex items-center gap-1.5">
                 <span className="h-1.5 w-1.5 rounded-full bg-[var(--success)] animate-pulse" />
                 Live Automated
               </span>
@@ -418,7 +463,7 @@ export function WalletManager() {
                       }`}
                     >
                       {preset.popular && (
-                        <span className="absolute right-2 top-2 rounded bg-[var(--accent)] px-1.5 py-0.5 text-[9px] font-semibold uppercase text-white">
+                        <span className="absolute right-2 top-2 rounded bg-[var(--accent)] px-1.5 py-0.5 text-[9px] font-semibold uppercase text-[var(--accent-contrast)]">
                           Best
                         </span>
                       )}
@@ -544,15 +589,19 @@ export function WalletManager() {
               <ul className="text-xs space-y-2 text-[var(--fg-muted)]">
                 <li className="flex items-start gap-2">
                   <span className="text-[var(--accent)] font-bold">✓</span>
-                  <span>100% pass-through pricing directly matching provider APIs</span>
+                  <span>Any USD top-up unlocks metered paid models &amp; 30 RPM immediately</span>
                 </li>
                 <li className="flex items-start gap-2">
                   <span className="text-[var(--accent)] font-bold">✓</span>
-                  <span>Zero monthly expiration on wallet funds or bonus reserves</span>
+                  <span>100% pass-through pricing matching catalog rates with zero markup</span>
                 </li>
                 <li className="flex items-start gap-2">
                   <span className="text-[var(--accent)] font-bold">✓</span>
-                  <span>Transparent sub-cent fractional accounting in SQLite &amp; Supabase</span>
+                  <span>Wallet funds and free bonus tokens never expire at month end</span>
+                </li>
+                <li className="flex items-start gap-2">
+                  <span className="text-[var(--accent)] font-bold">✓</span>
+                  <span>Transparent per-request token &amp; cent accounting on every call</span>
                 </li>
               </ul>
             </div>
@@ -581,43 +630,118 @@ export function WalletManager() {
               </div>
             </div>
 
-            <div className="mt-5 space-y-2">
-              <div className="flex items-center justify-between text-xs text-[var(--fg-muted)]">
-                <span>Monthly Token Usage</span>
-                <span className="font-mono text-[var(--fg)]">
-                  {formatTokens(usedTokens)} / {formatTokens(monthlyTokens)} ({usagePercentage}%)
-                </span>
-              </div>
-              <div className="h-2.5 w-full rounded-full bg-[var(--surface-raised)] overflow-hidden border border-[var(--border)]">
-                <div
-                  className="h-full rounded-full transition-all duration-500"
-                  style={{
-                    width: `${usagePercentage}%`,
-                    background:
-                      usagePercentage > 90
+            <div className="mt-5 space-y-4">
+              <div className="space-y-2">
+                <div className="flex items-center justify-between text-xs text-[var(--fg-muted)]">
+                  <span>{isFreePlan ? 'Sign-Up + Bonus Pool' : 'Monthly Token Usage'}</span>
+                  <span className="font-mono text-[var(--fg)]">
+                    {isUnlimitedPlan
+                      ? `${formatTokens(usedTokens)} used · Unlimited`
+                      : `${formatTokens(usedTokens)} / ${formatTokens(allowanceTokens ?? 0)} (${usagePercentage}%)`}
+                  </span>
+                </div>
+                <div className="h-2.5 w-full rounded-full bg-[var(--surface-raised)] overflow-hidden border border-[var(--border)]">
+                  <div
+                    className="h-full rounded-full transition-all duration-500"
+                    style={{
+                      width: isUnlimitedPlan
+                        ? `${usedTokens > 0 ? 15 : 4}%`
+                        : `${Math.max(usedTokens > 0 ? 2 : 0, usagePercentage)}%`,
+                      background: isUnlimitedPlan
+                        ? 'var(--accent)'
+                        : usagePercentage > 90
                         ? 'var(--danger)'
                         : usagePercentage > 75
-                        ? '#eab308'
+                        ? 'var(--warning)'
                         : 'var(--accent)',
-                  }}
-                />
+                    }}
+                  />
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--fg-subtle)] pt-0.5">
+                  <span>
+                    {isFreePlan
+                      ? 'Sign-up grant never expires · Bonus Reserve expands both pools'
+                      : `Resets on: ${billingState.currentPeriodEnd ? new Date(billingState.currentPeriodEnd).toLocaleDateString() : '1st of next month (UTC)'}`}
+                  </span>
+                  <span>Automatic fallback to Wallet Balance</span>
+                </div>
               </div>
-              <div className="flex items-center justify-between text-[11px] text-[var(--fg-subtle)] pt-1">
-                <span>Resets on: {billingState.currentPeriodEnd ? new Date(billingState.currentPeriodEnd).toLocaleDateString() : 'Continuous daily rollover'}</span>
-                <span>Automatic Failover to Wallet Balance</span>
-              </div>
+
+              {dailyAllowanceTokens !== null && (
+                <div className="pt-3 border-t border-[var(--border-subtle)] space-y-2">
+                  <div className="flex items-center justify-between text-xs text-[var(--fg-muted)]">
+                    <span>Today&apos;s Daily Burst Ceiling</span>
+                    <span className="font-mono text-[var(--fg)]">
+                      {formatTokens(dailyUsedTokens)} / {formatTokens(dailyAllowanceTokens)} ({dailyPercentage}%)
+                    </span>
+                  </div>
+                  <div className="h-2 w-full rounded-full bg-[var(--surface-raised)] overflow-hidden border border-[var(--border)]">
+                    <div
+                      className="h-full rounded-full transition-all duration-500"
+                      style={{
+                        width: `${Math.max(dailyUsedTokens > 0 ? 2 : 0, dailyPercentage)}%`,
+                        background:
+                          dailyPercentage > 90
+                            ? 'var(--danger)'
+                            : dailyPercentage > 75
+                            ? 'var(--warning)'
+                            : 'var(--accent)',
+                      }}
+                    />
+                  </div>
+                  <p className="text-[11px] text-[var(--fg-subtle)]">
+                    Resets daily at 00:00 UTC · Protects shared gateway capacity
+                  </p>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Billing Interval Selector */}
+          <div className="flex items-center justify-between flex-wrap gap-3">
+            <div>
+              <h3 className="text-base font-semibold text-[var(--fg)]">Choose a subscription plan</h3>
+              <p className="text-xs text-[var(--fg-muted)]">
+                All paid plans unlock metered models immediately via crypto invoice.
+              </p>
+            </div>
+            <div className="inline-flex items-center rounded-xl border border-[var(--border)] bg-[var(--surface)] p-1">
+              <button
+                type="button"
+                onClick={() => setBillingInterval('monthly')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                  billingInterval === 'monthly'
+                    ? 'bg-[var(--accent)] text-[var(--accent-contrast)]'
+                    : 'text-[var(--fg-muted)] hover:text-[var(--fg)]'
+                }`}
+              >
+                Monthly
+              </button>
+              <button
+                type="button"
+                onClick={() => setBillingInterval('yearly')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                  billingInterval === 'yearly'
+                    ? 'bg-[var(--accent)] text-[var(--accent-contrast)]'
+                    : 'text-[var(--fg-muted)] hover:text-[var(--fg)]'
+                }`}
+              >
+                Yearly (2 months free)
+              </button>
             </div>
           </div>
 
           {/* Plans Grid */}
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
             {PLANS.map((plan) => {
-              const isCurrent = plan.id === billingState.planId;
+              const isCurrent = plan.id === activePlanId;
               const isPopular = plan.popular;
+              const displayPrice = billingInterval === 'yearly' && plan.price > 0 ? plan.yearlyPrice : plan.price;
+              const displayPeriod = plan.period === 'forever' ? 'forever' : billingInterval === 'yearly' ? 'year' : 'month';
               return (
                 <div
                   key={plan.id}
-                  className={`relative flex flex-col justify-between rounded-2xl border p-5 sm:p-6 transition-all ${
+                  className={`relative flex flex-col justify-between rounded-2xl border p-5 transition-all ${
                     isCurrent
                       ? 'border-[var(--accent)] bg-[var(--accent-soft)]/20 shadow-md ring-1 ring-[var(--accent)]'
                       : isPopular
@@ -625,28 +749,38 @@ export function WalletManager() {
                       : 'border-[var(--border)] bg-[var(--surface)]'
                   }`}
                 >
-                  {isPopular && (
-                    <span className="absolute -top-2.5 right-4 rounded-full bg-[var(--accent)] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-black">
-                      Most Popular
-                    </span>
-                  )}
-                  {isCurrent && (
-                    <span className="absolute -top-2.5 left-4 rounded-full bg-[var(--accent)] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-black">
-                      Current Plan
-                    </span>
+                  {(isCurrent || isPopular) && (
+                    <div className="absolute -top-2.5 left-3 right-3 flex items-center justify-between gap-1 pointer-events-none">
+                      {isCurrent ? (
+                        <span className="rounded-full bg-[var(--accent)] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[var(--accent-contrast)] shadow-xs">
+                          Current Plan
+                        </span>
+                      ) : (
+                        <span />
+                      )}
+                      {isPopular && (
+                        <span
+                          className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider shadow-xs ${
+                            isCurrent
+                              ? 'border border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[var(--accent)]'
+                              : 'bg-[var(--accent)] text-[var(--accent-contrast)]'
+                          }`}
+                        >
+                          {isCurrent ? 'Popular' : 'Most Popular'}
+                        </span>
+                      )}
+                    </div>
                   )}
 
                   <div>
                     <h3 className="text-base font-bold text-[var(--fg)]">{plan.name}</h3>
-                    <p className="mt-1 text-xs text-[var(--fg-muted)] min-h-[32px]">
+                    <p className="mt-1 text-xs text-[var(--fg-muted)] min-h-[36px]">
                       {plan.description}
                     </p>
 
                     <div className="mt-4 flex items-baseline gap-1">
-                      <span className="text-2xl font-extrabold text-[var(--fg)]">${plan.price}</span>
-                      <span className="text-xs text-[var(--fg-subtle)]">
-                        /{plan.period === 'forever' ? 'forever' : 'month'}
-                      </span>
+                      <span className="text-2xl font-extrabold text-[var(--fg)]">${displayPrice}</span>
+                      <span className="text-xs text-[var(--fg-subtle)]">/{displayPeriod}</span>
                     </div>
 
                     <ul className="mt-5 space-y-2 text-xs text-[var(--fg-muted)]">
@@ -673,7 +807,7 @@ export function WalletManager() {
                       {isCurrent
                         ? 'Active Plan'
                         : busyAction === `plan-${plan.id}`
-                        ? 'Updating...'
+                        ? 'Starting checkout...'
                         : `Switch to ${plan.name}`}
                     </button>
                   </div>
@@ -702,40 +836,73 @@ export function WalletManager() {
               No wallet top-ups or payment transactions recorded yet.
             </div>
           ) : (
-            <div className="mt-4 overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead>
-                  <tr className="border-b border-[var(--border)] text-[11px] uppercase tracking-wider text-[var(--fg-subtle)]">
-                    <th className="pb-2.5 font-medium">Event</th>
-                    <th className="pb-2.5 font-medium">Type</th>
-                    <th className="pb-2.5 font-medium">Tokens Granted</th>
-                    <th className="pb-2.5 font-medium">Amount Paid</th>
-                    <th className="pb-2.5 text-right font-medium">Date</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--border)]">
-                  {state.transactions.map((tx) => (
-                    <tr key={tx.id} className="text-[var(--fg-muted)]">
-                      <td className="py-3 font-medium text-[var(--fg)]">{tx.description}</td>
-                      <td className="py-3">
-                        <span className="rounded-md border border-[var(--border)] bg-[var(--surface-raised)] px-2 py-0.5 font-mono text-[10px] text-[var(--fg-muted)]">
+            <>
+              <div className="md:hidden mt-4 space-y-2.5">
+                {state.transactions.map((tx) => (
+                  <div
+                    key={tx.id}
+                    className="rounded-xl border border-[var(--border)] bg-[var(--surface-raised)] p-3.5 space-y-2 text-xs"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <span className="font-medium text-[var(--fg)] leading-snug">
+                        {tx.description}
+                      </span>
+                      <span className="shrink-0 font-mono font-semibold text-[var(--success)]">
+                        +{formatTokens(tx.tokensGranted)}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between text-[11px] text-[var(--fg-muted)]">
+                      <div className="flex items-center gap-2">
+                        <span className="rounded border border-[var(--border)] bg-[var(--surface)] px-1.5 py-0.5 font-mono text-[10px]">
                           {tx.type}
                         </span>
-                      </td>
-                      <td className="py-3 font-mono font-medium text-[var(--success)]">
-                        +{formatTokens(tx.tokensGranted)}
-                      </td>
-                      <td className="py-3 font-mono">
-                        {tx.amountCents > 0 ? `$${(tx.amountCents / 100).toFixed(2)}` : 'Free Grant'}
-                      </td>
-                      <td className="py-3 text-right text-[var(--fg-subtle)]">
+                        <span className="font-mono">
+                          {tx.amountCents > 0 ? `$${(tx.amountCents / 100).toFixed(2)}` : 'Free Grant'}
+                        </span>
+                      </div>
+                      <span className="text-[var(--fg-subtle)]">
                         {new Date(tx.createdAt).toLocaleDateString()}
-                      </td>
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="hidden md:block mt-4 overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-[var(--border)] text-[11px] uppercase tracking-wider text-[var(--fg-subtle)]">
+                      <th className="pb-2.5 font-medium">Event</th>
+                      <th className="pb-2.5 font-medium">Type</th>
+                      <th className="pb-2.5 font-medium">Tokens Granted</th>
+                      <th className="pb-2.5 font-medium">Amount Paid</th>
+                      <th className="pb-2.5 text-right font-medium">Date</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--border)]">
+                    {state.transactions.map((tx) => (
+                      <tr key={tx.id} className="text-[var(--fg-muted)]">
+                        <td className="py-3 font-medium text-[var(--fg)]">{tx.description}</td>
+                        <td className="py-3">
+                          <span className="rounded-md border border-[var(--border)] bg-[var(--surface-raised)] px-2 py-0.5 font-mono text-[10px] text-[var(--fg-muted)]">
+                            {tx.type}
+                          </span>
+                        </td>
+                        <td className="py-3 font-mono font-medium text-[var(--success)]">
+                          +{formatTokens(tx.tokensGranted)}
+                        </td>
+                        <td className="py-3 font-mono">
+                          {tx.amountCents > 0 ? `$${(tx.amountCents / 100).toFixed(2)}` : 'Free Grant'}
+                        </td>
+                        <td className="py-3 text-right text-[var(--fg-subtle)]">
+                          {new Date(tx.createdAt).toLocaleDateString()}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
           )}
         </div>
       )}

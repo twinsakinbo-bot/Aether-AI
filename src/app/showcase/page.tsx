@@ -55,7 +55,7 @@ export default function ShowcasePage() {
 
         <div className="mt-8 flex flex-col sm:flex-row items-center justify-between gap-4 p-4 rounded-xl border text-xs" style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-surface)' }}>
           <div style={{ color: 'var(--text-muted)' }}>
-            Programmatic video project located at <code className="font-mono text-white">/public/video/hyperframes/index.html</code>. Ready for 1080p MP4 rendering via <code className="font-mono text-white">npx hyperframes render</code>.
+            Programmatic video project located at <code className="font-mono text-[var(--text-primary)]">/public/video/hyperframes/index.html</code>. Ready for 1080p MP4 rendering via <code className="font-mono text-[var(--text-primary)]">npx hyperframes render</code>.
           </div>
           <Link
             href="/playground"

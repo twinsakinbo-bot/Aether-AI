@@ -336,8 +336,8 @@ data: [DONE]`;
                               <span
                                 className="text-[9px] font-mono font-semibold px-1.5 py-0.5 rounded shrink-0"
                                 style={{
-                                  background: section.badge === 'POST' ? 'var(--accent-subtle)' : 'rgba(56, 189, 248, 0.14)',
-                                  color: section.badge === 'POST' ? 'var(--accent)' : '#38bdf8',
+                                  background: section.badge === 'POST' ? 'var(--accent-subtle)' : 'var(--success-subtle)',
+                                  color: section.badge === 'POST' ? 'var(--accent)' : 'var(--success)',
                                 }}
                               >
                                 {section.badge}
@@ -359,14 +359,14 @@ data: [DONE]`;
                   Need +50M Free Tokens?
                 </p>
                 <p className="text-[11px] leading-relaxed mb-2.5" style={{ color: 'var(--text-muted)' }}>
-                  Verify your Telegram in the Wallet tab to unlock 50M bonus tokens immediately.
+                  Verify your Telegram handle in Rewards to unlock 50M non-expiring bonus tokens immediately.
                 </p>
                 <Link
-                  href="/dashboard/wallet"
+                  href="/dashboard/rewards"
                   className="inline-flex items-center gap-1 text-xs font-semibold"
                   style={{ color: 'var(--accent)' }}
                 >
-                  Claim in Wallet
+                  Claim in Rewards
                   <ArrowRight className="w-3 h-3" aria-hidden="true" />
                 </Link>
               </div>
@@ -708,10 +708,10 @@ data: [DONE]`;
               icon={CheckCircle2}
             >
               <p>
-                Every Free account starts with <strong>1,000,000 monthly tokens</strong> resetting on the 1st of each month (UTC). Any bonus tokens claimed via Telegram verification (<strong>+50,000,000 tokens</strong>) or referrals (<strong>+5,000,000 tokens</strong> per friend) are added directly into your unified spendable token pool.
+                Every Free account starts with <strong>10,000,000 sign-up tokens</strong> alongside a <strong>1,000,000 daily token ceiling</strong> (resetting at 00:00 UTC). Any bonus tokens claimed via Telegram verification (<strong>+50,000,000 tokens</strong>) or referrals (<strong>+5,000,000 tokens</strong> per friend) are added to your non-expiring free-tier bonus reserve.
               </p>
               <p>
-                To protect gateway stability, requests are paced at <strong>20 requests per minute</strong> per client address, returning HTTP 429 with a <code className="font-mono text-[13px]">Retry-After</code> header when exceeded.
+                Adding a pay-as-you-go <strong>USD wallet balance</strong> or subscribing to a paid plan unlocks access to all metered models (billed cleanly against your funded balance or monthly allowance) and increases throughput from <strong>20 to 30 requests per minute</strong>. Requests past the rolling 60-second window return HTTP 429 with a <code className="font-mono text-[13px]">Retry-After</code> header.
               </p>
             </Section>
           </div>
@@ -763,8 +763,8 @@ function Section({
             <span
               className="px-1.5 py-0.5 rounded text-[10px] font-semibold"
               style={{
-                background: method === 'POST' ? 'var(--accent-subtle)' : 'rgba(56, 189, 248, 0.14)',
-                color: method === 'POST' ? 'var(--accent)' : '#38bdf8',
+                background: method === 'POST' ? 'var(--accent-subtle)' : 'var(--success-subtle)',
+                color: method === 'POST' ? 'var(--accent)' : 'var(--success)',
               }}
             >
               {method}

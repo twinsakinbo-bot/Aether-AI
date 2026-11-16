@@ -10,15 +10,14 @@ export const dynamic = 'force-dynamic';
 export const metadata: Metadata = {
   title: 'Pricing',
   description:
-    'Aether plans are a monthly token allowance. The free plan covers 1,000,000 tokens a month, with no card required.',
+    'Start free with ten million tokens at sign-up plus a million tokens a day, with no card required.',
 };
 
 /**
  * The pricing page.
  *
  * The numbers come from the limits the gateway actually enforces, which live
- * in `lib/billing/plans.ts`. The free plan there is one million tokens a
- * month, and that is the number shown here.
+ * in `lib/billing/plans.ts`.
  *
  * Everything on this page is about the allowance. The endpoint, the model
  * ids, the routing rules, and the failover are the same on every plan,
@@ -36,6 +35,8 @@ const PLANS = PLAN_CATALOG.map((plan) => ({
   name: plan.name,
   price: plan.price,
   tokens: plan.monthlyTokens,
+  signupTokens: plan.signupTokens,
+  dailyTokens: plan.dailyTokens,
   summary: plan.description,
   includes: plan.features,
   featured: plan.popular,
@@ -54,7 +55,17 @@ const buildComparison = (freeModels: number, paidModels: number): { label: strin
   {
     label: 'Token allowance',
     values: PLANS.map((plan) =>
-      plan.tokens === null ? 'Unlimited' : formatAllowance(plan.tokens)
+      plan.signupTokens !== null
+        ? `${formatAllowance(plan.signupTokens)} (sign-up)`
+        : plan.tokens === null
+        ? 'Unlimited monthly'
+        : formatAllowance(plan.tokens)
+    ),
+  },
+  {
+    label: 'Daily ceiling',
+    values: PLANS.map((plan) =>
+      plan.dailyTokens === null ? 'No cap' : formatAllowance(plan.dailyTokens)
     ),
   },
   {
@@ -90,15 +101,15 @@ const FAQ: { q: string; a: string }[] = [
   },
   {
     q: 'Do I need a card for the free plan?',
-    a: 'No. There is no card and no trial period. The free allowance resets every month, and the account stays on the free plan until you change it.',
+    a: 'No. There is no card and no trial period. You receive ten million tokens when you sign up plus a 1,000,000 token daily limit resetting at 00:00 UTC, and the account stays on the free plan until you change it.',
   },
   {
     q: 'Which models can the free plan call?',
-    a: 'The free ones. The catalogue marks every model with the price its own provider charges, and the free plan reaches the models priced at nothing. Asking for a metered model on the free plan is refused with a 402 before it reaches a provider, and the same request on a paid plan goes through.',
+    a: 'The free ones. The catalogue marks every model with the price its own provider charges, and the free plan reaches the models priced at nothing. Asking for a metered model without a paid plan or USD wallet balance is refused with a 402 before it reaches a provider.',
   },
   {
     q: 'Do I pay the per-model price on top of the plan?',
-    a: 'No. The plan price is the price. Each model in the catalogue carries the price its own provider charges, and that is there so you can choose a model on cost. It is not added to your bill.',
+    a: 'No for monthly subscriptions: your plan allowance covers all models within the plan ceiling. On the pay-as-you-go USD wallet, calls draw directly from your funded balance at catalog pass-through rates.',
   },
   {
     q: 'What happens if a backend fails while I am calling?',
@@ -174,7 +185,7 @@ export default async function PricingPage() {
 
               <h2 className="font-display text-[17px] font-semibold mb-2">{plan.name}</h2>
               <p
-                className="text-[13px] leading-relaxed mb-6 max-w-[40ch]"
+                className="text-[13px] leading-relaxed mb-5 max-w-[40ch] sm:min-h-[3.9rem]"
                 style={{ color: 'var(--text-secondary)' }}
               >
                 {plan.summary}
@@ -189,15 +200,17 @@ export default async function PricingPage() {
                 </span>
               </div>
               <p
-                className="text-[12px] font-mono mb-7"
+                className="text-[12px] font-mono mb-6 whitespace-nowrap truncate"
                 style={{ color: 'var(--text-muted)' }}
               >
-                {plan.tokens === null
-                  ? 'Unlimited tokens a month'
-                  : `${plan.tokens.toLocaleString('en-US')} tokens a month`}
+                {plan.signupTokens !== null
+                  ? 'No card · 1M / day'
+                  : plan.tokens === null
+                  ? 'Unlimited / month'
+                  : `${plan.tokens.toLocaleString('en-US')} / month`}
               </p>
 
-              <dl className="mb-7">
+              <dl className="mb-6">
                 <div
                   className="rounded-xl border px-3 py-2.5"
                   style={{ borderColor: 'var(--border-color)', background: 'var(--bg-main)' }}
@@ -206,10 +219,17 @@ export default async function PricingPage() {
                     className="text-[10px] font-mono uppercase tracking-wider mb-1"
                     style={{ color: 'var(--text-muted)' }}
                   >
-                    Tokens a month
+                    {plan.signupTokens !== null ? 'Sign-up grant' : 'Tokens a month'}
                   </dt>
                   <dd className="font-display text-[15px] font-semibold tabular-nums">
-                    {plan.tokens === null ? 'Unlimited' : plan.tokens.toLocaleString('en-US')}
+                    {plan.signupTokens !== null
+                      ? formatAllowance(plan.signupTokens)
+                      : plan.tokens === null
+                      ? 'Unlimited'
+                      : formatAllowance(plan.tokens)}
+                  </dd>
+                  <dd className="text-[11px] font-mono mt-0.5 tabular-nums" style={{ color: 'var(--text-muted)' }}>
+                    {plan.dailyTokens !== null ? `${formatAllowance(plan.dailyTokens)} / day cap` : 'No daily cap'}
                   </dd>
                 </div>
               </dl>
@@ -297,7 +317,7 @@ export default async function PricingPage() {
             </h2>
             <p className="text-[15px] leading-relaxed max-w-[56ch]" style={{ color: 'var(--text-secondary)' }}>
               The allowance changes between plans. Everything else about the
-              gateway is the same on all three.
+              gateway is the same on every plan.
             </p>
           </div>
 

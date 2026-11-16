@@ -138,7 +138,7 @@ export function ModelSelectorModal({
     >
       {/* Backdrop */}
       <div
-        className="fixed inset-0 bg-black/75 backdrop-blur-sm"
+        className="fixed inset-0 bg-black/60 backdrop-blur-sm"
         onClick={onClose}
         aria-hidden="true"
       />
@@ -147,17 +147,17 @@ export function ModelSelectorModal({
       <div
         className="relative z-10 w-full max-w-4xl rounded-2xl border shadow-2xl overflow-hidden grid grid-cols-1 md:grid-cols-[330px_1fr] max-h-[88vh]"
         style={{
-          borderColor: 'rgba(255, 255, 255, 0.12)',
-          background: '#0d0e12',
+          borderColor: 'var(--border-color)',
+          background: 'var(--bg-surface)',
           color: 'var(--text-primary)',
         }}
       >
         {/* Left Pane: Search & Grouped Model List */}
         <div
           className="flex flex-col border-b md:border-b-0 md:border-r min-h-0 max-h-[42vh] md:max-h-[84vh]"
-          style={{ borderColor: 'rgba(255, 255, 255, 0.08)', background: '#0a0b0e' }}
+          style={{ borderColor: 'var(--border-color)', background: 'var(--bg-sidebar)' }}
         >
-          <div className="p-4 border-b" style={{ borderColor: 'rgba(255, 255, 255, 0.08)' }}>
+          <div className="p-4 border-b" style={{ borderColor: 'var(--border-color)' }}>
             <div className="flex items-start justify-between gap-2">
               <div>
                 <h2 className="text-sm font-semibold">Select a model</h2>
@@ -168,7 +168,7 @@ export function ModelSelectorModal({
               <button
                 type="button"
                 onClick={onClose}
-                className="p-1 rounded-lg transition-colors hover:bg-white/5"
+                className="p-1.5 rounded-lg transition-colors hover:bg-[var(--bg-surface)]"
                 style={{ color: 'var(--text-muted)' }}
                 aria-label="Close model selector"
               >
@@ -179,8 +179,8 @@ export function ModelSelectorModal({
             <div
               className="mt-3 flex items-center gap-2 rounded-xl border px-3 py-2"
               style={{
-                borderColor: '#42cf8c',
-                background: 'rgba(255, 255, 255, 0.03)',
+                borderColor: 'var(--border-strong)',
+                background: 'var(--bg-surface)',
               }}
             >
               <Search className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--text-muted)' }} />
@@ -190,7 +190,7 @@ export function ModelSelectorModal({
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Search models..."
                 autoFocus
-                className="w-full bg-transparent text-xs outline-none"
+                className="w-full bg-transparent text-xs outline-none placeholder:text-[var(--text-muted)]"
                 style={{ color: 'var(--text-primary)' }}
               />
             </div>
@@ -226,23 +226,21 @@ export function ModelSelectorModal({
                           }}
                           className="w-full flex items-center gap-3 rounded-xl px-2.5 py-2.5 text-left transition-all"
                           style={{
-                            background: activePreview
-                              ? 'rgba(66, 207, 140, 0.12)'
-                              : 'transparent',
+                            background: activePreview ? 'var(--accent-subtle)' : 'transparent',
                             border: activePreview
-                              ? '1px solid rgba(66, 207, 140, 0.4)'
+                              ? '1px solid var(--border-strong)'
                               : '1px solid transparent',
                           }}
                         >
                           <div
                             className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 border"
                             style={{
-                              borderColor: 'rgba(255, 255, 255, 0.08)',
-                              background: 'rgba(255, 255, 255, 0.03)',
+                              borderColor: 'var(--border-color)',
+                              background: 'var(--bg-surface)',
                             }}
                           >
                             {item.slug === 'auto' ? (
-                              <Zap className="w-4 h-4" style={{ color: '#42cf8c' }} />
+                              <Zap className="w-4 h-4" style={{ color: 'var(--accent)' }} />
                             ) : (
                               <VendorMark vendor={item.vendor || 'Other'} size={18} />
                             )}
@@ -252,12 +250,12 @@ export function ModelSelectorModal({
                             <div className="flex items-center gap-1.5">
                               <span
                                 className="text-xs font-semibold truncate"
-                                style={{ color: isPicked || activePreview ? '#42cf8c' : 'var(--text-primary)' }}
+                                style={{ color: isPicked || activePreview ? 'var(--accent)' : 'var(--text-primary)' }}
                               >
                                 {item.displayName}
                               </span>
                               {isPicked && (
-                                <Check className="w-3.5 h-3.5 shrink-0" style={{ color: '#42cf8c' }} />
+                                <Check className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--accent)' }} />
                               )}
                             </div>
                             <p className="text-[11px] truncate mt-0.5" style={{ color: 'var(--text-muted)' }}>
@@ -268,8 +266,8 @@ export function ModelSelectorModal({
                           <span
                             className="shrink-0 px-2 py-0.5 rounded-md text-[10px] font-mono border"
                             style={{
-                              borderColor: 'rgba(255, 255, 255, 0.08)',
-                              background: 'rgba(255, 255, 255, 0.04)',
+                              borderColor: 'var(--border-color)',
+                              background: 'var(--bg-main)',
                               color: 'var(--text-secondary)',
                             }}
                           >
@@ -293,12 +291,12 @@ export function ModelSelectorModal({
               <div
                 className="w-11 h-11 rounded-xl flex items-center justify-center shrink-0 border"
                 style={{
-                  borderColor: 'rgba(255, 255, 255, 0.1)',
-                  background: 'rgba(255, 255, 255, 0.04)',
+                  borderColor: 'var(--border-color)',
+                  background: 'var(--bg-main)',
                 }}
               >
                 {previewModel.slug === 'auto' ? (
-                  <Zap className="w-5 h-5" style={{ color: '#42cf8c' }} />
+                  <Zap className="w-5 h-5" style={{ color: 'var(--accent)' }} />
                 ) : (
                   <VendorMark vendor={previewModel.vendor || 'Other'} size={24} />
                 )}
@@ -312,9 +310,9 @@ export function ModelSelectorModal({
                   <span
                     className="px-2 py-0.5 rounded text-[10px] font-mono uppercase tracking-wider font-semibold"
                     style={{
-                      background: 'rgba(245, 158, 11, 0.16)',
-                      color: '#fbbf24',
-                      border: '1px solid rgba(245, 158, 11, 0.3)',
+                      background: 'var(--accent-subtle)',
+                      color: 'var(--accent)',
+                      border: '1px solid var(--border-strong)',
                     }}
                   >
                     {(previewModel.vendor || 'AETHER').toUpperCase()}
@@ -343,12 +341,12 @@ export function ModelSelectorModal({
                       key={cap.label}
                       className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs"
                       style={{
-                        borderColor: 'rgba(255, 255, 255, 0.08)',
-                        background: 'rgba(255, 255, 255, 0.03)',
+                        borderColor: 'var(--border-color)',
+                        background: 'var(--bg-main)',
                         color: 'var(--text-secondary)',
                       }}
                     >
-                      <Icon className="w-3.5 h-3.5" style={{ color: 'var(--text-muted)' }} />
+                      <Icon className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
                       {cap.label}
                     </span>
                   );
@@ -368,8 +366,8 @@ export function ModelSelectorModal({
                 <div
                   className="rounded-xl border p-3.5"
                   style={{
-                    borderColor: 'rgba(255, 255, 255, 0.08)',
-                    background: 'rgba(255, 255, 255, 0.025)',
+                    borderColor: 'var(--border-color)',
+                    background: 'var(--bg-main)',
                   }}
                 >
                   <div className="text-[10px] font-mono uppercase" style={{ color: 'var(--text-muted)' }}>
@@ -386,8 +384,8 @@ export function ModelSelectorModal({
                 <div
                   className="rounded-xl border p-3.5"
                   style={{
-                    borderColor: 'rgba(255, 255, 255, 0.08)',
-                    background: 'rgba(255, 255, 255, 0.025)',
+                    borderColor: 'var(--border-color)',
+                    background: 'var(--bg-main)',
                   }}
                 >
                   <div className="text-[10px] font-mono uppercase" style={{ color: 'var(--text-muted)' }}>
@@ -404,8 +402,8 @@ export function ModelSelectorModal({
                 <div
                   className="rounded-xl border p-3.5"
                   style={{
-                    borderColor: 'rgba(255, 255, 255, 0.08)',
-                    background: 'rgba(255, 255, 255, 0.025)',
+                    borderColor: 'var(--border-color)',
+                    background: 'var(--bg-main)',
                   }}
                 >
                   <div className="text-[10px] font-mono uppercase" style={{ color: 'var(--text-muted)' }}>
@@ -423,8 +421,8 @@ export function ModelSelectorModal({
               <div
                 className="mt-2.5 rounded-xl border px-3.5 py-2 text-xs flex flex-wrap items-center justify-between gap-2"
                 style={{
-                  borderColor: 'rgba(255, 255, 255, 0.06)',
-                  background: 'rgba(255, 255, 255, 0.02)',
+                  borderColor: 'var(--border-subtle)',
+                  background: 'var(--bg-main)',
                   color: 'var(--text-muted)',
                 }}
               >
@@ -451,10 +449,11 @@ export function ModelSelectorModal({
               >
                 Model ID
               </div>
-              <div className="flex items-center justify-between gap-2 rounded-xl border px-3 py-2 font-mono text-xs"
+              <div
+                className="flex items-center justify-between gap-2 rounded-xl border px-3 py-2 font-mono text-xs"
                 style={{
-                  borderColor: 'rgba(255, 255, 255, 0.08)',
-                  background: 'rgba(255, 255, 255, 0.02)',
+                  borderColor: 'var(--border-color)',
+                  background: 'var(--bg-main)',
                 }}
               >
                 <span className="truncate">{previewModel.slug}</span>
@@ -466,7 +465,7 @@ export function ModelSelectorModal({
                     setTimeout(() => setCopiedId(false), 1500);
                   }}
                   className="inline-flex items-center gap-1 text-[11px] shrink-0"
-                  style={{ color: '#42cf8c' }}
+                  style={{ color: copiedId ? 'var(--success)' : 'var(--accent)' }}
                 >
                   {copiedId ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
                   {copiedId ? 'Copied' : 'Copy'}
@@ -478,18 +477,18 @@ export function ModelSelectorModal({
           {/* Modal Footer */}
           <div
             className="mt-6 pt-4 border-t flex items-center justify-between gap-3"
-            style={{ borderColor: 'rgba(255, 255, 255, 0.08)' }}
+            style={{ borderColor: 'var(--border-color)' }}
           >
             <div className="flex items-center gap-2 text-xs min-w-0">
               <span
                 className="w-2 h-2 rounded-full shrink-0"
-                style={{ background: isCurrent ? '#42cf8c' : '#fbbf24' }}
+                style={{ background: isCurrent ? 'var(--success)' : 'var(--warning)' }}
               />
               <span className="truncate font-medium">{previewModel.displayName}</span>
               {isCurrent && (
                 <span
                   className="px-2 py-0.5 rounded text-[10px] font-semibold"
-                  style={{ background: 'rgba(66, 207, 140, 0.16)', color: '#42cf8c' }}
+                  style={{ background: 'var(--success-subtle)', color: 'var(--success)' }}
                 >
                   In use
                 </span>
@@ -500,8 +499,8 @@ export function ModelSelectorModal({
               <button
                 type="button"
                 onClick={onClose}
-                className="px-3.5 py-2 rounded-xl text-xs font-medium transition-colors hover:bg-white/5"
-                style={{ color: 'var(--text-secondary)' }}
+                className="px-3.5 py-2 rounded-xl border text-xs font-medium transition-colors hover:bg-[var(--bg-main)]"
+                style={{ borderColor: 'var(--border-color)', color: 'var(--text-secondary)' }}
               >
                 Cancel
               </button>
@@ -511,8 +510,8 @@ export function ModelSelectorModal({
                   onSelect(previewModel.slug);
                   onClose();
                 }}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold transition-opacity hover:opacity-90"
-                style={{ background: '#42cf8c', color: '#06120c' }}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold transition-all hover:brightness-110"
+                style={{ background: 'var(--accent)', color: 'var(--accent-contrast)' }}
               >
                 <span>{isCurrent ? 'Keep using' : 'Use model'}</span>
                 <Check className="w-3.5 h-3.5" />

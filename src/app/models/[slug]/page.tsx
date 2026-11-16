@@ -50,7 +50,12 @@ export default async function ModelDetailPage({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  const model = await getModelBySlug(slug);
+  let model: Awaited<ReturnType<typeof getModelBySlug>> = null;
+  try {
+    model = await getModelBySlug(slug);
+  } catch {
+    model = null;
+  }
 
   if (!model || !model.isEnabled) {
     notFound();
@@ -122,7 +127,11 @@ print(completion.choices[0].message.content)`;
               {model.isFree && (
                 <span
                   className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-mono border"
-                  style={{ color: 'var(--text-muted)', borderColor: 'var(--border-color)' }}
+                  style={{
+                    color: 'var(--success)',
+                    background: 'var(--success-subtle)',
+                    borderColor: 'color-mix(in srgb, var(--success) 30%, transparent)',
+                  }}
                 >
                   free
                 </span>

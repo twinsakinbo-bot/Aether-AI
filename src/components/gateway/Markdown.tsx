@@ -81,7 +81,7 @@ export function Markdown({ content, streaming = false, dir = 'auto' }: MarkdownP
     return (
       <span
         className="inline-block w-2 h-4 align-text-bottom animate-pulse"
-        style={{ background: '#42cf8c' }}
+        style={{ background: 'var(--accent)' }}
       />
     );
   }
@@ -132,7 +132,7 @@ export function Markdown({ content, streaming = false, dir = 'auto' }: MarkdownP
       {streaming && (
         <span
           className="inline-block w-2 h-4 ml-1 align-text-bottom animate-pulse"
-          style={{ background: '#42cf8c' }}
+          style={{ background: 'var(--accent)' }}
         />
       )}
     </div>

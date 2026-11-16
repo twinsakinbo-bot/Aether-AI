@@ -124,11 +124,15 @@ export function UsageExplorer() {
   if (error && !data) {
     return (
       <div
-        className="flex items-start gap-2 rounded-xl border border-rose-500/30 dark:border-rose-400/30 bg-rose-500/10 dark:bg-rose-400/10 px-4 py-4 text-sm"
-        style={{ color: 'var(--text-primary)' }}
+        className="flex items-start gap-2 rounded-xl border px-4 py-4 text-sm"
+        style={{
+          borderColor: 'color-mix(in srgb, var(--danger) 35%, transparent)',
+          background: 'var(--danger-subtle)',
+          color: 'var(--text-primary)',
+        }}
         role="alert"
       >
-        <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" aria-hidden="true" />
+        <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" style={{ color: 'var(--danger)' }} aria-hidden="true" />
         <div>
           <p>{error}</p>
           <button
@@ -147,63 +151,92 @@ export function UsageExplorer() {
   if (!data) return null;
 
   const bonus = data.quota.bonusTokens ?? 0;
+  const walletDollars = ((data.quota.walletBalanceCents ?? 0) / 100).toFixed(2);
   const cards = [
     {
       label: 'Tokens remaining',
       value: data.quota.remainingTokens === null ? 'Unlimited' : formatNumber(data.quota.remainingTokens),
-      hint: bonus > 0 ? `includes +${formatNumber(bonus)} wallet/bonus` : 'plan + wallet pool',
+      hint: bonus > 0 ? `includes +${formatNumber(bonus)} bonus tokens` : 'active token pool',
     },
-    { label: 'Tokens used', value: formatNumber(summary.totalTokens), hint: 'this month' },
-    { label: 'Wallet & bonus added', value: `+${formatNumber(bonus)}`, hint: 'from Telegram, referrals & top-ups' },
-    { label: 'Requests', value: formatNumber(summary.totalRequests), hint: `${formatNumber(summary.errors)} errors (30d)` },
-    { label: 'Average latency', value: formatLatency(summary.averageLatency), hint: `last ${data.requests.length} requests` },
+    { label: 'Tokens used', value: formatNumber(summary.totalTokens), hint: 'this calendar month' },
+    {
+      label: 'Free bonus reserve',
+      value: `+${formatNumber(bonus)}`,
+      hint: `Wallet: $${walletDollars} USD`,
+    },
+    {
+      label: 'Requests',
+      value: formatNumber(summary.totalRequests),
+      hint: `${formatNumber(summary.errors)} ${summary.errors === 1 ? 'error' : 'errors'} (30d)`,
+    },
+    {
+      label: 'Average latency',
+      value: formatLatency(summary.averageLatency),
+      hint: `last ${data.requests.length} ${data.requests.length === 1 ? 'request' : 'requests'}`,
+    },
   ];
 
   /**
    * The windows the plan has, each with what is left in it.
    *
-   * A plan can have a monthly allowance, a daily ceiling and a sign-up
-   * grant, and wallet/bonus tokens are added directly into these allowances.
+   * Free accounts track a lifetime sign-up + bonus pool alongside a daily
+   * ceiling, whereas paid plans track a monthly allowance and a daily ceiling.
    */
+  const isFreePlan = data.quota.planSlug === 'free';
   const windows = [
     {
-      key: 'month',
-      label: bonus > 0 ? `Total allowance (Plan + ${formatNumber(bonus)} Wallet/Bonus)` : 'This month',
-      used: data.quota.usedTokens,
-      limit: data.quota.monthlyTokens,
-      period: `${formatDay(data.quota.periodStart)} to ${formatDay(data.quota.periodEnd)}`,
-    },
-    {
       key: 'today',
-      label: bonus > 0 ? `Today ceiling (includes +${formatNumber(bonus)} Wallet/Bonus)` : 'Today',
+      label: 'Today daily ceiling (resets 00:00 UTC)',
       used: data.quota.dailyUsedTokens,
       limit: data.quota.dailyTokens,
-      period: formatDay(data.quota.dayStart),
+      period:
+        bonus > 0
+          ? `${formatDay(data.quota.dayStart)} · includes +${formatNumber(bonus)} bonus`
+          : formatDay(data.quota.dayStart),
     },
-    {
-      key: 'signup',
-      label: bonus > 0 ? `Sign-up + Wallet/Bonus pool (+${formatNumber(bonus)} added)` : 'Sign-up grant',
-      used: data.quota.signupUsedTokens,
-      limit: data.quota.signupTokens,
-      period: 'Combined sign-up grant plus Telegram, referral, and wallet tokens',
-    },
+    ...(isFreePlan && data.quota.signupTokens !== null
+      ? [
+          {
+            key: 'signup',
+            label: 'Free sign-up grant + bonus reserve',
+            used: data.quota.signupUsedTokens,
+            limit: data.quota.signupTokens,
+            period:
+              bonus > 0
+                ? `Never expires · 10M sign-up + ${formatNumber(bonus)} free bonus tokens`
+                : 'Never expires · one-time sign-up grant',
+          },
+        ]
+      : data.quota.monthlyTokens !== null
+        ? [
+            {
+              key: 'month',
+              label: 'Monthly plan allowance',
+              used: data.quota.usedTokens,
+              limit: data.quota.monthlyTokens,
+              period: `${formatDay(data.quota.periodStart)} to ${formatDay(data.quota.periodEnd)}`,
+            },
+          ]
+        : []),
   ].filter((window) => window.limit !== null);
 
   return (
     <div className="space-y-6">
       {/* ------------------------------------------------------------ summary */}
-      <section className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3" aria-label="Usage summary">
+      <section className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-3" aria-label="Usage summary">
         {cards.map((card) => (
           <div
             key={card.label}
-            className="aether-card px-4 py-4"
+            className="aether-card px-3.5 py-3.5 sm:px-4 sm:py-4 min-w-0"
             style={{ background: 'var(--bg-surface)' }}
           >
-            <p className="text-[10px] font-mono uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
+            <p className="text-[10px] font-mono uppercase tracking-wider truncate" style={{ color: 'var(--text-muted)' }}>
               {card.label}
             </p>
-            <p className="font-display text-2xl font-semibold tabular-nums mt-1.5">{card.value}</p>
-            <p className="text-[11px] mt-1" style={{ color: 'var(--text-muted)' }}>
+            <p className="font-display text-lg sm:text-xl xl:text-2xl font-semibold tabular-nums mt-1.5">
+              {card.value}
+            </p>
+            <p className="text-[11px] mt-1 leading-snug" style={{ color: 'var(--text-muted)' }}>
               {card.hint}
             </p>
           </div>
@@ -314,64 +347,101 @@ export function UsageExplorer() {
             No requests match this filter.
           </p>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[900px] text-sm">
-              <thead>
-                <tr style={{ color: 'var(--text-muted)' }}>
-                  <th className="text-left text-[10px] font-mono uppercase tracking-wider pb-3">Time</th>
-                  <th className="text-left text-[10px] font-mono uppercase tracking-wider pb-3">Model</th>
-                  <th className="text-left text-[10px] font-mono uppercase tracking-wider pb-3">Status</th>
-                  <th className="text-right text-[10px] font-mono uppercase tracking-wider pb-3">Latency</th>
-                  <th className="text-right text-[10px] font-mono uppercase tracking-wider pb-3">Input</th>
-                  <th className="text-right text-[10px] font-mono uppercase tracking-wider pb-3">Output</th>
-                  <th className="text-right text-[10px] font-mono uppercase tracking-wider pb-3">Total</th>
-                </tr>
-              </thead>
-              <tbody>
-                {visible.map((request) => (
-                  <tr
-                    key={request.id}
-                    style={{ borderTop: '1px solid var(--border-subtle)' }}
-                    className="cursor-pointer transition-colors hover:bg-[var(--bg-main)]"
+          <>
+            {/* Mobile cards */}
+            <ul className="md:hidden space-y-2.5">
+              {visible.map((request) => (
+                <li key={request.id}>
+                  <button
+                    type="button"
                     onClick={() => setSelected(request)}
-                    tabIndex={0}
-                    onKeyDown={(event) => {
-                      if (event.key === 'Enter' || event.key === ' ') {
-                        event.preventDefault();
-                        setSelected(request);
-                      }
-                    }}
+                    className="w-full text-left rounded-xl border p-3.5 transition-colors hover:border-[var(--border-strong)]"
+                    style={{ borderColor: 'var(--border-color)', background: 'var(--bg-elevated)' }}
                     aria-label={`Open the detail of the request for ${request.modelSlug}`}
                   >
-                    <td className="py-2.5 pr-4 text-xs whitespace-nowrap" style={{ color: 'var(--text-secondary)' }}>
-                      {formatTimestamp(request.createdAt)}
-                    </td>
-                    <td className="py-2.5 pr-4 font-mono text-xs" title={request.modelSlug}>
-                      {request.modelSlug}
-                    </td>
-                    <td className="py-2.5 pr-4">
-                      <span className="inline-flex items-center gap-1.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <span className="font-mono text-xs font-medium break-all" style={{ color: 'var(--text-primary)' }}>
+                        {request.modelSlug}
+                      </span>
+                      <span className="inline-flex items-center gap-1 shrink-0">
                         <StatusBadge status={request.status} />
                         {request.fallbackTriggered && <FailoverBadge />}
                       </span>
-                    </td>
-                    <td className="py-2.5 pr-4 text-right text-xs tabular-nums" style={{ color: 'var(--text-secondary)' }}>
-                      {formatLatency(request.latencyMs)}
-                    </td>
-                    <td className="py-2.5 pr-4 text-right text-xs tabular-nums" style={{ color: 'var(--text-secondary)' }}>
-                      {formatNumber(request.inputTokens)}
-                    </td>
-                    <td className="py-2.5 pr-4 text-right text-xs tabular-nums" style={{ color: 'var(--text-secondary)' }}>
-                      {formatNumber(request.outputTokens)}
-                    </td>
-                    <td className="py-2.5 text-right text-xs tabular-nums font-medium">
-                      {formatNumber(request.totalTokens)}
-                    </td>
+                    </div>
+                    <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] tabular-nums" style={{ color: 'var(--text-muted)' }}>
+                      <span>{formatTimestamp(request.createdAt)}</span>
+                      <span>
+                        {formatLatency(request.latencyMs)} ·{' '}
+                        <strong style={{ color: 'var(--text-primary)' }}>
+                          {formatNumber(request.totalTokens)} tok
+                        </strong>
+                      </span>
+                    </div>
+                  </button>
+                </li>
+              ))}
+            </ul>
+
+            {/* Desktop table */}
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full min-w-[900px] text-sm">
+                <thead>
+                  <tr style={{ color: 'var(--text-muted)' }}>
+                    <th className="text-left text-[10px] font-mono uppercase tracking-wider pb-3">Time</th>
+                    <th className="text-left text-[10px] font-mono uppercase tracking-wider pb-3">Model</th>
+                    <th className="text-left text-[10px] font-mono uppercase tracking-wider pb-3">Status</th>
+                    <th className="text-right text-[10px] font-mono uppercase tracking-wider pb-3">Latency</th>
+                    <th className="text-right text-[10px] font-mono uppercase tracking-wider pb-3">Input</th>
+                    <th className="text-right text-[10px] font-mono uppercase tracking-wider pb-3">Output</th>
+                    <th className="text-right text-[10px] font-mono uppercase tracking-wider pb-3">Total</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody>
+                  {visible.map((request) => (
+                    <tr
+                      key={request.id}
+                      style={{ borderTop: '1px solid var(--border-subtle)' }}
+                      className="cursor-pointer transition-colors hover:bg-[var(--bg-main)]"
+                      onClick={() => setSelected(request)}
+                      tabIndex={0}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter' || event.key === ' ') {
+                          event.preventDefault();
+                          setSelected(request);
+                        }
+                      }}
+                      aria-label={`Open the detail of the request for ${request.modelSlug}`}
+                    >
+                      <td className="py-2.5 pr-4 text-xs whitespace-nowrap" style={{ color: 'var(--text-secondary)' }}>
+                        {formatTimestamp(request.createdAt)}
+                      </td>
+                      <td className="py-2.5 pr-4 font-mono text-xs" title={request.modelSlug}>
+                        {request.modelSlug}
+                      </td>
+                      <td className="py-2.5 pr-4">
+                        <span className="inline-flex items-center gap-1.5">
+                          <StatusBadge status={request.status} />
+                          {request.fallbackTriggered && <FailoverBadge />}
+                        </span>
+                      </td>
+                      <td className="py-2.5 pr-4 text-right text-xs tabular-nums" style={{ color: 'var(--text-secondary)' }}>
+                        {formatLatency(request.latencyMs)}
+                      </td>
+                      <td className="py-2.5 pr-4 text-right text-xs tabular-nums" style={{ color: 'var(--text-secondary)' }}>
+                        {formatNumber(request.inputTokens)}
+                      </td>
+                      <td className="py-2.5 pr-4 text-right text-xs tabular-nums" style={{ color: 'var(--text-secondary)' }}>
+                        {formatNumber(request.outputTokens)}
+                      </td>
+                      <td className="py-2.5 text-right text-xs tabular-nums font-medium">
+                        {formatNumber(request.totalTokens)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
 
         {filtered.length > PAGE_SIZE && (
@@ -411,9 +481,14 @@ export function UsageExplorer() {
         style={{ background: 'var(--bg-surface)' }}
         aria-labelledby="allowance-heading"
       >
-        <h2 id="allowance-heading" className="font-display text-[15px] font-semibold mb-4">
-          Current allowance
-        </h2>
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+          <h2 id="allowance-heading" className="font-display text-[15px] font-semibold">
+            Current allowance
+          </h2>
+          <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
+            USD Wallet: <strong style={{ color: 'var(--text-primary)' }}>${walletDollars}</strong> · Bonus: <strong style={{ color: 'var(--accent)' }}>+{formatNumber(bonus)}</strong>
+          </span>
+        </div>
 
         <div className="space-y-6">
           {windows.map((window) => {
@@ -439,10 +514,11 @@ export function UsageExplorer() {
                   aria-label={`${window.label} token allowance used`}
                 >
                   <div
-                    className={`h-full rounded-full transition-[width] duration-500 ${
-                      over ? 'bg-rose-500' : ratio >= 0.85 ? 'bg-amber-500' : 'bg-[var(--accent)]'
-                    }`}
-                    style={{ width: `${Math.min(100, Math.max(0, ratio * 100))}%` }}
+                    className="h-full rounded-full transition-[width] duration-500"
+                    style={{
+                      width: `${Math.min(100, Math.max(0, ratio * 100))}%`,
+                      background: over ? 'var(--danger)' : ratio >= 0.85 ? 'var(--warning)' : 'var(--accent)',
+                    }}
                   />
                 </div>
 

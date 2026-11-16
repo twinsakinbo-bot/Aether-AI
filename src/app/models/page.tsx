@@ -14,7 +14,13 @@ export const dynamic = 'force-dynamic';
  * suppliers is a catalogue that tells a competitor where to buy.
  */
 export default async function ModelsPage() {
-  const [catalogue, stats] = await Promise.all([listCatalog(), getModelStats()]);
+  let catalogue: Awaited<ReturnType<typeof listCatalog>> = [];
+  let stats: Awaited<ReturnType<typeof getModelStats>> = new Map();
+  try {
+    [catalogue, stats] = await Promise.all([listCatalog(), getModelStats()]);
+  } catch {
+    // Graceful degradation when catalog storage is temporarily unreachable.
+  }
 
   const models: ModelCardData[] = catalogue.map((model) => {
     const stat = stats.get(model.slug);
@@ -58,7 +64,7 @@ export default async function ModelsPage() {
             changes.
           </p>
           <p className="text-[12px] mt-4 font-mono" style={{ color: 'var(--text-muted)' }}>
-            {models.length} models · {free} free · 1M free tokens a month
+            {models.length} models · {free} free · 10M sign-up tokens + 1M / day
           </p>
         </div>
 

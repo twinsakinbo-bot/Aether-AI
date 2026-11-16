@@ -35,12 +35,17 @@ export function CodeBlock({ code, label }: { code: string; label?: string }) {
 export function WarningNote({ children }: { children: ReactNode }) {
   return (
     <div
-      className="flex items-start gap-2 rounded-xl border border-amber-500/30 dark:border-amber-400/30 bg-amber-500/10 dark:bg-amber-400/10 px-3 py-2.5 text-xs leading-relaxed"
-      style={{ color: 'var(--text-primary)' }}
+      className="flex items-start gap-2 rounded-xl border px-3 py-2.5 text-xs leading-relaxed"
+      style={{
+        borderColor: 'color-mix(in srgb, var(--warning) 32%, transparent)',
+        background: 'var(--warning-subtle)',
+        color: 'var(--text-primary)',
+      }}
       role="alert"
     >
       <AlertTriangle
-        className="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400"
+        className="w-4 h-4 shrink-0 mt-0.5"
+        style={{ color: 'var(--warning)' }}
         aria-hidden="true"
       />
       <span>{children}</span>

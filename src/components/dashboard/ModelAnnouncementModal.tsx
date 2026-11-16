@@ -89,18 +89,6 @@ export function ModelAnnouncementModal() {
   }, []);
 
   useEffect(() => {
-    try {
-      const seen = localStorage.getItem(STORAGE_KEY);
-      if (!seen) {
-        const timer = setTimeout(openModal, 500);
-        return () => clearTimeout(timer);
-      }
-    } catch {
-      // Storage unavailable
-    }
-  }, []);
-
-  useEffect(() => {
     const handleTrigger = () => openModal();
 
     window.addEventListener('aether:open-announcements', handleTrigger);
@@ -149,7 +137,7 @@ export function ModelAnnouncementModal() {
           overscroll-behavior: contain;
         }
         dialog#model-announcement-dialog::backdrop {
-          background-color: rgba(0, 0, 0, 0.75);
+          background-color: rgba(0, 0, 0, 0.72);
           backdrop-filter: blur(6px);
           overflow: hidden;
           overscroll-behavior: contain;
@@ -162,30 +150,33 @@ export function ModelAnnouncementModal() {
         {...{ closedby: 'any' }}
         aria-labelledby="announcement-modal-title"
         onClick={handleBackdropClick}
-        className="fixed inset-0 z-50 m-auto max-w-2xl w-[92vw] rounded-3xl border border-[var(--border-strong)] bg-[var(--surface-raised)] p-0 text-[var(--fg)] shadow-2xl backdrop:bg-black/75 focus:outline-none"
+        className="fixed inset-0 z-50 m-auto max-w-2xl w-[92vw] rounded-3xl border border-[var(--border-strong)] bg-[var(--bg-elevated)] p-0 text-[var(--fg)] shadow-2xl backdrop:bg-black/75 focus:outline-none"
       >
         <div className="relative overflow-hidden rounded-3xl">
-          <div className="relative overflow-hidden bg-gradient-to-br from-[#10b981]/25 via-[#3b82f6]/15 to-[#0b0f19] p-6 sm:p-8 border-b border-[var(--border)]">
+          <div
+            className="relative overflow-hidden p-6 sm:p-8 border-b border-[var(--border)]"
+            style={{ background: 'linear-gradient(145deg, var(--accent-subtle) 0%, var(--bg-surface) 80%)' }}
+          >
             <div
               aria-hidden
-              className="pointer-events-none absolute -right-12 -top-12 h-48 w-48 rounded-full bg-[#10b981]/30 blur-3xl"
+              className="pointer-events-none absolute -right-12 -top-12 h-48 w-48 rounded-full bg-[var(--accent)]/20 blur-3xl"
             />
             <div
               aria-hidden
-              className="pointer-events-none absolute left-1/3 -bottom-10 h-36 w-36 rounded-full bg-[#3b82f6]/25 blur-2xl"
+              className="pointer-events-none absolute left-1/3 -bottom-10 h-36 w-36 rounded-full bg-cyan-500/15 blur-2xl"
             />
 
             <button
               type="button"
               onClick={closeModal}
               aria-label="Close announcement modal"
-              className="absolute top-4 right-4 rounded-xl p-1.5 text-[var(--fg-muted)] hover:text-[var(--fg)] hover:bg-[var(--surface)]/60 transition-colors"
+              className="absolute top-4 right-4 rounded-xl p-1.5 text-[var(--fg-muted)] hover:text-[var(--fg)] hover:bg-[var(--surface-raised)] transition-colors"
             >
               <X className="h-5 w-5" />
             </button>
 
             <div className="relative">
-              <div className="inline-flex items-center gap-1.5 rounded-full border border-[#10b981]/40 bg-[#10b981]/15 px-3 py-1 text-xs font-semibold text-[#10b981]">
+              <div className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-strong)] bg-[var(--accent-subtle)] px-3 py-1 text-xs font-semibold text-[var(--accent)]">
                 <Sparkles className="h-3.5 w-3.5" />
                 <span>{totalModels > 0 ? `${totalModels} live on the gateway` : 'Catalogue syncing'}</span>
               </div>
@@ -225,7 +216,7 @@ export function ModelAnnouncementModal() {
                   onClick={() => setFilter('free')}
                   className={`rounded-lg px-2.5 py-1 font-medium transition-all ${
                     filter === 'free'
-                      ? 'bg-[#10b981] text-black font-semibold'
+                      ? 'bg-[var(--success)] text-[var(--bg-main)] font-semibold'
                       : 'text-[var(--fg-muted)] hover:text-[var(--fg)]'
                   }`}
                 >
@@ -236,7 +227,7 @@ export function ModelAnnouncementModal() {
                   onClick={() => setFilter('paid')}
                   className={`rounded-lg px-2.5 py-1 font-medium transition-all ${
                     filter === 'paid'
-                      ? 'bg-[#3b82f6] text-white font-semibold'
+                      ? 'bg-[var(--accent)] text-[var(--accent-contrast)] font-semibold'
                       : 'text-[var(--fg-muted)] hover:text-[var(--fg)]'
                   }`}
                 >
@@ -266,11 +257,20 @@ export function ModelAnnouncementModal() {
                           {m.name}
                         </span>
                         <span
-                          className={`rounded px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider shrink-0 ${
+                          className="rounded px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider shrink-0 border"
+                          style={
                             m.tier === 'free'
-                              ? 'bg-[#10b981]/15 text-[#10b981] border border-[#10b981]/30'
-                              : 'bg-[#3b82f6]/15 text-[#3b82f6] border border-[#3b82f6]/30'
-                          }`}
+                              ? {
+                                  background: 'var(--success-subtle)',
+                                  color: 'var(--success)',
+                                  borderColor: 'color-mix(in srgb, var(--success) 30%, transparent)',
+                                }
+                              : {
+                                  background: 'var(--accent-subtle)',
+                                  color: 'var(--accent)',
+                                  borderColor: 'var(--border-strong)',
+                                }
+                          }
                         >
                           {m.tier === 'free' ? 'Free' : 'Metered'}
                         </span>

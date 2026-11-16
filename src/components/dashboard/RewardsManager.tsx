@@ -357,7 +357,7 @@ export function RewardsManager() {
         </div>
       )}
 
-      {/* Rewards Grid */}
+      {/* Primary Rewards Grid: Telegram Verification & Referrals */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         {/* 1. Telegram Verification Bonus */}
         <div className="flex flex-col justify-between rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 sm:p-7 shadow-sm">
@@ -501,54 +501,7 @@ export function RewardsManager() {
           </div>
         </div>
 
-        {/* Quest Reward Code Redemption */}
-        <div className="flex flex-col justify-between rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 sm:p-7 shadow-sm">
-          <div>
-            <div className="flex items-center justify-between">
-              <div className="inline-flex h-11 w-11 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent)]">
-                <Ticket className="h-5 w-5" />
-              </div>
-              <span className="rounded-full bg-[var(--accent-soft)] px-3 py-1 text-xs font-semibold text-[var(--accent)]">
-                Quest Rewards
-              </span>
-            </div>
-
-            <h2 className="mt-5 text-xl font-semibold text-[var(--fg)]">Redeem a Reward Code</h2>
-            <p className="mt-1.5 text-xs sm:text-sm leading-relaxed text-[var(--fg-muted)]">
-              Finish a quest in Telegram and the bot sends you a code that starts with{' '}
-              <span className="font-mono text-[var(--fg)]">AETHR-</span>. Paste it here to add the
-              tokens to this account. Each code works once.
-            </p>
-
-            <form onSubmit={handleRedeemQuestCode} className="mt-6 space-y-3">
-              <div className="flex flex-col gap-3 sm:flex-row">
-                <input
-                  type="text"
-                  value={redeemInput}
-                  onChange={(e) => setRedeemInput(e.target.value.toUpperCase())}
-                  placeholder="AETHR-XXXXXX"
-                  aria-label="Quest reward code"
-                  spellCheck={false}
-                  autoComplete="off"
-                  className="min-w-0 flex-1 rounded-xl border border-[var(--border)] bg-[var(--surface-raised)] px-3.5 py-2.5 font-mono text-sm text-[var(--fg)] placeholder:text-[var(--fg-subtle)] focus:border-[var(--accent)] focus:outline-none focus:ring-1 focus:ring-[var(--accent)]"
-                />
-                <button
-                  type="submit"
-                  disabled={redeeming || !redeemInput.trim()}
-                  className="btn btn-primary btn-md shrink-0 disabled:opacity-50"
-                >
-                  {redeeming ? 'Redeeming...' : 'Redeem Code'}
-                </button>
-              </div>
-              <p className="text-xs text-[var(--fg-subtle)]">
-                Codes from the Telegram bot work here too. Redeeming one on the site does not
-                invalidate it in chat until it is used.
-              </p>
-            </form>
-          </div>
-        </div>
-
-        {/* Developer Referral Program */}
+        {/* 2. Developer Referral Program */}
         <div className="flex flex-col justify-between rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 sm:p-7 shadow-sm">
           <div>
             <div className="flex items-center justify-between">
@@ -650,46 +603,101 @@ export function RewardsManager() {
             )}
           </div>
         </div>
-      </div>
 
-      {/* Daily Claim & Playground Milestones */}
-      <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 sm:p-7">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-          <div className="flex items-start gap-3.5">
-            <div className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent)]">
-              <CalendarCheck className="h-5 w-5" />
+        {/* 3. Quest Reward Code Redemption */}
+        <div className="flex flex-col justify-between rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 sm:p-7 shadow-sm">
+          <div>
+            <div className="flex items-center justify-between">
+              <div className="inline-flex h-11 w-11 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent)]">
+                <Ticket className="h-5 w-5" />
+              </div>
+              <span className="rounded-full bg-[var(--accent-soft)] px-3 py-1 text-xs font-semibold text-[var(--accent)]">
+                Quest Rewards
+              </span>
             </div>
-            <div>
-              <h3 className="text-base font-semibold text-[var(--fg)]">
-                Daily Playground &amp; Build Bonus
-              </h3>
-              <p className="mt-1 text-xs sm:text-sm text-[var(--fg-muted)]">
-                Log into Aether once every 24 hours to claim an extra{' '}
-                <strong className="text-[var(--fg)]">100,000 free tokens</strong> for rapid API experimentation.
+
+            <h2 className="mt-5 text-xl font-semibold text-[var(--fg)]">Redeem a Reward Code</h2>
+            <p className="mt-1.5 text-xs sm:text-sm leading-relaxed text-[var(--fg-muted)]">
+              Finish a quest in Telegram and the bot sends you a code that starts with{' '}
+              <span className="font-mono text-[var(--fg)]">AETHR-</span>. Paste it here to add the
+              tokens to this account. Each code works once.
+            </p>
+
+            <form onSubmit={handleRedeemQuestCode} className="mt-6 space-y-3">
+              <div className="flex flex-col gap-3 sm:flex-row">
+                <input
+                  type="text"
+                  value={redeemInput}
+                  onChange={(e) => setRedeemInput(e.target.value.toUpperCase())}
+                  placeholder="AETHR-XXXXXX"
+                  aria-label="Quest reward code"
+                  spellCheck={false}
+                  autoComplete="off"
+                  className="min-w-0 flex-1 rounded-xl border border-[var(--border)] bg-[var(--surface-raised)] px-3.5 py-2.5 font-mono text-sm text-[var(--fg)] placeholder:text-[var(--fg-subtle)] focus:border-[var(--accent)] focus:outline-none focus:ring-1 focus:ring-[var(--accent)]"
+                />
+                <button
+                  type="submit"
+                  disabled={redeeming || !redeemInput.trim()}
+                  className="shrink-0 rounded-xl px-4 py-2.5 text-xs font-semibold transition-all bg-[var(--accent)] text-[var(--accent-contrast)] hover:opacity-90 disabled:bg-[var(--surface-raised)] disabled:text-[var(--fg-subtle)] disabled:border disabled:border-[var(--border)] disabled:cursor-not-allowed"
+                >
+                  {redeeming ? 'Redeeming...' : 'Redeem Code'}
+                </button>
+              </div>
+              <p className="text-xs text-[var(--fg-subtle)]">
+                Codes from the Telegram bot work here too. Redeeming one on the site does not
+                invalidate it in chat until it is used.
               </p>
+            </form>
+          </div>
+        </div>
+
+        {/* 4. Daily Claim & Playground Milestones */}
+        <div className="flex flex-col justify-between rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 sm:p-7 shadow-sm">
+          <div>
+            <div className="flex items-center justify-between">
+              <div className="inline-flex h-11 w-11 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent)]">
+                <CalendarCheck className="h-5 w-5" />
+              </div>
+              <span className="rounded-full bg-[var(--accent-soft)] px-3 py-1 text-xs font-semibold text-[var(--accent)]">
+                +100,000 / day
+              </span>
             </div>
+
+            <h2 className="mt-5 text-xl font-semibold text-[var(--fg)]">
+              Daily Playground &amp; Build Bonus
+            </h2>
+            <p className="mt-1.5 text-xs sm:text-sm leading-relaxed text-[var(--fg-muted)]">
+              Log into Aether once every 24 hours to claim an extra{' '}
+              <strong className="text-[var(--fg)]">100,000 free tokens</strong> for rapid API
+              experimentation in Playground or CI.
+            </p>
           </div>
 
-          <button
-            type="button"
-            disabled={dailyClaimed || busyAction === 'daily'}
-            onClick={handleClaimDaily}
-            className={`inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold transition-all ${
-              dailyClaimed
-                ? 'border border-[var(--border)] bg-[var(--surface-raised)] text-[var(--fg-subtle)] cursor-default'
-                : 'bg-[var(--accent)] text-[var(--accent-contrast)] hover:opacity-90 shadow-sm'
-            }`}
-          >
-            {dailyClaimed ? (
-              <>
-                <Check className="h-3.5 w-3.5" /> Claimed Today
-              </>
-            ) : (
-              <>
-                <Zap className="h-3.5 w-3.5" /> Claim +100K Tokens
-              </>
-            )}
-          </button>
+          <div className="mt-6 pt-4 border-t border-[var(--border-subtle)] flex items-center justify-between gap-3">
+            <span className="text-xs text-[var(--fg-subtle)]">
+              {dailyClaimed ? 'Already credited for today' : 'Ready to claim now'}
+            </span>
+            <button
+              type="button"
+              disabled={dailyClaimed || busyAction === 'daily'}
+              onClick={handleClaimDaily}
+              className={`inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold transition-all ${
+                dailyClaimed
+                  ? 'border border-[var(--border)] bg-[var(--surface-raised)] text-[var(--fg-subtle)] cursor-default'
+                  : 'bg-[var(--accent)] text-[var(--accent-contrast)] hover:opacity-90 shadow-sm'
+              }`}
+            >
+              {dailyClaimed ? (
+                <>
+                  <Check className="h-3.5 w-3.5" /> Claimed Today
+                </>
+              ) : (
+                <>
+                  <Zap className="h-3.5 w-3.5" /> Claim +100K Tokens
+                </>
+              )}
+            </button>
+          </div>
         </div>
       </div>
     </div>

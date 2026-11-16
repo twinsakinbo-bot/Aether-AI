@@ -26,7 +26,15 @@ export async function GET(req: NextRequest) {
     );
   }
 
-  const models = await listCatalog();
+  let models: Awaited<ReturnType<typeof listCatalog>> = [];
+  try {
+    models = await listCatalog();
+  } catch {
+    return NextResponse.json(
+      { error: { message: 'Model catalog temporarily unavailable', type: 'service_unavailable' } },
+      { status: 503 }
+    );
+  }
 
   return NextResponse.json(
     {

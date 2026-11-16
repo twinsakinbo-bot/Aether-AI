@@ -107,14 +107,14 @@ export default async function StatusPage() {
           className="rounded-3xl border p-6 sm:p-10 mb-10 relative overflow-hidden"
           style={{
             borderColor: down
-              ? 'color-mix(in srgb, #ef4444 40%, var(--border-color))'
+              ? 'color-mix(in srgb, var(--danger) 40%, var(--border-color))'
               : degraded
-                ? 'color-mix(in srgb, #f59e0b 40%, var(--border-color))'
-                : 'color-mix(in srgb, var(--accent) 35%, var(--border-color))',
+                ? 'color-mix(in srgb, var(--warning) 40%, var(--border-color))'
+                : 'color-mix(in srgb, var(--success) 35%, var(--border-color))',
             background: down
-              ? 'radial-gradient(800px circle at 10% 0%, rgba(239, 68, 68, 0.12), transparent 65%), var(--bg-surface)'
+              ? 'radial-gradient(800px circle at 10% 0%, var(--danger-subtle), transparent 65%), var(--bg-surface)'
               : degraded
-                ? 'radial-gradient(800px circle at 10% 0%, rgba(245, 158, 11, 0.12), transparent 65%), var(--bg-surface)'
+                ? 'radial-gradient(800px circle at 10% 0%, var(--warning-subtle), transparent 65%), var(--bg-surface)'
                 : 'radial-gradient(800px circle at 10% 0%, var(--accent-subtle), transparent 65%), var(--bg-surface)',
           }}
         >
@@ -124,25 +124,25 @@ export default async function StatusPage() {
                 className="w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 border"
                 style={{
                   borderColor: down
-                    ? 'rgba(239, 68, 68, 0.4)'
+                    ? 'color-mix(in srgb, var(--danger) 40%, transparent)'
                     : degraded
-                      ? 'rgba(245, 158, 11, 0.4)'
-                      : 'color-mix(in srgb, var(--accent) 40%, var(--border-color))',
+                      ? 'color-mix(in srgb, var(--warning) 40%, transparent)'
+                      : 'color-mix(in srgb, var(--success) 40%, var(--border-color))',
                   background: down
-                    ? 'rgba(239, 68, 68, 0.12)'
+                    ? 'var(--danger-subtle)'
                     : degraded
-                      ? 'rgba(245, 158, 11, 0.12)'
-                      : 'var(--accent-subtle)',
+                      ? 'var(--warning-subtle)'
+                      : 'var(--success-subtle)',
                 }}
               >
                 {down || degraded ? (
                   <CircleAlert
                     className="w-6 h-6"
-                    style={{ color: degraded ? '#f59e0b' : '#ef4444' }}
+                    style={{ color: degraded ? 'var(--warning)' : 'var(--danger)' }}
                     aria-hidden="true"
                   />
                 ) : (
-                  <Check className="w-6 h-6" style={{ color: 'var(--accent)' }} aria-hidden="true" />
+                  <Check className="w-6 h-6" style={{ color: 'var(--success)' }} aria-hidden="true" />
                 )}
               </div>
 
@@ -243,10 +243,10 @@ export default async function StatusPage() {
                       style={{
                         background:
                           sub.state === 'Outage'
-                            ? '#ef4444'
+                            ? 'var(--danger)'
                             : sub.state === 'Degraded'
-                            ? '#f59e0b'
-                            : 'var(--accent)',
+                            ? 'var(--warning)'
+                            : 'var(--success)',
                       }}
                     />
                     <p className="font-medium text-sm">{sub.name}</p>
@@ -266,12 +266,12 @@ export default async function StatusPage() {
                       const isError = bucket.status === 'error';
 
                       const barBg = isError
-                        ? '#ef4444'
+                        ? 'var(--danger)'
                         : isDegraded
-                        ? '#f59e0b'
+                        ? 'var(--warning)'
                         : isOk
-                        ? 'var(--accent)'
-                        : 'color-mix(in srgb, var(--accent) 30%, transparent)';
+                        ? 'var(--success)'
+                        : 'color-mix(in srgb, var(--accent) 26%, transparent)';
 
                       const tooltipText = isIdle
                         ? `Hour ${bucket.hour}:00 UTC · System idle (0 req)`
@@ -300,16 +300,16 @@ export default async function StatusPage() {
                     style={{
                       background:
                         sub.state === 'Outage'
-                          ? 'rgba(239, 68, 68, 0.12)'
+                          ? 'var(--danger-subtle)'
                           : sub.state === 'Degraded'
-                          ? 'rgba(245, 158, 11, 0.12)'
-                          : 'var(--accent-subtle)',
+                          ? 'var(--warning-subtle)'
+                          : 'var(--success-subtle)',
                       color:
                         sub.state === 'Outage'
-                          ? '#ef4444'
+                          ? 'var(--danger)'
                           : sub.state === 'Degraded'
-                          ? '#f59e0b'
-                          : 'var(--accent)',
+                          ? 'var(--warning)'
+                          : 'var(--success)',
                     }}
                   >
                     {sub.state}
@@ -366,14 +366,14 @@ export default async function StatusPage() {
                           className="block h-full rounded-md transition-all"
                           style={{
                             width: `${height}%`,
-                            background: errorShare > 0.05 ? '#f59e0b' : 'var(--accent)',
+                            background: errorShare > 0.05 ? 'var(--warning)' : 'var(--accent)',
                             opacity: 0.9,
                           }}
                         />
                       </span>
                       <span
                         className="hidden sm:inline-block text-[11px] font-mono tabular-nums w-20 text-right shrink-0"
-                        style={{ color: errorShare > 0.05 ? '#f59e0b' : 'var(--accent)' }}
+                        style={{ color: errorShare > 0.05 ? 'var(--warning)' : 'var(--success)' }}
                       >
                         {daySuccess}% ok
                       </span>

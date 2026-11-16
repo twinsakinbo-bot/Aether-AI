@@ -66,9 +66,8 @@ const PERSONAL_ITEMS = [
 const MOBILE_TABS = [
   { label: 'Overview', href: '/dashboard', icon: LayoutDashboard },
   { label: 'Chat', href: '/chat', icon: MessageSquare },
-  { label: 'Wallet', href: '/dashboard/wallet', icon: Wallet },
-  { label: 'Rewards', href: '/dashboard/rewards', icon: Gift },
-  { label: 'Settings', href: '/dashboard/settings', icon: Settings },
+  { label: 'Keys', href: '/dashboard/api-keys', icon: KeyRound },
+  { label: 'Usage', href: '/dashboard/usage', icon: Activity },
 ];
 
 const STORAGE_KEY = 'aether.sidebar.collapsed';
@@ -148,18 +147,18 @@ export function AppSidebar() {
         href={item.href}
         aria-current={active ? 'page' : undefined}
         title={isCollapsed ? item.label : undefined}
-        className={`flex items-center gap-2.5 px-3 py-2 rounded-xl text-[13px] font-medium transition-all ${
+        className={`flex items-center gap-2.5 px-3 py-2 rounded-xl text-[13px] font-medium transition-all hover:bg-[var(--bg-surface)] ${
           isCollapsed ? 'justify-center px-0' : ''
         }`}
         style={{
-          color: active ? '#42cf8c' : 'var(--text-secondary)',
-          background: active ? 'rgba(66, 207, 140, 0.12)' : 'transparent',
-          border: active ? '1px solid rgba(66, 207, 140, 0.24)' : '1px solid transparent',
+          color: active ? 'var(--accent)' : 'var(--text-secondary)',
+          background: active ? 'var(--accent-subtle)' : 'transparent',
+          border: active ? '1px solid var(--border-strong)' : '1px solid transparent',
         }}
       >
         <Icon
           className="w-4 h-4 shrink-0"
-          style={{ color: active ? '#42cf8c' : 'var(--text-muted)' }}
+          style={{ color: active ? 'var(--accent)' : 'var(--text-muted)' }}
           aria-hidden="true"
         />
         {isCollapsed ? null : <span className="truncate">{item.label}</span>}
@@ -248,9 +247,9 @@ export function AppSidebar() {
                 }
               }}
               title="Announcements & Live Models"
-              className="w-full flex items-center justify-center p-2 rounded-xl text-[var(--text-secondary)] hover:text-[#42cf8c] hover:bg-[var(--bg-surface)] transition-colors"
+              className="w-full flex items-center justify-center p-2 rounded-xl text-[var(--text-secondary)] hover:text-[var(--accent)] hover:bg-[var(--bg-surface)] transition-colors"
             >
-              <Sparkles className="w-4 h-4 text-[#42cf8c]" />
+              <Sparkles className="w-4 h-4 text-[var(--accent)]" />
             </button>
           ) : (
             <button
@@ -260,14 +259,14 @@ export function AppSidebar() {
                   window.dispatchEvent(new CustomEvent('aether:open-announcements'));
                 }
               }}
-              className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-[12.5px] font-medium border border-[var(--border-color)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[#42cf8c] hover:border-[rgba(66,207,140,0.3)] transition-all text-left"
+              className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-[12.5px] font-medium border border-[var(--border-color)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--accent)] hover:border-[var(--border-strong)] transition-all text-left"
             >
               <div className="flex items-center gap-2.5 min-w-0">
-                <Sparkles className="w-3.5 h-3.5 text-[#42cf8c] shrink-0" />
-                <span className="truncate">Announcements</span>
+                <Sparkles className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
+                <span className="truncate">What&apos;s Live</span>
               </div>
-              <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-[#42cf8c]/15 text-[#42cf8c] shrink-0">
-                New
+              <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-[var(--accent-subtle)] text-[var(--accent)] shrink-0">
+                Models
               </span>
             </button>
           )}
@@ -276,21 +275,21 @@ export function AppSidebar() {
             <div
               className="rounded-2xl border p-3.5 space-y-2.5"
               style={{
-                borderColor: 'rgba(66, 207, 140, 0.25)',
-                background: 'linear-gradient(155deg, rgba(66, 207, 140, 0.1), rgba(14, 14, 18, 0.9))',
+                borderColor: 'var(--border-strong)',
+                background: 'linear-gradient(155deg, var(--accent-subtle), var(--bg-surface))',
               }}
             >
-              <div className="flex items-center gap-2 text-xs font-semibold" style={{ color: '#42cf8c' }}>
+              <div className="flex items-center gap-2 text-xs font-semibold" style={{ color: 'var(--accent)' }}>
                 <Gift className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Free Token Rewards</span>
               </div>
               <p className="text-[11.5px] leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-                Verify Telegram for +50M tokens or invite friends for +5M each.
+                Verify Telegram for +50M free tokens or invite friends for +5M each.
               </p>
               <Link
                 href="/dashboard/rewards"
                 className="block w-full text-center py-1.5 px-3 rounded-xl text-xs font-semibold transition-opacity hover:opacity-90"
-                style={{ background: '#42cf8c', color: '#06120c' }}
+                style={{ background: 'var(--accent)', color: 'var(--accent-contrast)' }}
               >
                 Claim Rewards →
               </Link>
@@ -310,13 +309,13 @@ export function AppSidebar() {
                   Signed in
                 </p>
                 <p
-                  className="text-[12px] truncate mt-0.5"
-                  style={{ color: 'var(--text-secondary)' }}
+                  className="text-[12px] truncate mt-0.5 font-medium"
+                  style={{ color: 'var(--text-primary)' }}
                   title={account?.email || undefined}
                 >
                   {account?.email || 'Developer'}
                 </p>
-                <p className="text-[11px] capitalize mt-0.5" style={{ color: '#42cf8c' }}>
+                <p className="text-[11px] capitalize mt-0.5 font-medium" style={{ color: 'var(--accent)' }}>
                   {account?.plan || 'free'} plan
                 </p>
               </div>
@@ -347,11 +346,11 @@ export function AppSidebar() {
         </div>
       </aside>
 
-      {/* Mobile Floating Drawer Trigger & Bottom Navigation Bar */}
-      <div className="md:hidden fixed bottom-0 left-0 right-0 z-40 border-t px-2 py-1.5 flex items-center justify-around"
+      {/* Mobile Bottom Navigation Bar */}
+      <div
+        className="md:hidden fixed bottom-0 left-0 right-0 z-40 border-t px-2 py-1.5 flex items-center justify-around aether-glass"
         style={{
           borderColor: 'var(--border-color)',
-          background: 'rgba(10, 10, 14, 0.95)',
           paddingBottom: 'calc(0.375rem + env(safe-area-inset-bottom, 0px))',
         }}
       >
@@ -362,8 +361,8 @@ export function AppSidebar() {
             <Link
               key={item.href}
               href={item.href}
-              className="flex flex-col items-center justify-center gap-0.5 px-2.5 py-1 rounded-lg text-[10px] font-medium"
-              style={{ color: active ? '#42cf8c' : 'var(--text-muted)' }}
+              className="flex flex-col items-center justify-center gap-0.5 px-2.5 py-1 rounded-lg text-[10px] font-medium transition-colors"
+              style={{ color: active ? 'var(--accent)' : 'var(--text-muted)' }}
             >
               <Icon className="w-4 h-4" aria-hidden="true" />
               <span>{item.label}</span>
@@ -373,8 +372,8 @@ export function AppSidebar() {
         <button
           type="button"
           onClick={() => setMobileOpen(true)}
-          className="flex flex-col items-center justify-center gap-0.5 px-2.5 py-1 rounded-lg text-[10px] font-medium"
-          style={{ color: mobileOpen ? '#42cf8c' : 'var(--text-muted)' }}
+          className="flex flex-col items-center justify-center gap-0.5 px-2.5 py-1 rounded-lg text-[10px] font-medium transition-colors"
+          style={{ color: mobileOpen ? 'var(--accent)' : 'var(--text-muted)' }}
           aria-label="Open navigation menu"
         >
           <Menu className="w-4 h-4" aria-hidden="true" />
@@ -386,12 +385,12 @@ export function AppSidebar() {
       {mobileOpen && (
         <div className="md:hidden fixed inset-0 z-50 flex">
           <div
-            className="fixed inset-0 bg-black/70"
+            className="fixed inset-0 bg-black/60 backdrop-blur-xs"
             onClick={() => setMobileOpen(false)}
             aria-hidden="true"
           />
           <div
-            className="relative z-10 w-72 max-w-[85vw] h-full flex flex-col border-r p-4 overflow-y-auto space-y-5"
+            className="relative z-10 w-72 max-w-[85vw] h-full flex flex-col border-r p-4 overflow-y-auto space-y-5 shadow-2xl"
             style={{ borderColor: 'var(--border-color)', background: 'var(--bg-sidebar)' }}
           >
             <div className="flex items-center justify-between pb-3 border-b" style={{ borderColor: 'var(--border-color)' }}>
@@ -414,6 +413,25 @@ export function AppSidebar() {
             {section('API & Telemetry', API_ITEMS, true)}
             {section('Account', PERSONAL_ITEMS, true)}
 
+            <button
+              type="button"
+              onClick={() => {
+                setMobileOpen(false);
+                if (typeof window !== 'undefined') {
+                  window.dispatchEvent(new CustomEvent('aether:open-announcements'));
+                }
+              }}
+              className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-[12.5px] font-medium border border-[var(--border-color)] bg-[var(--bg-surface)] text-[var(--text-secondary)]"
+            >
+              <div className="flex items-center gap-2">
+                <Sparkles className="w-3.5 h-3.5 text-[var(--accent)]" />
+                <span>What&apos;s Live</span>
+              </div>
+              <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-[var(--accent-subtle)] text-[var(--accent)]">
+                Models
+              </span>
+            </button>
+
             <div className="pt-2 border-t flex flex-wrap gap-2 text-xs" style={{ borderColor: 'var(--border-color)' }}>
               <Link href="/models" className="px-2.5 py-1.5 rounded-lg border" style={{ borderColor: 'var(--border-color)', color: 'var(--text-secondary)' }}>
                 Models
@@ -424,6 +442,26 @@ export function AppSidebar() {
               <Link href="/status" className="px-2.5 py-1.5 rounded-lg border" style={{ borderColor: 'var(--border-color)', color: 'var(--text-secondary)' }}>
                 Status
               </Link>
+            </div>
+
+            <div className="pt-2 border-t flex items-center justify-between gap-2" style={{ borderColor: 'var(--border-color)' }}>
+              <div className="min-w-0">
+                <p className="text-[11.5px] font-medium truncate" style={{ color: 'var(--text-primary)' }}>
+                  {account?.email || 'Developer'}
+                </p>
+                <p className="text-[10.5px] capitalize" style={{ color: 'var(--accent)' }}>
+                  {account?.plan || 'free'} plan
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => void signOut()}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs"
+                style={{ borderColor: 'var(--border-color)', color: 'var(--text-secondary)' }}
+              >
+                <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
+                Sign out
+              </button>
             </div>
           </div>
         </div>

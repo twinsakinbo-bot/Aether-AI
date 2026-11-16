@@ -13,7 +13,7 @@ import type { DailyUsagePoint } from './types';
 const WIDTH = 780;
 const HEIGHT = 260;
 const PAD_LEFT = 52;
-const PAD_RIGHT = 18;
+const PAD_RIGHT = 26;
 const PAD_TOP = 20;
 const PAD_BOTTOM = 34;
 
@@ -32,10 +32,16 @@ function niceCeil(value: number): number {
   return step * magnitude;
 }
 
-export function DailyTokenChart({ points }: { points: DailyUsagePoint[] }) {
+export function DailyTokenChart({
+  points,
+  compact = false,
+}: {
+  points: DailyUsagePoint[];
+  compact?: boolean;
+}) {
   const [metric, setMetric] = useState<ChartMetric>('tokens');
   const [mode, setMode] = useState<ChartMode>('area');
-  const [range, setRange] = useState<ChartRange>(30);
+  const [range, setRange] = useState<ChartRange>(compact ? 14 : 30);
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
 
   const allData = points.length > 0 ? points : [];
@@ -60,13 +66,15 @@ export function DailyTokenChart({ points }: { points: DailyUsagePoint[] }) {
   const axisMax = niceCeil(maxValue);
 
   const count = data.length;
+  const chartHeight = compact ? 200 : HEIGHT;
+  const plotHeight = chartHeight - PAD_TOP - PAD_BOTTOM;
   const xFor = (index: number) =>
     count <= 1 ? PAD_LEFT + PLOT_WIDTH / 2 : PAD_LEFT + (index / (count - 1)) * PLOT_WIDTH;
-  const yFor = (value: number) => PAD_TOP + PLOT_HEIGHT - (value / axisMax) * PLOT_HEIGHT;
+  const yFor = (value: number) => PAD_TOP + plotHeight - (value / axisMax) * plotHeight;
 
-  const baseline = PAD_TOP + PLOT_HEIGHT;
+  const baseline = PAD_TOP + plotHeight;
 
-  // Build smooth catmull-rom / cubic bezier path for area mode
+  // Build smooth cubic bezier path for area mode
   const linePath = (() => {
     if (data.length === 0) return '';
     if (data.length === 1) {
@@ -95,13 +103,29 @@ export function DailyTokenChart({ points }: { points: DailyUsagePoint[] }) {
 
   const gridValues = [0, 0.25, 0.5, 0.75, 1].map((f) => axisMax * f);
   const labelEvery = count > 0 ? Math.max(1, Math.round(count / 6)) : 1;
-  const labelIndices = data
-    .map((_p, index) => index)
-    .filter((index) => index % labelEvery === 0 || index === count - 1);
+  const labelIndices = (() => {
+    const raw = data.map((_p, index) => index).filter((index) => index % labelEvery === 0);
+    if (count > 1) {
+      const last = count - 1;
+      if (raw[raw.length - 1] !== last) {
+        if (last - raw[raw.length - 1] < labelEvery) {
+          raw.pop();
+        }
+        raw.push(last);
+      }
+    }
+    return raw;
+  })();
 
   const columnWidth = count > 1 ? PLOT_WIDTH / count : 24;
   const activePoint = hoverIdx !== null && data[hoverIdx] ? data[hoverIdx] : null;
-  const strokeColor = metric === 'errors' ? '#f43f5e' : metric === 'requests' ? '#60a5fa' : '#42cf8c';
+  const strokeColor =
+    metric === 'errors'
+      ? 'var(--danger)'
+      : metric === 'requests'
+      ? '#0ea5e9'
+      : 'var(--accent)';
+  const gradId = compact ? 'aetherChartGradCompact' : 'aetherChartGrad';
 
   return (
     <div className="space-y-4">
@@ -129,22 +153,24 @@ export function DailyTokenChart({ points }: { points: DailyUsagePoint[] }) {
               Requests / Errors
             </span>
             <span className="text-sm sm:text-base font-semibold tabular-nums">
-              {formatNumber(totalRequests)} calls ·{' '}
-              <span style={{ color: totalErrors > 0 ? '#f43f5e' : '#42cf8c' }}>
-                {formatNumber(totalErrors)} errors
+              {formatNumber(totalRequests)} {totalRequests === 1 ? 'call' : 'calls'} ·{' '}
+              <span style={{ color: totalErrors > 0 ? 'var(--danger)' : 'var(--success)' }}>
+                {formatNumber(totalErrors)} {totalErrors === 1 ? 'error' : 'errors'}
               </span>
             </span>
           </div>
-          <div className="hidden xl:block">
-            <span className="text-[10px] font-mono uppercase tracking-wider block" style={{ color: 'var(--text-muted)' }}>
-              Peak Day
-            </span>
-            <span className="text-sm font-semibold tabular-nums">
-              {peak.date && peak.tokens > 0
-                ? `${formatCompact(peak.tokens)} on ${formatShortDay(peak.date)}`
-                : 'No traffic yet'}
-            </span>
-          </div>
+          {!compact && (
+            <div className="hidden xl:block">
+              <span className="text-[10px] font-mono uppercase tracking-wider block" style={{ color: 'var(--text-muted)' }}>
+                Peak Day
+              </span>
+              <span className="text-sm font-semibold tabular-nums">
+                {peak.date && peak.tokens > 0
+                  ? `${formatCompact(peak.tokens)} on ${formatShortDay(peak.date)}`
+                  : 'No traffic yet'}
+              </span>
+            </div>
+          )}
         </div>
 
         {/* Metric, Mode & Range Switchers */}
@@ -160,8 +186,9 @@ export function DailyTokenChart({ points }: { points: DailyUsagePoint[] }) {
                 onClick={() => setMetric(m)}
                 className="px-2.5 py-1 rounded-md capitalize font-medium transition-colors"
                 style={{
-                  background: metric === m ? 'rgba(66, 207, 140, 0.14)' : 'transparent',
-                  color: metric === m ? '#42cf8c' : 'var(--text-muted)',
+                  background: metric === m ? 'var(--accent-subtle)' : 'transparent',
+                  color: metric === m ? 'var(--accent)' : 'var(--text-muted)',
+                  fontWeight: metric === m ? 600 : 500,
                 }}
               >
                 {m}
@@ -226,10 +253,12 @@ export function DailyTokenChart({ points }: { points: DailyUsagePoint[] }) {
                 <strong style={{ color: 'var(--text-primary)' }}>{formatNumber(activePoint.tokens)}</strong> tokens
               </span>
               <span>
-                <strong style={{ color: 'var(--text-primary)' }}>{formatNumber(activePoint.requests)}</strong> requests
+                <strong style={{ color: 'var(--text-primary)' }}>{formatNumber(activePoint.requests)}</strong>{' '}
+                {activePoint.requests === 1 ? 'request' : 'requests'}
               </span>
-              <span style={{ color: activePoint.errors > 0 ? '#f43f5e' : 'var(--text-muted)' }}>
-                <strong>{formatNumber(activePoint.errors)}</strong> errors
+              <span style={{ color: activePoint.errors > 0 ? 'var(--danger)' : 'var(--text-muted)' }}>
+                <strong>{formatNumber(activePoint.errors)}</strong>{' '}
+                {activePoint.errors === 1 ? 'error' : 'errors'}
               </span>
             </div>
           </>
@@ -243,15 +272,15 @@ export function DailyTokenChart({ points }: { points: DailyUsagePoint[] }) {
       {/* Responsive SVG Chart */}
       <div className="relative w-full">
         <svg
-          viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
+          viewBox={`0 0 ${WIDTH} ${chartHeight}`}
           className="w-full h-auto select-none"
           role="img"
           aria-label={`Usage chart over the last ${count} days. Total ${formatNumber(totalTokens)} tokens.`}
           onMouseLeave={() => setHoverIdx(null)}
         >
           <defs>
-            <linearGradient id="aetherChartGrad" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor={strokeColor} stopOpacity="0.34" />
+            <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor={strokeColor} stopOpacity="0.32" />
               <stop offset="70%" stopColor={strokeColor} stopOpacity="0.06" />
               <stop offset="100%" stopColor={strokeColor} stopOpacity="0" />
             </linearGradient>
@@ -289,8 +318,10 @@ export function DailyTokenChart({ points }: { points: DailyUsagePoint[] }) {
             <text
               key={`x-${index}`}
               x={xFor(index)}
-              y={HEIGHT - PAD_BOTTOM + 21}
-              textAnchor="middle"
+              y={chartHeight - PAD_BOTTOM + 21}
+              textAnchor={
+                count <= 1 ? 'middle' : index === count - 1 ? 'end' : index === 0 ? 'start' : 'middle'
+              }
               fontSize={11}
               style={{ fill: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}
             >
@@ -301,7 +332,7 @@ export function DailyTokenChart({ points }: { points: DailyUsagePoint[] }) {
           {/* Mode: Area or Bars */}
           {mode === 'area' ? (
             <>
-              {areaPath && <path d={areaPath} fill="url(#aetherChartGrad)" />}
+              {areaPath && <path d={areaPath} fill={`url(#${gradId})`} />}
               {linePath && (
                 <path
                   d={linePath}
@@ -364,7 +395,7 @@ export function DailyTokenChart({ points }: { points: DailyUsagePoint[] }) {
                   x={x - columnWidth / 2}
                   y={PAD_TOP}
                   width={columnWidth}
-                  height={PLOT_HEIGHT}
+                  height={plotHeight}
                   fill="transparent"
                 />
                 {mode === 'area' && (
@@ -372,7 +403,7 @@ export function DailyTokenChart({ points }: { points: DailyUsagePoint[] }) {
                     cx={x}
                     cy={y}
                     r={isHovered ? 5 : val > 0 ? 3.2 : 2}
-                    fill={isHovered ? '#ffffff' : strokeColor}
+                    fill={isHovered ? 'var(--bg-surface)' : strokeColor}
                     stroke={strokeColor}
                     strokeWidth={isHovered ? 2.5 : 0}
                   />

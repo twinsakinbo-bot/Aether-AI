@@ -63,14 +63,13 @@ export function CodeTabs({
       style={{
         borderColor: 'var(--border-strong)',
         background: 'var(--bg-surface)',
-        boxShadow:
-          '0 36px 90px -36px rgba(0, 0, 0, 0.8), 0 0 0 1px rgba(255, 255, 255, 0.03)',
+        boxShadow: '0 24px 60px -32px rgba(15, 23, 42, 0.35)',
       }}
     >
-      {/* macOS-style window header */}
+      {/* Window chrome header */}
       <div
         className="flex items-center justify-between gap-2 px-3.5 sm:px-4 h-11 border-b"
-        style={{ borderColor: 'var(--border-color)', background: '#0b0b0f' }}
+        style={{ borderColor: 'var(--border-color)', background: 'var(--bg-code-header)' }}
       >
         <div className="flex items-center gap-3 min-w-0">
           <div className="hidden sm:flex items-center gap-1.5 shrink-0" aria-hidden="true">
@@ -95,8 +94,9 @@ export function CodeTabs({
                 onClick={() => setActive(index)}
                 className="px-2.5 py-1 rounded-md text-[11.5px] font-mono transition-colors"
                 style={{
-                  color: index === active ? 'var(--text-primary)' : 'var(--text-muted)',
-                  background: index === active ? 'rgba(255, 255, 255, 0.08)' : 'transparent',
+                  color: index === active ? 'var(--accent)' : 'var(--text-muted)',
+                  background: index === active ? 'var(--accent-subtle)' : 'transparent',
+                  fontWeight: index === active ? 600 : 500,
                 }}
               >
                 {tab.label}
@@ -117,9 +117,9 @@ export function CodeTabs({
             onClick={copy}
             className="shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-mono border transition-colors"
             style={{
-              color: copied ? '#42cf8c' : 'var(--text-secondary)',
-              borderColor: copied ? 'rgba(66, 207, 140, 0.35)' : 'var(--border-color)',
-              background: 'rgba(255, 255, 255, 0.03)',
+              color: copied ? 'var(--success)' : 'var(--text-secondary)',
+              borderColor: copied ? 'var(--success)' : 'var(--border-color)',
+              background: 'var(--bg-surface)',
             }}
             aria-label={copied ? 'Request copied' : 'Copy the request'}
           >
@@ -140,7 +140,7 @@ export function CodeTabs({
           id={`code-panel-${current.id}`}
           aria-labelledby={`code-tab-${current.id}`}
           className={response ? 'lg:col-span-7 min-w-0 flex flex-col justify-between' : 'min-w-0'}
-          style={{ background: '#09090d' }}
+          style={{ background: 'var(--bg-code)' }}
         >
           <pre
             className="text-[11.5px] sm:text-[12.5px] leading-[1.7] overflow-x-auto p-4 sm:p-5 font-mono"
@@ -154,7 +154,7 @@ export function CodeTabs({
             style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-muted)' }}
           >
             <span>Drop-in replacement for the official OpenAI SDK</span>
-            <span style={{ color: '#42cf8c' }}>TLS 1.3 · Edge Routed</span>
+            <span style={{ color: 'var(--success)' }}>TLS 1.3 · Edge Routed</span>
           </div>
         </div>
 
@@ -163,10 +163,10 @@ export function CodeTabs({
             <div>
               <div
                 className="flex items-center justify-between gap-2 px-4 py-2.5 border-b text-[11px] font-mono"
-                style={{ borderColor: 'var(--border-subtle)', background: '#0c0c11' }}
+                style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-code-header)' }}
               >
-                <span className="inline-flex items-center gap-1.5 font-medium" style={{ color: '#42cf8c' }}>
-                  <span className="w-1.5 h-1.5 rounded-full bg-[#42cf8c]" />
+                <span className="inline-flex items-center gap-1.5 font-medium" style={{ color: 'var(--success)' }}>
+                  <span className="w-1.5 h-1.5 rounded-full bg-[var(--success)]" />
                   200 OK
                 </span>
                 {responseMeta ? (
@@ -186,13 +186,13 @@ export function CodeTabs({
 
             <div
               className="px-4 sm:px-5 py-3 border-t flex items-center justify-between gap-2 text-[11px] font-mono"
-              style={{ borderColor: 'var(--border-subtle)', background: '#0b0b0f' }}
+              style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-code-header)' }}
             >
               <span className="inline-flex items-center gap-1.5" style={{ color: 'var(--text-secondary)' }}>
-                <Sparkles className="w-3 h-3" style={{ color: '#42cf8c' }} aria-hidden="true" />
+                <Sparkles className="w-3 h-3" style={{ color: 'var(--accent)' }} aria-hidden="true" />
                 30 tokens settled
               </span>
-              <span style={{ color: '#42cf8c' }}>142ms TTFT · 118 tok/s</span>
+              <span style={{ color: 'var(--accent)' }}>142ms TTFT · 118 tok/s</span>
             </div>
           </div>
         ) : null}

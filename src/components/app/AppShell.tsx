@@ -28,7 +28,7 @@ export function AppShell({
 }) {
   return (
     <div
-      className={`relative flex ${fill ? 'h-screen overflow-hidden' : 'min-h-screen'}`}
+      className={`relative flex ${fill ? 'h-dvh overflow-hidden' : 'min-h-screen'}`}
       style={{ background: 'var(--bg-main)', color: 'var(--text-primary)' }}
     >
       <div className="aether-glow absolute inset-0 overflow-hidden pointer-events-none" aria-hidden="true" />
@@ -37,7 +37,9 @@ export function AppShell({
 
       <div className="relative z-10 flex-1 flex flex-col min-w-0">
         <AppTopBar models={models} />
-        <main className={`flex-1 min-h-0 flex flex-col ${fill ? 'overflow-hidden' : ''}`}>{children}</main>
+        <main className={`flex-1 min-h-0 flex flex-col ${fill ? 'overflow-hidden pb-16 md:pb-0' : ''}`}>
+          {children}
+        </main>
       </div>
     </div>
   );

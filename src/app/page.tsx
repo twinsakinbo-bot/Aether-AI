@@ -252,7 +252,10 @@ export default async function LandingPage() {
   const stats = [
     { k: 'Backends', v: providerCount === null ? 'live' : String(providerCount) },
     { k: 'Models', v: catalogueCount ? String(catalogueCount) : 'live' },
-    { k: 'Free tokens / month', v: (freePlan.monthlyTokens ?? 0).toLocaleString('en-US') },
+    {
+      k: 'Free starter tokens',
+      v: `${Math.round((freePlan.signupTokens ?? 10_000_000) / 1_000_000)}M + ${Math.round((freePlan.dailyTokens ?? 1_000_000) / 1_000_000)}M/day`,
+    },
     { k: 'Plans', v: String(PLAN_CATALOG.length) },
   ];
 
@@ -267,13 +270,13 @@ export default async function LandingPage() {
           <div
             className="inline-flex items-center gap-2 px-3 py-1 mb-6 text-[11.5px] font-mono rounded-full border"
             style={{
-              borderColor: 'rgba(66, 207, 140, 0.28)',
-              background: 'rgba(66, 207, 140, 0.08)',
+              borderColor: 'color-mix(in srgb, var(--success) 32%, var(--border-color))',
+              background: 'var(--success-subtle)',
               color: 'var(--text-primary)',
             }}
           >
-            <span className="w-1.5 h-1.5 rounded-full bg-[#42cf8c]" />
-            <span style={{ color: '#42cf8c' }}>Operational</span>
+            <span className="w-1.5 h-1.5 rounded-full" style={{ background: 'var(--success)' }} />
+            <span style={{ color: 'var(--success)' }}>Operational</span>
             <span style={{ color: 'var(--text-muted)' }}>·</span>
             <span style={{ color: 'var(--text-secondary)' }}>OpenAI-compatible API gateway</span>
           </div>
@@ -309,7 +312,7 @@ export default async function LandingPage() {
               <ArrowRight className="w-4 h-4" aria-hidden="true" />
             </Link>
             <Link href="/docs" className="btn btn-ghost btn-lg font-mono text-[13px]">
-              <Terminal className="w-4 h-4" style={{ color: '#42cf8c' }} aria-hidden="true" />
+              <Terminal className="w-4 h-4" style={{ color: 'var(--accent)' }} aria-hidden="true" />
               POST /api/v1/chat/completions
             </Link>
           </div>
@@ -407,7 +410,7 @@ export default async function LandingPage() {
             <Link
               key={m.slug}
               href={`/models/${m.slug}`}
-              className="aether-card p-5 flex flex-col justify-between group"
+              className="aether-card aether-card-interactive p-5 flex flex-col justify-between group"
             >
               <div>
                 <div className="flex items-center justify-between gap-2 mb-3">
@@ -421,13 +424,13 @@ export default async function LandingPage() {
                   >
                     {m.vendor}
                   </span>
-                  <span className="inline-flex items-center gap-1.5 text-[11px] font-mono" style={{ color: '#42cf8c' }}>
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#42cf8c]" />
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-mono" style={{ color: 'var(--success)' }}>
+                    <span className="w-1.5 h-1.5 rounded-full" style={{ background: 'var(--success)' }} />
                     Healthy
                   </span>
                 </div>
 
-                <h3 className="font-display text-[15.5px] font-semibold leading-snug group-hover:text-white transition-colors">
+                <h3 className="font-display text-[15.5px] font-semibold leading-snug group-hover:text-[var(--accent)] transition-colors">
                   {m.name}
                 </h3>
                 <p
@@ -449,8 +452,8 @@ export default async function LandingPage() {
                   <span
                     className="px-2 py-0.5 rounded font-semibold"
                     style={{
-                      background: 'rgba(66, 207, 140, 0.12)',
-                      color: '#42cf8c',
+                      background: 'var(--success-subtle)',
+                      color: 'var(--success)',
                     }}
                   >
                     Free tier
@@ -496,10 +499,10 @@ export default async function LandingPage() {
           <div className="lg:col-span-7 aether-card p-5 sm:p-6 flex flex-col justify-between">
             <div>
               <div className="flex items-center justify-between gap-2 mb-4">
-                <span className="text-[11px] font-mono uppercase tracking-wider" style={{ color: '#42cf8c' }}>
+                <span className="text-[11px] font-mono uppercase tracking-wider" style={{ color: 'var(--accent)' }}>
                   01 / Pooled Upstreams &amp; Auto-Failover
                 </span>
-                <Route className="w-4 h-4" style={{ color: '#42cf8c' }} aria-hidden="true" />
+                <Route className="w-4 h-4" style={{ color: 'var(--accent)' }} aria-hidden="true" />
               </div>
               <h3 className="font-display text-lg sm:text-xl font-semibold mb-2">
                 Sub-second failover inside a single request
@@ -527,7 +530,7 @@ export default async function LandingPage() {
                 >
                   <span
                     className="text-[11px] font-mono tabular-nums shrink-0 pt-0.5"
-                    style={{ color: '#42cf8c' }}
+                    style={{ color: 'var(--accent)' }}
                   >
                     {step.n}
                   </span>
@@ -543,10 +546,10 @@ export default async function LandingPage() {
           <div className="lg:col-span-5 aether-card p-5 sm:p-6 flex flex-col justify-between">
             <div>
               <div className="flex items-center justify-between gap-2 mb-4">
-                <span className="text-[11px] font-mono uppercase tracking-wider" style={{ color: '#42cf8c' }}>
+                <span className="text-[11px] font-mono uppercase tracking-wider" style={{ color: 'var(--accent)' }}>
                   02 / Canonical Signatures
                 </span>
-                <KeyRound className="w-4 h-4" style={{ color: '#42cf8c' }} aria-hidden="true" />
+                <KeyRound className="w-4 h-4" style={{ color: 'var(--accent)' }} aria-hidden="true" />
               </div>
               <h3 className="font-display text-lg sm:text-xl font-semibold mb-2">
                 Two upstream listings, one published ID
@@ -576,7 +579,7 @@ export default async function LandingPage() {
                   </div>
                   <div className="px-3.5 py-2 flex items-center justify-between gap-2">
                     <span style={{ color: 'var(--text-muted)' }}>published</span>
-                    <span style={{ color: '#42cf8c' }}>aether-llama-3-3-70b</span>
+                    <span style={{ color: 'var(--accent)' }}>aether-llama-3-3-70b</span>
                   </div>
                 </div>
               ))}
@@ -587,10 +590,10 @@ export default async function LandingPage() {
           <div id="auto-routing" className="lg:col-span-6 aether-card p-5 sm:p-6 flex flex-col justify-between">
             <div>
               <div className="flex items-center justify-between gap-2 mb-4">
-                <span className="text-[11px] font-mono uppercase tracking-wider" style={{ color: '#42cf8c' }}>
+                <span className="text-[11px] font-mono uppercase tracking-wider" style={{ color: 'var(--accent)' }}>
                   03 / Smart Meta-Model
                 </span>
-                <Gauge className="w-4 h-4" style={{ color: '#42cf8c' }} aria-hidden="true" />
+                <Gauge className="w-4 h-4" style={{ color: 'var(--accent)' }} aria-hidden="true" />
               </div>
               <h3 className="font-display text-lg sm:text-xl font-semibold mb-2">
                 Send <code className="font-mono text-[15px]">&quot;model&quot;: &quot;auto&quot;</code> and let Aether pick
@@ -607,9 +610,9 @@ export default async function LandingPage() {
                     <li key={rule.text} className="flex items-start gap-2.5 text-[13px]">
                       <span
                         className="shrink-0 w-6 h-6 rounded-md flex items-center justify-center mt-0.5"
-                        style={{ background: 'rgba(66, 207, 140, 0.12)' }}
+                        style={{ background: 'var(--accent-subtle)' }}
                       >
-                        <Icon className="w-3.5 h-3.5" style={{ color: '#42cf8c' }} aria-hidden="true" />
+                        <Icon className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} aria-hidden="true" />
                       </span>
                       <span style={{ color: 'var(--text-secondary)' }}>{rule.text}</span>
                     </li>
@@ -622,7 +625,7 @@ export default async function LandingPage() {
               className="text-[11.5px] leading-[1.6] overflow-x-auto p-3.5 rounded-xl font-mono border"
               style={{
                 borderColor: 'var(--border-color)',
-                background: 'var(--bg-main)',
+                background: 'var(--bg-code)',
                 color: 'var(--text-primary)',
               }}
             >
@@ -634,18 +637,17 @@ export default async function LandingPage() {
           <div className="lg:col-span-6 aether-card p-5 sm:p-6 flex flex-col justify-between">
             <div>
               <div className="flex items-center justify-between gap-2 mb-4">
-                <span className="text-[11px] font-mono uppercase tracking-wider" style={{ color: '#42cf8c' }}>
+                <span className="text-[11px] font-mono uppercase tracking-wider" style={{ color: 'var(--accent)' }}>
                   04 / Token Ledger &amp; Bonuses
                 </span>
-                <Wallet className="w-4 h-4" style={{ color: '#42cf8c' }} aria-hidden="true" />
+                <Wallet className="w-4 h-4" style={{ color: 'var(--accent)' }} aria-hidden="true" />
               </div>
               <h3 className="font-display text-lg sm:text-xl font-semibold mb-2">
                 Daily allowances, reserve bonuses, and pay-as-you-go wallet
               </h3>
               <p className="text-[13.5px] leading-relaxed mb-5" style={{ color: 'var(--text-secondary)' }}>
-                Every account receives a monthly and daily token allowance. When
-                your daily allowance finishes, Aether automatically draws from your
-                non-expiring reserve wallet.
+                Every account receives a sign-up grant or monthly allowance plus a daily
+                ceiling. Fund your USD wallet anytime to unlock all metered models and higher throughput.
               </p>
             </div>
 
@@ -654,7 +656,7 @@ export default async function LandingPage() {
                 className="p-3.5 rounded-xl border"
                 style={{ borderColor: 'var(--border-color)', background: 'var(--bg-main)' }}
               >
-                <p className="text-[10px] font-mono uppercase tracking-wider mb-1" style={{ color: '#42cf8c' }}>
+                <p className="text-[10px] font-mono uppercase tracking-wider mb-1" style={{ color: 'var(--accent)' }}>
                   Telegram Bot
                 </p>
                 <p className="font-display text-base font-semibold">+50M tokens</p>
@@ -667,7 +669,7 @@ export default async function LandingPage() {
                 className="p-3.5 rounded-xl border"
                 style={{ borderColor: 'var(--border-color)', background: 'var(--bg-main)' }}
               >
-                <p className="text-[10px] font-mono uppercase tracking-wider mb-1" style={{ color: '#42cf8c' }}>
+                <p className="text-[10px] font-mono uppercase tracking-wider mb-1" style={{ color: 'var(--accent)' }}>
                   $3 Flash Deal
                 </p>
                 <p className="font-display text-base font-semibold">+30M Pro</p>
@@ -680,7 +682,7 @@ export default async function LandingPage() {
                 className="p-3.5 rounded-xl border"
                 style={{ borderColor: 'var(--border-color)', background: 'var(--bg-main)' }}
               >
-                <p className="text-[10px] font-mono uppercase tracking-wider mb-1" style={{ color: '#42cf8c' }}>
+                <p className="text-[10px] font-mono uppercase tracking-wider mb-1" style={{ color: 'var(--accent)' }}>
                   Referrals
                 </p>
                 <p className="font-display text-base font-semibold">+5M each</p>
@@ -728,9 +730,9 @@ export default async function LandingPage() {
                   <span
                     className="text-[11px] font-mono px-2 py-0.5 rounded border"
                     style={{
-                      borderColor: 'rgba(66, 207, 140, 0.3)',
-                      background: 'rgba(66, 207, 140, 0.08)',
-                      color: '#42cf8c',
+                      borderColor: 'color-mix(in srgb, var(--accent) 30%, transparent)',
+                      background: 'var(--accent-subtle)',
+                      color: 'var(--accent)',
                     }}
                   >
                     STEP {item.step}
@@ -809,7 +811,7 @@ export default async function LandingPage() {
                 key={plan.id}
                 className="aether-card p-5 flex flex-col justify-between relative"
                 style={{
-                  borderColor: isPopular ? 'rgba(66, 207, 140, 0.4)' : 'var(--border-color)',
+                  borderColor: isPopular ? 'color-mix(in srgb, var(--accent) 45%, var(--border-color))' : 'var(--border-color)',
                 }}
               >
                 <div>
@@ -817,10 +819,10 @@ export default async function LandingPage() {
                     <h3 className="font-display text-[15px] font-semibold">{plan.name}</h3>
                     {isPopular && (
                       <span
-                        className="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded"
+                        className="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded font-semibold"
                         style={{
-                          background: 'rgba(66, 207, 140, 0.14)',
-                          color: '#42cf8c',
+                          background: 'var(--accent-subtle)',
+                          color: 'var(--accent)',
                         }}
                       >
                         Popular
@@ -833,12 +835,14 @@ export default async function LandingPage() {
                       {plan.price === 0 ? '$0' : `$${plan.price}`}
                     </span>
                     <span className="text-[12px] font-mono" style={{ color: 'var(--text-muted)' }}>
-                      /mo
+                      /{plan.period === 'forever' ? 'forever' : 'mo'}
                     </span>
                   </div>
 
                   <p className="text-[12px] font-mono mb-4" style={{ color: 'var(--text-secondary)' }}>
-                    {plan.monthlyTokens === null
+                    {plan.id === 'free'
+                      ? '10,000,000 sign-up + 1M / day'
+                      : plan.monthlyTokens === null
                       ? 'Unlimited monthly tokens'
                       : `${plan.monthlyTokens.toLocaleString('en-US')} tokens / mo`}
                   </p>
@@ -849,7 +853,7 @@ export default async function LandingPage() {
                   style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-muted)' }}
                 >
                   <span>{plan.rateLimitPerMinute} RPM</span>
-                  <span style={{ color: '#42cf8c' }}>
+                  <span style={{ color: plan.id === 'free' ? 'var(--success)' : 'var(--accent)' }}>
                     {plan.id === 'free' ? 'Free models' : 'All models'}
                   </span>
                 </div>
@@ -866,7 +870,7 @@ export default async function LandingPage() {
           style={{
             borderColor: 'var(--border-strong)',
             background:
-              'radial-gradient(80% 100% at 50% 0%, rgba(66, 207, 140, 0.12), rgba(14, 14, 18, 0.95) 70%)',
+              'radial-gradient(80% 100% at 50% 0%, var(--accent-subtle), var(--bg-surface) 70%)',
           }}
         >
           <div className="max-w-xl mx-auto">
@@ -907,7 +911,7 @@ export default async function LandingPage() {
 function Eyebrow({ n, label }: { n: string; label: string }) {
   return (
     <div className="inline-flex items-center gap-2 text-[11px] font-mono uppercase tracking-[0.12em]">
-      <span style={{ color: '#42cf8c' }}>{n}</span>
+      <span style={{ color: 'var(--accent)' }}>{n}</span>
       <span style={{ color: 'var(--text-muted)' }}>/</span>
       <span style={{ color: 'var(--text-secondary)' }}>{label}</span>
     </div>

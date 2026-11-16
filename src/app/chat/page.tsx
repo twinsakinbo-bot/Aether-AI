@@ -12,7 +12,12 @@ export const metadata: Metadata = {
 };
 
 export default async function ChatPage() {
-  const models = await listCatalog();
+  let models: Awaited<ReturnType<typeof listCatalog>> = [];
+  try {
+    models = await listCatalog();
+  } catch {
+    // Chat remains usable with built-in auto routing if catalog DB is unavailable.
+  }
 
   const options = models.map((model) => ({
     slug: model.slug,

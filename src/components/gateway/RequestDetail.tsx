@@ -72,12 +72,12 @@ export function RequestDetail({
           <span
             className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium"
             style={{
-              background: request.status === 'SUCCESS' ? 'var(--accent-subtle)' : 'transparent',
-              color: request.status === 'SUCCESS' ? 'var(--accent)' : 'var(--text-secondary)',
+              background: request.status === 'SUCCESS' ? 'var(--success-subtle)' : 'var(--danger-subtle)',
+              color: request.status === 'SUCCESS' ? 'var(--success)' : 'var(--danger)',
               border:
                 request.status === 'SUCCESS'
-                  ? '1px solid transparent'
-                  : '1px solid var(--border-color)',
+                  ? '1px solid color-mix(in srgb, var(--success) 30%, transparent)'
+                  : '1px solid color-mix(in srgb, var(--danger) 30%, transparent)',
             }}
           >
             {request.status === 'SUCCESS' ? 'Succeeded' : 'Failed'}
