@@ -181,10 +181,10 @@ export function ProviderFormModal({
             type="button"
             onClick={handleSubmit}
             disabled={busy}
-            className="rounded-lg px-4 py-2 text-sm font-medium transition-all duration-200 hover:brightness-110 disabled:opacity-60"
+            className="rounded-lg px-4 py-2 text-sm font-medium transition-colors hover:opacity-90 disabled:opacity-60"
             style={{ background: 'var(--accent)', color: 'var(--accent-contrast)' }}
           >
-            {busy ? 'Saving...' : editing ? 'Save changes' : 'Add provider'}
+            {busy ? 'Saving' : editing ? 'Save changes' : 'Add provider'}
           </button>
         </>
       }
@@ -196,8 +196,8 @@ export function ProviderFormModal({
 
         {!editing && (
           <div className="rounded-xl border p-2.5 space-y-1.5" style={{ borderColor: 'var(--border-color)', background: 'var(--bg-main)' }}>
-            <span className="text-[10px] font-mono uppercase tracking-wider text-[var(--text-muted)] block">
-              Quick Fill Templates
+            <span className="text-xs font-medium text-[var(--text-muted)] block">
+              Quick fill templates
             </span>
             <div className="flex flex-wrap gap-1.5">
               {PROVIDER_TEMPLATES.map((tmpl) => (
@@ -214,7 +214,7 @@ export function ProviderFormModal({
                       isEnabled: tmpl.keyless ? true : prev.isEnabled,
                     }));
                   }}
-                  className="px-2.5 py-1 text-xs font-medium rounded-lg border transition-all hover:border-[var(--accent)] hover:text-[var(--accent)]"
+                  className="px-2.5 py-1 text-xs font-medium rounded-lg border transition-colors hover:border-[var(--accent)] hover:text-[var(--accent)]"
                   style={{ borderColor: 'var(--border-color)', background: 'var(--bg-surface)' }}
                 >
                   {tmpl.displayName}
@@ -306,7 +306,7 @@ export function ProviderFormModal({
               className={`${inputClass} font-mono text-xs flex-1`}
               value={values.logoUrl ?? ''}
               onChange={(e) => update('logoUrl', e.target.value)}
-              placeholder="https://.../logo.svg"
+              placeholder="https://example.com/logo.svg"
             />
           </div>
         </Field>

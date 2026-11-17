@@ -68,8 +68,8 @@ export function CatalogSyncButton() {
         className={buttonGhostClass}
         style={{ borderColor: 'var(--border-color)', color: 'var(--text-primary)' }}
       >
-        <RefreshCw className={`w-4 h-4 ${busy ? 'animate-spin' : ''}`} aria-hidden="true" />
-        {busy ? 'Syncing...' : 'Sync live models'}
+        <RefreshCw className={`w-4 h-4 ${busy ? 'animate-spin' : ''}`} strokeWidth={1.5} aria-hidden="true" />
+        {busy ? 'Syncing' : 'Sync live models'}
       </button>
 
       {status ? (
@@ -90,7 +90,7 @@ export function CatalogSyncButton() {
           style={{ borderColor: 'var(--border-color)', background: 'var(--bg-main)' }}
         >
           <p
-            className="text-[10px] font-mono uppercase tracking-wider mb-2"
+            className="text-xs font-medium mb-2"
             style={{ color: 'var(--text-muted)' }}
           >
             Per provider

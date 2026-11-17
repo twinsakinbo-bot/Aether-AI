@@ -24,12 +24,6 @@ export const metadata: Metadata = {
  * so the table says so rather than inventing differences that are not in the
  * code.
  */
-
-/**
- * The plan numbers come from `lib/billing/plans.ts`, which is the same
- * catalogue the gateway enforces. A price on this page and the ceiling that
- * is actually applied cannot drift apart, because they are the same value.
- */
 const PLANS = PLAN_CATALOG.map((plan) => ({
   id: plan.id,
   name: plan.name,
@@ -47,7 +41,11 @@ const PLANS = PLAN_CATALOG.map((plan) => ({
 function formatAllowance(value: number): string {
   return value.toLocaleString('en-US');
 }
-const buildComparison = (freeModels: number, paidModels: number): { label: string; values: string[] }[] => [
+
+const buildComparison = (
+  freeModels: number,
+  paidModels: number
+): { label: string; values: string[] }[] => [
   {
     label: 'Price per month',
     values: PLANS.map((plan) => (plan.price === 0 ? '$0' : `$${plan.price}`)),
@@ -74,7 +72,9 @@ const buildComparison = (freeModels: number, paidModels: number): { label: strin
   },
   {
     label: 'Metered models',
-    values: PLANS.map((plan) => (plan.reachesPaidModels ? `All ${paidModels} metered models` : `All ${freeModels} free models`)),
+    values: PLANS.map((plan) =>
+      plan.reachesPaidModels ? `All ${paidModels} metered models` : `All ${freeModels} free models`
+    ),
   },
   {
     label: 'Automatic routing with "auto"',
@@ -137,13 +137,10 @@ export default async function PricingPage() {
       <div className="pt-14 sm:pt-20 pb-24 sm:pb-32">
         {/* ------------------------------------------------------- heading */}
         <div className="max-w-2xl">
-          <p
-            className="text-[11px] font-mono uppercase tracking-wider mb-4"
-            style={{ color: 'var(--accent)' }}
-          >
+          <p className="text-xs font-mono mb-4" style={{ color: 'var(--accent)' }}>
             Pricing
           </p>
-          <h1 className="font-display text-[2.1rem] sm:text-[2.9rem] font-semibold tracking-tight leading-[1.05] mb-5">
+          <h1 className="font-display text-[2.1rem] sm:text-[2.9rem] font-medium tracking-[-0.025em] leading-[1.06] mb-5">
             Ten million tokens free
           </h1>
           <p
@@ -152,38 +149,33 @@ export default async function PricingPage() {
           >
             Ten million tokens when you sign up, and a million tokens a day
             after that, with no card.
-            The paid plans raise the allowance and change nothing about the API.
-            Your base URL, your key, and your model ids are the same on every
-            plan, and tokens are the only thing any of them caps.
+            Paid plans raise the allowance and change nothing about the API.
+            Your base URL, your key, and your model IDs remain identical on every
+            plan.
           </p>
         </div>
 
         {/* ---------------------------------------------------- plan cards */}
-        <div className="grid sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3 mt-14">
+        <div className="grid sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4 mt-14">
           {PLANS.map((plan) => (
             <div
               key={plan.id}
-              className="relative flex flex-col rounded-2xl border p-6"
+              className="aether-card flex flex-col p-6"
               style={{
                 borderColor: plan.featured
-                  ? 'color-mix(in srgb, var(--accent) 45%, var(--border-color))'
+                  ? 'color-mix(in srgb, var(--accent) 42%, var(--border-color))'
                   : 'var(--border-color)',
-                background: 'var(--bg-surface)',
-                boxShadow: plan.featured
-                  ? '0 32px 64px -40px rgba(0, 102, 255, 0.55), inset 0 1px 0 0 color-mix(in srgb, var(--text-primary) 8%, transparent)'
-                  : '0 16px 40px -32px rgba(0, 0, 0, 0.4), inset 0 1px 0 0 color-mix(in srgb, var(--text-primary) 6%, transparent)',
               }}
             >
-              {plan.featured ? (
-                <span
-                  className="absolute -top-2.5 left-6 px-2 py-0.5 text-[10px] font-mono uppercase tracking-wider rounded-full"
-                  style={{ background: 'var(--accent)', color: 'var(--accent-contrast)' }}
-                >
-                  Most picked
-                </span>
-              ) : null}
+              <div className="flex items-center justify-between gap-2 mb-2">
+                <h2 className="font-display text-[17px] font-medium">{plan.name}</h2>
+                {plan.featured && (
+                  <span className="text-xs font-mono" style={{ color: 'var(--accent)' }}>
+                    Recommended
+                  </span>
+                )}
+              </div>
 
-              <h2 className="font-display text-[17px] font-semibold mb-2">{plan.name}</h2>
               <p
                 className="text-[13px] leading-relaxed mb-5 max-w-[40ch] sm:min-h-[3.9rem]"
                 style={{ color: 'var(--text-secondary)' }}
@@ -192,7 +184,7 @@ export default async function PricingPage() {
               </p>
 
               <div className="flex items-baseline gap-1.5 mb-1">
-                <span className="font-display text-[2.4rem] font-semibold leading-none tabular-nums">
+                <span className="font-display text-[2.25rem] font-medium leading-none tabular-nums">
                   ${plan.price}
                 </span>
                 <span className="text-[13px]" style={{ color: 'var(--text-muted)' }}>
@@ -200,7 +192,7 @@ export default async function PricingPage() {
                 </span>
               </div>
               <p
-                className="text-[12px] font-mono mb-6 whitespace-nowrap truncate"
+                className="text-xs font-mono tabular-nums mb-6 whitespace-nowrap truncate"
                 style={{ color: 'var(--text-muted)' }}
               >
                 {plan.signupTokens !== null
@@ -215,20 +207,17 @@ export default async function PricingPage() {
                   className="rounded-xl border px-3 py-2.5"
                   style={{ borderColor: 'var(--border-color)', background: 'var(--bg-main)' }}
                 >
-                  <dt
-                    className="text-[10px] font-mono uppercase tracking-wider mb-1"
-                    style={{ color: 'var(--text-muted)' }}
-                  >
+                  <dt className="text-xs font-mono mb-1" style={{ color: 'var(--text-muted)' }}>
                     {plan.signupTokens !== null ? 'Sign-up grant' : 'Tokens a month'}
                   </dt>
-                  <dd className="font-display text-[15px] font-semibold tabular-nums">
+                  <dd className="font-display text-[15px] font-medium tabular-nums">
                     {plan.signupTokens !== null
                       ? formatAllowance(plan.signupTokens)
                       : plan.tokens === null
                       ? 'Unlimited'
                       : formatAllowance(plan.tokens)}
                   </dd>
-                  <dd className="text-[11px] font-mono mt-0.5 tabular-nums" style={{ color: 'var(--text-muted)' }}>
+                  <dd className="text-xs font-mono mt-0.5 tabular-nums" style={{ color: 'var(--text-muted)' }}>
                     {plan.dailyTokens !== null ? `${formatAllowance(plan.dailyTokens)} / day cap` : 'No daily cap'}
                   </dd>
                 </div>
@@ -239,7 +228,8 @@ export default async function PricingPage() {
                   <li key={item} className="flex items-start gap-2.5 text-[13px] leading-relaxed">
                     <Check
                       className="w-4 h-4 mt-0.5 shrink-0"
-                      style={{ color: 'var(--accent)' }}
+                      strokeWidth={1.5}
+                      style={{ color: plan.featured ? 'var(--accent)' : 'var(--text-muted)' }}
                       aria-hidden="true"
                     />
                     <span style={{ color: 'var(--text-secondary)' }}>{item}</span>
@@ -249,59 +239,47 @@ export default async function PricingPage() {
 
               <Link
                 href="/login?mode=signup"
-                className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium transition-all duration-200"
-                style={
-                  plan.featured
-                    ? {
-                        background: 'var(--accent)',
-                        color: 'var(--accent-contrast)',
-                        boxShadow: '0 8px 24px -8px rgba(0, 102, 255, 0.7)',
-                      }
-                    : {
-                        border: '1px solid var(--border-color)',
-                        color: 'var(--text-primary)',
-                      }
-                }
+                className={plan.featured ? 'btn btn-primary btn-md w-full' : 'btn btn-md w-full'}
               >
                 {plan.price === 0 ? 'Start free' : `Choose ${plan.name}`}
-                <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                <ArrowRight className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
               </Link>
             </div>
           ))}
         </div>
 
-        <p className="mt-5 text-[12.5px]" style={{ color: 'var(--text-muted)' }}>
-          Paid plans are picked from Billing after you sign in. Nothing is charged
-          before you choose one.
+        <p className="mt-5 text-xs" style={{ color: 'var(--text-muted)' }}>
+          Paid plans are selected from Billing after you sign in. Nothing is charged
+          before you confirm a plan.
         </p>
 
         {/* -------------------------------------------- wallet & bonuses */}
         <section className="mt-14 grid sm:grid-cols-3 gap-4">
-          <div className="aether-card p-6" style={{ borderRadius: 'var(--radius-2xl)' }}>
-            <p className="text-[11px] font-mono uppercase tracking-wider mb-1.5" style={{ color: 'var(--accent)' }}>
-              Telegram Verification
+          <div className="aether-card p-6">
+            <p className="text-xs font-mono mb-1.5" style={{ color: 'var(--accent)' }}>
+              Telegram verification
             </p>
-            <h2 className="font-display text-lg font-semibold mb-1.5">+50,000,000 bonus tokens</h2>
+            <h2 className="font-display text-lg font-medium mb-1.5">+50,000,000 bonus tokens</h2>
             <p className="text-[13px] leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
               Verify your Telegram handle in the dashboard to receive a one-time reserve grant of 50M free-tier tokens.
             </p>
           </div>
-          <div className="aether-card p-6" style={{ borderRadius: 'var(--radius-2xl)' }}>
-            <p className="text-[11px] font-mono uppercase tracking-wider mb-1.5" style={{ color: 'var(--accent)' }}>
-              Referral Program
+          <div className="aether-card p-6">
+            <p className="text-xs font-mono mb-1.5" style={{ color: 'var(--accent)' }}>
+              Referral program
             </p>
-            <h2 className="font-display text-lg font-semibold mb-1.5">+5,000,000 tokens per invite</h2>
+            <h2 className="font-display text-lg font-medium mb-1.5">+5,000,000 tokens per invite</h2>
             <p className="text-[13px] leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-              Share your personal referral code with a friend and both accounts get 5M bonus reserve tokens immediately.
+              Share your personal referral code with a teammate and both accounts receive 5M reserve tokens immediately.
             </p>
           </div>
-          <div className="aether-card p-6" style={{ borderRadius: 'var(--radius-2xl)' }}>
-            <p className="text-[11px] font-mono uppercase tracking-wider mb-1.5" style={{ color: 'var(--accent)' }}>
-              Pay-As-You-Go Wallet
+          <div className="aether-card p-6">
+            <p className="text-xs font-mono mb-1.5" style={{ color: 'var(--accent)' }}>
+              Pay-as-you-go wallet
             </p>
-            <h2 className="font-display text-lg font-semibold mb-1.5">$1 = 5,000,000 tokens</h2>
+            <h2 className="font-display text-lg font-medium mb-1.5">$1 = 5,000,000 tokens</h2>
             <p className="text-[13px] leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-              Top up your wallet so your apps keep running seamlessly whenever your daily or monthly plan allowance finishes.
+              Fund your USD wallet so production apps keep running when a daily or monthly allowance is reached.
             </p>
           </div>
         </section>
@@ -311,7 +289,7 @@ export default async function PricingPage() {
           <div className="max-w-2xl mb-8">
             <h2
               id="comparison-heading"
-              className="font-display text-2xl sm:text-3xl font-semibold tracking-tight mb-4"
+              className="font-display text-2xl sm:text-3xl font-medium tracking-[-0.02em] mb-4"
             >
               What each plan allows
             </h2>
@@ -322,20 +300,15 @@ export default async function PricingPage() {
           </div>
 
           <div
-            className="rounded-2xl border overflow-hidden"
-            style={{
-              borderColor: 'var(--border-color)',
-              background: 'var(--bg-surface)',
-              boxShadow:
-                '0 16px 40px -32px rgba(0, 0, 0, 0.4), inset 0 1px 0 0 color-mix(in srgb, var(--text-primary) 6%, transparent)',
-            }}
+            className="aether-card overflow-hidden"
+            style={{ background: 'var(--bg-surface)' }}
           >
             <div className="overflow-x-auto">
               <table className="w-full text-sm min-w-[560px]">
                 <thead>
-                  <tr style={{ background: 'var(--bg-sidebar)' }}>
+                  <tr style={{ background: 'var(--surface-raised)' }}>
                     <th
-                      className="text-left py-3.5 pl-5 pr-4 font-mono text-[10px] font-normal uppercase tracking-wider"
+                      className="text-left py-3.5 pl-5 pr-4 font-mono text-xs font-medium"
                       style={{ color: 'var(--text-muted)' }}
                     >
                       Allowance
@@ -343,7 +316,7 @@ export default async function PricingPage() {
                     {PLANS.map((plan) => (
                       <th
                         key={plan.id}
-                        className="py-3.5 px-4 font-mono text-[10px] font-normal uppercase tracking-wider text-right"
+                        className="py-3.5 px-4 font-mono text-xs font-medium text-right"
                         style={{
                           color: plan.featured ? 'var(--accent)' : 'var(--text-muted)',
                         }}
@@ -391,35 +364,29 @@ export default async function PricingPage() {
         {/* ---------------------------------------------------------- faq */}
         <section aria-labelledby="faq-heading" className="mt-20 sm:mt-24">
           <div className="max-w-2xl mb-8">
-            <p
-              className="text-[11px] font-mono uppercase tracking-wider mb-4"
-              style={{ color: 'var(--accent)' }}
-            >
-              FAQ
+            <p className="text-xs font-mono mb-4" style={{ color: 'var(--accent)' }}>
+              Frequently asked
             </p>
             <h2
               id="faq-heading"
-              className="font-display text-2xl sm:text-3xl font-semibold tracking-tight mb-4"
+              className="font-display text-2xl sm:text-3xl font-medium tracking-[-0.02em] mb-4"
             >
               What the numbers mean
             </h2>
           </div>
 
-          <div
-            className="rounded-2xl border px-5 sm:px-6"
-            style={{
-              borderColor: 'var(--border-color)',
-              background: 'var(--bg-surface)',
-              boxShadow:
-                '0 16px 40px -32px rgba(0, 0, 0, 0.4), inset 0 1px 0 0 color-mix(in srgb, var(--text-primary) 6%, transparent)',
-            }}
-          >
+          <div className="aether-card px-5 sm:px-6">
             {FAQ.map((item) => (
-              <details key={item.q} className="group border-b last:border-b-0" style={{ borderColor: 'var(--border-subtle)' }}>
+              <details
+                key={item.q}
+                className="group border-b last:border-b-0"
+                style={{ borderColor: 'var(--border-subtle)' }}
+              >
                 <summary className="flex items-start justify-between gap-5 py-4 cursor-pointer list-none [&::-webkit-details-marker]:hidden">
                   <span className="text-[14.5px] font-medium leading-relaxed">{item.q}</span>
                   <Plus
-                    className="w-4 h-4 shrink-0 mt-0.5 transition-transform duration-200 group-open:rotate-45"
+                    className="w-4 h-4 shrink-0 mt-0.5 transition-transform duration-150 group-open:rotate-45"
+                    strokeWidth={1.5}
                     style={{ color: 'var(--text-muted)' }}
                     aria-hidden="true"
                   />
@@ -437,15 +404,9 @@ export default async function PricingPage() {
 
         {/* ---------------------------------------------------------- cta */}
         <section className="mt-20 sm:mt-24">
-          <div
-            className="relative overflow-hidden rounded-2xl border p-8 sm:p-12"
-            style={{
-              borderColor: 'color-mix(in srgb, var(--accent) 22%, var(--border-color))',
-              background: 'linear-gradient(160deg, var(--accent-subtle), transparent 62%)',
-            }}
-          >
+          <div className="aether-card p-8 sm:p-12">
             <div className="max-w-xl">
-              <h2 className="font-display text-2xl sm:text-3xl font-semibold tracking-tight mb-4">
+              <h2 className="font-display text-2xl sm:text-3xl font-medium tracking-[-0.02em] mb-4">
                 Create a key and make one call
               </h2>
               <p
@@ -453,28 +414,16 @@ export default async function PricingPage() {
                 style={{ color: 'var(--text-secondary)' }}
               >
                 The free allowance is live the moment the account exists. A key
-                looks like <code className="font-mono text-[13.5px]">aether_live_…</code>{' '}
+                looks like <code className="font-mono text-[13.5px]">aether_live_...</code>{' '}
                 and you can revoke it from the dashboard whenever you want.
               </p>
 
               <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
-                <Link
-                  href="/login?mode=signup"
-                  className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl text-sm font-medium transition-all duration-200 hover:brightness-110"
-                  style={{
-                    background: 'var(--accent)',
-                    color: 'var(--accent-contrast)',
-                    boxShadow: '0 10px 28px -10px rgba(0, 102, 255, 0.75)',
-                  }}
-                >
+                <Link href="/login?mode=signup" className="btn btn-primary btn-lg">
                   Create a free account
-                  <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                  <ArrowRight className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
                 </Link>
-                <Link
-                  href="/docs"
-                  className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl border text-sm font-medium transition-all duration-200"
-                  style={{ borderColor: 'var(--border-color)', color: 'var(--text-primary)' }}
-                >
+                <Link href="/docs" className="btn btn-lg">
                   Read the API docs
                 </Link>
               </div>

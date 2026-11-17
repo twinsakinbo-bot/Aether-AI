@@ -47,7 +47,7 @@ function CodeBlock({
   return (
     <div className="relative my-3 rounded-xl border border-[var(--border-color)] bg-[#0d1117] text-[#c9d1d9] overflow-hidden font-mono text-xs">
       <div className="flex items-center justify-between px-3.5 py-1.5 bg-[#161b22] border-b border-[#30363d] text-[#8b949e] text-[11px] select-none">
-        <span className="font-semibold uppercase tracking-wider">{language || 'code'}</span>
+        <span className="font-medium font-mono">{language || 'code'}</span>
         <button
           type="button"
           onClick={onCopy}
@@ -56,12 +56,12 @@ function CodeBlock({
         >
           {copied ? (
             <>
-              <Check className="w-3.5 h-3.5 text-emerald-400" />
+              <Check className="w-3.5 h-3.5 text-emerald-400" strokeWidth={1.5} />
               <span className="text-emerald-400 font-sans">Copied</span>
             </>
           ) : (
             <>
-              <Copy className="w-3.5 h-3.5" />
+              <Copy className="w-3.5 h-3.5" strokeWidth={1.5} />
               <span className="font-sans">Copy</span>
             </>
           )}
@@ -80,8 +80,9 @@ export function Markdown({ content, streaming = false, dir = 'auto' }: MarkdownP
   if (!content && streaming) {
     return (
       <span
-        className="inline-block w-2 h-4 align-text-bottom animate-pulse"
+        className="inline-block w-1.5 h-4 align-text-bottom opacity-80"
         style={{ background: 'var(--accent)' }}
+        aria-hidden="true"
       />
     );
   }
@@ -131,8 +132,9 @@ export function Markdown({ content, streaming = false, dir = 'auto' }: MarkdownP
       </ReactMarkdown>
       {streaming && (
         <span
-          className="inline-block w-2 h-4 ml-1 align-text-bottom animate-pulse"
+          className="inline-block w-1.5 h-4 ml-1 align-text-bottom opacity-80"
           style={{ background: 'var(--accent)' }}
+          aria-hidden="true"
         />
       )}
     </div>

@@ -48,22 +48,18 @@ export default async function ModelsPage() {
     <GatewayShell width="full">
       <div className="pt-12 sm:pt-16 pb-20 sm:pb-24">
         <div className="max-w-2xl mb-10">
-          <p
-            className="text-[11px] font-mono uppercase tracking-wider mb-3"
-            style={{ color: 'var(--accent)' }}
-          >
+          <p className="text-xs font-mono mb-3" style={{ color: 'var(--accent)' }}>
             Model catalogue
           </p>
-          <h1 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight mb-4">
+          <h1 className="font-display text-3xl sm:text-4xl font-medium tracking-[-0.02em] mb-4">
             Every model, one list
           </h1>
           <p className="text-[15px] sm:text-base leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
             Pulled live from the model providers and collapsed so a model offered by
-            more than one of them appears once, under an id we own. Each one is published under an id we
-            own, so the id in your code stays valid even when the backend behind it
-            changes.
+            more than one of them appears once under a canonical ID we own. The ID
+            in your code stays valid even when the backend behind it changes.
           </p>
-          <p className="text-[12px] mt-4 font-mono" style={{ color: 'var(--text-muted)' }}>
+          <p className="text-xs mt-4 font-mono tabular-nums" style={{ color: 'var(--text-muted)' }}>
             {models.length} models · {free} free · 10M sign-up tokens + 1M / day
           </p>
         </div>

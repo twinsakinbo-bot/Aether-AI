@@ -147,15 +147,20 @@ export function ModelSquare({ models }: { models: ModelCardData[] }) {
       key={label}
       type="button"
       onClick={onClick}
-      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium transition-colors"
+      className={`h-8 inline-flex items-center gap-1.5 px-2.5 rounded-lg text-xs font-medium transition-colors duration-150 ${
+        active ? 'aether-row-active' : ''
+      }`}
       style={{
-        background: active ? 'var(--accent-subtle)' : 'var(--bg-surface)',
+        background: active ? 'var(--surface-raised)' : 'var(--bg-surface)',
         border: `1px solid ${active ? 'var(--border-strong)' : 'var(--border-color)'}`,
-        color: active ? 'var(--accent)' : 'var(--text-secondary)',
+        color: active ? 'var(--text-primary)' : 'var(--text-secondary)',
       }}
     >
       {label}
-      <span className="tabular-nums" style={{ color: active ? 'var(--accent)' : 'var(--text-muted)' }}>
+      <span
+        className="tabular-nums font-mono text-[11px]"
+        style={{ color: active ? 'var(--accent)' : 'var(--text-muted)' }}
+      >
         {count}
       </span>
     </button>
@@ -165,18 +170,19 @@ export function ModelSquare({ models }: { models: ModelCardData[] }) {
     <div className="flex flex-col lg:flex-row gap-8">
       {/* ------------------------------------------------------- filters */}
       <aside className="lg:w-64 lg:shrink-0">
-        <div className="lg:sticky lg:top-24 space-y-6">
+        <div className="lg:sticky lg:top-20 space-y-6">
           <div>
             <label
-              className="block text-[10px] font-mono uppercase tracking-wider mb-2"
-              style={{ color: 'var(--text-muted)' }}
+              className="block text-xs font-medium mb-2"
+              style={{ color: 'var(--text-secondary)' }}
               htmlFor="model-search"
             >
-              Search Models
+              Search models
             </label>
             <div className="relative">
               <Search
-                className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2"
+                className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2"
+                strokeWidth={1.5}
                 style={{ color: 'var(--text-muted)' }}
                 aria-hidden="true"
               />
@@ -185,8 +191,8 @@ export function ModelSquare({ models }: { models: ModelCardData[] }) {
                 type="search"
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
-                placeholder="Name, family or canonical id..."
-                className="w-full pl-8 pr-3 py-2 rounded-xl text-[12.5px] focus:outline-none transition-colors"
+                placeholder="Name, family, or canonical slug"
+                className="w-full h-9 pl-9 pr-3 rounded-lg text-[13px] focus:outline-none focus:border-[var(--accent)] transition-colors duration-150"
                 style={{
                   background: 'var(--bg-surface)',
                   border: '1px solid var(--border-color)',
@@ -197,21 +203,21 @@ export function ModelSquare({ models }: { models: ModelCardData[] }) {
           </div>
 
           <FilterGroup title="Groups" onClear={group ? () => setGroup(null) : undefined}>
-            {filterButton('All Groups', models.length, !group, () => setGroup(null))}
+            {filterButton('All groups', models.length, !group, () => setGroup(null))}
             {groups.map(([name, count]) =>
               filterButton(name, count, group === name, () => setGroup(group === name ? null : name))
             )}
           </FilterGroup>
 
-          <FilterGroup title="All Vendors" onClear={vendor ? () => setVendor(null) : undefined}>
-            {filterButton('All Vendors', models.length, !vendor, () => setVendor(null))}
+          <FilterGroup title="Vendors" onClear={vendor ? () => setVendor(null) : undefined}>
+            {filterButton('All vendors', models.length, !vendor, () => setVendor(null))}
             {vendors.map(([name, count]) =>
               filterButton(name, count, vendor === name, () => setVendor(vendor === name ? null : name))
             )}
           </FilterGroup>
 
-          <FilterGroup title="Model Tags" onClear={tag ? () => setTag(null) : undefined}>
-            {filterButton('All Tags', models.length, !tag, () => setTag(null))}
+          <FilterGroup title="Capabilities" onClear={tag ? () => setTag(null) : undefined}>
+            {filterButton('All capabilities', models.length, !tag, () => setTag(null))}
             {tags.map(([name, count]) =>
               filterButton(
                 CAPABILITY_LABELS[name] || name,
@@ -227,49 +233,38 @@ export function ModelSquare({ models }: { models: ModelCardData[] }) {
       {/* ---------------------------------------------------------- grid */}
       <div className="flex-1 min-w-0">
         <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
-          <p className="text-[11.5px] font-mono" style={{ color: 'var(--text-muted)' }}>
-            Showing <strong style={{ color: 'var(--text-primary)' }}>{visible.length}</strong> of {models.length} models
+          <p className="text-xs font-mono tabular-nums" style={{ color: 'var(--text-muted)' }}>
+            Showing <strong className="font-medium" style={{ color: 'var(--text-primary)' }}>{visible.length}</strong> of {models.length} models
           </p>
-          <span className="inline-flex items-center gap-1.5 text-[11px] font-mono" style={{ color: 'var(--success)' }}>
+          <span className="inline-flex items-center gap-1.5 text-xs font-mono" style={{ color: 'var(--text-secondary)' }}>
             <span className="w-1.5 h-1.5 rounded-full" style={{ background: 'var(--success)' }} />
             Pooled failover active
           </span>
         </div>
 
         {visible.length === 0 ? (
-          <div
-            className="rounded-2xl border p-10 text-center space-y-4"
-            style={{ borderColor: 'var(--border-color)', background: 'var(--bg-surface)' }}
-          >
+          <div className="aether-card p-10 text-center space-y-4">
             {models.length === 0 ? (
               <>
                 <p className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
-                  Model catalog is currently syncing or temporarily unavailable.
+                  Model catalogue is syncing or temporarily unavailable
                 </p>
                 <p className="text-xs max-w-md mx-auto leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-                  You can inspect live upstream health on the Status page or test built-in automatic routing in the Playground.
+                  You can inspect live gateway health on the Status page or test automatic routing in the Playground.
                 </p>
-                <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
-                  <Link
-                    href="/status"
-                    className="inline-flex items-center justify-center px-3.5 py-2 rounded-xl text-xs font-semibold transition-opacity hover:opacity-90"
-                    style={{ background: 'var(--accent)', color: 'var(--accent-contrast)' }}
-                  >
-                    Check Gateway Status
+                <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+                  <Link href="/status" className="btn btn-primary btn-sm">
+                    Check gateway status
                   </Link>
-                  <Link
-                    href="/playground"
-                    className="inline-flex items-center justify-center px-3.5 py-2 rounded-xl border text-xs font-medium transition-colors hover:bg-[var(--bg-main)]"
-                    style={{ borderColor: 'var(--border-color)', color: 'var(--text-primary)' }}
-                  >
-                    Open Playground
+                  <Link href="/playground" className="btn btn-sm">
+                    Open playground
                   </Link>
                 </div>
               </>
             ) : (
               <>
                 <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
-                  No model matches those filters.
+                  No model matches those filters
                 </p>
                 <button
                   type="button"
@@ -279,12 +274,7 @@ export function ModelSquare({ models }: { models: ModelCardData[] }) {
                     setVendor(null);
                     setTag(null);
                   }}
-                  className="inline-flex items-center justify-center px-3.5 py-2 rounded-xl border text-xs font-semibold transition-colors hover:border-[var(--accent)]"
-                  style={{
-                    borderColor: 'var(--border-strong)',
-                    background: 'var(--accent-subtle)',
-                    color: 'var(--accent)',
-                  }}
+                  className="btn btn-sm"
                 >
                   Clear all filters
                 </button>
@@ -292,50 +282,44 @@ export function ModelSquare({ models }: { models: ModelCardData[] }) {
             )}
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
             {visible.map((model) => (
               <article
                 key={model.slug}
-                className="aether-card aether-card-interactive content-auto p-4 sm:p-5 flex flex-col"
+                className="aether-card aether-card-interactive content-auto p-5 flex flex-col"
               >
                 {/* header */}
                 <div className="flex items-start gap-2.5 mb-3">
                   <VendorMark vendor={model.vendor} />
                   <div className="min-w-0 flex-1">
-                    <h2 className="text-[14px] font-semibold truncate leading-tight">{model.name}</h2>
-                    <p className="text-[11px] font-mono truncate mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                    <h2 className="text-[14px] font-medium truncate leading-tight">{model.name}</h2>
+                    <p className="text-xs font-mono truncate mt-0.5" style={{ color: 'var(--text-muted)' }}>
                       {model.slug}
                     </p>
                   </div>
                   <button
                     type="button"
                     onClick={() => void copy(model.slug)}
-                    className="shrink-0 p-1.5 rounded-lg border transition-colors hover:border-[var(--accent)]"
+                    className="shrink-0 p-1.5 rounded-lg border transition-colors duration-150 hover:border-[var(--border-strong)]"
                     style={{
                       color: copied === model.slug ? 'var(--success)' : 'var(--text-muted)',
                       borderColor: copied === model.slug ? 'var(--success)' : 'var(--border-color)',
-                      background: copied === model.slug ? 'var(--success-subtle)' : 'var(--bg-main)',
+                      background: 'var(--bg-main)',
                     }}
-                    aria-label={`Copy the id of ${model.name}`}
+                    aria-label={`Copy the ID of ${model.name}`}
                   >
                     {copied === model.slug ? (
-                      <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                      <Check className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
                     ) : (
-                      <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                      <Copy className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
                     )}
                   </button>
                 </div>
 
                 {/* price */}
-                <div className="mb-3 flex items-center gap-3 text-[12px] font-mono">
+                <div className="mb-3 flex items-center gap-3 text-xs font-mono tabular-nums">
                   {model.isFree ? (
-                    <span
-                      className="px-2 py-0.5 rounded font-semibold text-[11px]"
-                      style={{
-                        background: 'var(--success-subtle)',
-                        color: 'var(--success)',
-                      }}
-                    >
+                    <span style={{ color: 'var(--success)' }}>
                       Free tier ($0 / 1M)
                     </span>
                   ) : (
@@ -357,7 +341,7 @@ export function ModelSquare({ models }: { models: ModelCardData[] }) {
 
                 {/* description */}
                 <p
-                  className="text-[12px] leading-relaxed mb-4 line-clamp-2"
+                  className="text-xs leading-relaxed mb-4 line-clamp-2"
                   style={{ color: 'var(--text-secondary)' }}
                 >
                   {model.description?.trim() || `${model.vendor} ${model.group} model routed via Aether gateway.`}
@@ -366,7 +350,7 @@ export function ModelSquare({ models }: { models: ModelCardData[] }) {
                 {/* capabilities */}
                 <div className="flex flex-wrap gap-1.5 mb-4">
                   <span
-                    className="text-[10px] font-mono px-2 py-0.5 rounded border"
+                    className="text-[11px] font-mono px-2 py-0.5 rounded-md border"
                     style={{ color: 'var(--text-secondary)', borderColor: 'var(--border-color)' }}
                   >
                     {formatContext(model.contextWindow)} ctx
@@ -376,7 +360,7 @@ export function ModelSquare({ models }: { models: ModelCardData[] }) {
                     .map((capability) => (
                       <span
                         key={capability}
-                        className="text-[10px] font-mono px-2 py-0.5 rounded border"
+                        className="text-[11px] font-mono px-2 py-0.5 rounded-md border"
                         style={{ color: 'var(--text-muted)', borderColor: 'var(--border-color)' }}
                       >
                         {CAPABILITY_LABELS[capability] || capability}
@@ -389,7 +373,7 @@ export function ModelSquare({ models }: { models: ModelCardData[] }) {
                   className="mt-auto pt-3 flex items-center justify-between gap-3"
                   style={{ borderTop: '1px solid var(--border-subtle)' }}
                 >
-                  <div className="flex items-center gap-2.5 text-[11px] font-mono" style={{ color: 'var(--text-muted)' }}>
+                  <div className="flex items-center gap-2.5 text-xs font-mono tabular-nums" style={{ color: 'var(--text-muted)' }}>
                     <span>
                       {model.latencyMs === null ? 'Healthy' : `${model.latencyMs}ms`}
                     </span>
@@ -397,7 +381,7 @@ export function ModelSquare({ models }: { models: ModelCardData[] }) {
                   </div>
                   <Link
                     href={`/models/${model.slug}`}
-                    className="inline-flex items-center gap-1 text-[11.5px] font-mono font-medium whitespace-nowrap transition-opacity hover:opacity-80"
+                    className="inline-flex items-center gap-1 text-xs font-mono font-medium whitespace-nowrap transition-opacity duration-150 hover:opacity-80"
                     style={{ color: 'var(--accent)' }}
                   >
                     Inspect
@@ -425,17 +409,17 @@ function FilterGroup({
   return (
     <div>
       <div className="flex items-center justify-between mb-2">
-        <h3 className="text-[10px] font-mono uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
+        <h3 className="text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
           {title}
         </h3>
         {onClear && (
           <button
             type="button"
             onClick={onClear}
-            className="text-[10px] font-mono transition-colors hover:text-[var(--text-primary)]"
+            className="text-xs font-mono transition-colors duration-150 hover:text-[var(--text-primary)]"
             style={{ color: 'var(--accent)' }}
           >
-            reset
+            Reset
           </button>
         )}
       </div>

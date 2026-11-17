@@ -217,16 +217,16 @@ export default function PrivacyPage() {
     <article>
       <header className="mb-12">
         <p
-          className="text-[11px] font-mono uppercase tracking-wider mb-3"
+          className="text-xs font-medium mb-3"
           style={{ color: 'var(--accent)' }}
         >
           Legal
         </p>
-        <h1 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight mb-3">
+        <h1 className="font-display text-3xl sm:text-4xl font-medium tracking-[-0.02em] mb-3">
           Privacy Policy
         </h1>
         <p
-          className="text-[12px] font-mono uppercase tracking-wider"
+          className="text-xs font-mono"
           style={{ color: 'var(--text-muted)' }}
         >
           Last updated {UPDATED}
@@ -236,7 +236,7 @@ export default function PrivacyPage() {
       <div className="space-y-10">
         {SECTIONS.map((section) => (
           <section key={section.title}>
-            <h2 className="font-display text-[17px] font-semibold tracking-tight mb-3">
+            <h2 className="font-display text-[17px] font-medium tracking-[-0.015em] mb-3">
               {section.title}
             </h2>
             <div

@@ -40,9 +40,9 @@ export function AdminDenied({ email }: { email: string | null }) {
           className="inline-flex items-center justify-center w-10 h-10 rounded-xl mb-4"
           style={{ background: 'var(--accent-subtle)', color: 'var(--accent)' }}
         >
-          <ShieldAlert className="w-5 h-5" aria-hidden="true" />
+          <ShieldAlert className="w-5 h-5" strokeWidth={1.5} aria-hidden="true" />
         </span>
-        <h1 className="font-display text-xl font-semibold tracking-tight mb-2">
+        <h1 className="font-display text-xl font-medium tracking-[-0.015em] mb-2">
           Admin access required
         </h1>
         <p className="text-sm leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
@@ -61,7 +61,7 @@ export function AdminDenied({ email }: { email: string | null }) {
             className={buttonPrimaryClass}
             style={{ background: 'var(--accent)', color: 'var(--accent-contrast)' }}
           >
-            {busy ? 'Signing out...' : 'Sign out'}
+            {busy ? 'Signing out' : 'Sign out'}
           </button>
           <Link href="/login?next=/admin" className={buttonGhostClass}>
             Sign in as another account

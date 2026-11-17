@@ -13,7 +13,7 @@ export const inputClass =
 export const labelClass = 'block text-[11px] font-medium mb-1.5 text-[var(--text-secondary)]';
 
 export const buttonPrimaryClass =
-  'inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition-all duration-200 hover:brightness-110 disabled:opacity-60';
+  'inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition-colors hover:opacity-90 disabled:opacity-60';
 
 export const buttonGhostClass =
   'inline-flex items-center justify-center gap-2 rounded-lg border border-[var(--border-color)] px-3.5 py-2 text-sm font-medium text-[var(--text-primary)] transition-colors hover:bg-[var(--accent-subtle)] disabled:opacity-60';
@@ -30,7 +30,7 @@ export function SectionTitle({
   return (
     <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
       <div>
-        <h2 className="font-display text-lg font-semibold tracking-tight">{children}</h2>
+        <h2 className="font-display text-lg font-medium tracking-[-0.015em]">{children}</h2>
         {hint ? (
           <p className="text-xs mt-1 leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
             {hint}
@@ -56,12 +56,12 @@ export function StatCard({
   return (
     <div className={`aether-card p-4 sm:p-5 ${className}`}>
       <p
-        className="text-[10px] font-mono uppercase tracking-wider"
+        className="text-xs font-medium"
         style={{ color: 'var(--text-muted)' }}
       >
         {label}
       </p>
-      <p className="font-display text-2xl font-semibold tabular-nums mt-2">{value}</p>
+      <p className="font-display text-2xl font-medium tabular-nums mt-2">{value}</p>
       {hint ? (
         <p className="text-[11px] mt-1 leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
           {hint}
@@ -224,7 +224,7 @@ export function EmptyState({
       className="rounded-2xl border p-8 sm:p-10 text-center"
       style={{ borderColor: 'var(--border-color)', background: 'var(--bg-surface)' }}
     >
-      <h3 className="font-display text-base font-semibold mb-2">{title}</h3>
+      <h3 className="font-display text-base font-medium mb-2">{title}</h3>
       <p
         className="text-sm max-w-md mx-auto leading-relaxed"
         style={{ color: 'var(--text-secondary)' }}

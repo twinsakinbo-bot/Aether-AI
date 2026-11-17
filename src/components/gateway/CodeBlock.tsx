@@ -66,12 +66,12 @@ export function CodeBlock({
         >
           {copied ? (
             <>
-              <Check className="w-3 h-3" aria-hidden="true" />
+              <Check className="w-3 h-3" strokeWidth={1.5} aria-hidden="true" />
               Copied
             </>
           ) : (
             <>
-              <Copy className="w-3 h-3" aria-hidden="true" />
+              <Copy className="w-3 h-3" strokeWidth={1.5} aria-hidden="true" />
               Copy
             </>
           )}

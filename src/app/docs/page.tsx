@@ -7,7 +7,6 @@ import {
   Layers,
   AlertCircle,
   Gauge,
-  Sparkles,
   Code2,
   Cpu,
   CheckCircle2,
@@ -24,36 +23,36 @@ export const metadata = {
 
 const NAV_GROUPS = [
   {
-    category: 'GETTING STARTED',
+    category: 'Getting started',
     items: [
-      { id: 'quickstart', label: 'Quickstart & SDKs', icon: Sparkles },
+      { id: 'quickstart', label: 'Quickstart & SDKs', icon: Terminal },
       { id: 'authentication', label: 'Authentication', icon: KeyRound },
-      { id: 'base-url', label: 'Base URL & Wire Formats', icon: Terminal },
+      { id: 'base-url', label: 'Base URL & wire formats', icon: Terminal },
     ],
   },
   {
-    category: 'TEXT & REASONING',
+    category: 'Text & reasoning',
     items: [
-      { id: 'chat', label: 'Chat Completions', icon: Layers, badge: 'POST' },
-      { id: 'messages', label: 'Anthropic Messages', icon: Layers, badge: 'POST' },
-      { id: 'models', label: 'List Models', icon: BookOpen, badge: 'GET' },
-      { id: 'streaming', label: 'Server-Sent Streaming', icon: Code2 },
+      { id: 'chat', label: 'Chat completions', icon: Layers, badge: 'POST' },
+      { id: 'messages', label: 'Anthropic messages', icon: Layers, badge: 'POST' },
+      { id: 'models', label: 'List models', icon: BookOpen, badge: 'GET' },
+      { id: 'streaming', label: 'Server-sent streaming', icon: Code2 },
     ],
   },
   {
-    category: 'MULTIMODAL API',
+    category: 'Multimodal API',
     items: [
-      { id: 'images', label: 'Image Generation', icon: BookOpen, badge: 'POST' },
-      { id: 'audio', label: 'Speech & Transcription', icon: Terminal, badge: 'POST' },
-      { id: 'video', label: 'Video Generation', icon: Cpu, badge: 'POST' },
+      { id: 'images', label: 'Image generation', icon: BookOpen, badge: 'POST' },
+      { id: 'audio', label: 'Speech & transcription', icon: Terminal, badge: 'POST' },
+      { id: 'video', label: 'Video generation', icon: Cpu, badge: 'POST' },
     ],
   },
   {
-    category: 'ROUTING & RELIABILITY',
+    category: 'Routing & reliability',
     items: [
-      { id: 'auto', label: 'Auto Routing & Failover', icon: Gauge },
-      { id: 'errors', label: 'Status Codes & Errors', icon: AlertCircle },
-      { id: 'limits', label: 'Quotas & Rate Limits', icon: CheckCircle2 },
+      { id: 'auto', label: 'Auto routing & failover', icon: Gauge },
+      { id: 'errors', label: 'Status codes & errors', icon: AlertCircle },
+      { id: 'limits', label: 'Quotas & rate limits', icon: CheckCircle2 },
     ],
   },
 ];
@@ -86,7 +85,7 @@ client = OpenAI(
 
 chat = client.chat.completions.create(
     model="aether-llama-3-3-70b",
-    messages=[{"role": "user", "content": "Hello from Python!"}],
+    messages=[{"role": "user", "content": "Hello from Python"}],
 )`;
 
   const claudeCodeEnv = `export ANTHROPIC_BASE_URL="${siteUrl}/api/v1"
@@ -227,118 +226,92 @@ data: [DONE]`;
 
   return (
     <GatewayShell width="wide">
-      <div className="py-10 sm:py-16">
-        {/* Top Developer Hub Header */}
-        <div
-          className="rounded-3xl border p-6 sm:p-10 mb-10"
-          style={{
-            borderColor: 'color-mix(in srgb, var(--accent) 28%, var(--border-color))',
-            background:
-              'radial-gradient(900px circle at 95% 0%, var(--accent-subtle), transparent 65%), var(--bg-surface)',
-          }}
-        >
-          <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
-            <div>
-              <div
-                className="inline-flex items-center gap-2 px-3 py-1 rounded-full border text-[11px] font-mono uppercase tracking-wider mb-3.5"
-                style={{
-                  borderColor: 'color-mix(in srgb, var(--accent) 35%, var(--border-color))',
-                  background: 'var(--accent-subtle)',
-                  color: 'var(--accent)',
-                }}
-              >
-                <BookOpen className="w-3.5 h-3.5" aria-hidden="true" />
-                Developer Reference · v1 Wire Contract
-              </div>
-              <h1 className="font-display text-3xl sm:text-5xl font-semibold tracking-tight leading-[1.06]">
-                Aether Gateway Docs
-              </h1>
-              <p
-                className="text-sm sm:text-base leading-relaxed mt-3 max-w-[66ch]"
-                style={{ color: 'var(--text-secondary)' }}
-              >
-                One unified gateway speaking both standard wire formats the AI ecosystem runs on. Point any OpenAI SDK at{' '}
-                <code className="font-mono text-[13px] px-1.5 py-0.5 rounded" style={{ background: 'var(--bg-main)', color: 'var(--accent)' }}>
-                  /api/v1/chat/completions
-                </code>{' '}
-                or any Anthropic client at{' '}
-                <code className="font-mono text-[13px] px-1.5 py-0.5 rounded" style={{ background: 'var(--bg-main)', color: 'var(--accent)' }}>
-                  /api/v1/messages
-                </code>{' '}
-                and get instant multi-provider failover, unified token metering, and multimodal generation.
-              </p>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-              <Link
-                href="/dashboard/api-keys"
-                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-semibold transition-opacity hover:opacity-90"
-                style={{ background: 'var(--accent)', color: 'var(--accent-contrast)' }}
-              >
-                Get API Key
-                <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
-              </Link>
-              <Link
-                href="/playground"
-                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border text-xs font-semibold transition-colors hover:bg-[var(--accent-subtle)]"
-                style={{ borderColor: 'var(--border-color)', color: 'var(--text-primary)' }}
-              >
-                Open Playground
-              </Link>
-            </div>
+      <div className="pt-12 sm:pt-16 pb-24 sm:pb-32">
+        {/* Top Header */}
+        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 mb-10 pb-8 border-b" style={{ borderColor: 'var(--border-color)' }}>
+          <div>
+            <p className="text-xs font-mono mb-3" style={{ color: 'var(--accent)' }}>
+              Developer reference · v1 wire contract
+            </p>
+            <h1 className="font-display text-3xl sm:text-4xl font-medium tracking-[-0.02em] leading-[1.08]">
+              Aether gateway docs
+            </h1>
+            <p
+              className="text-[15px] leading-relaxed mt-3 max-w-[66ch]"
+              style={{ color: 'var(--text-secondary)' }}
+            >
+              One unified gateway speaking both wire formats the AI ecosystem runs on. Point any OpenAI SDK at{' '}
+              <code className="font-mono text-[13px] px-1.5 py-0.5 rounded" style={{ background: 'var(--surface-raised)', color: 'var(--text-primary)' }}>
+                /api/v1/chat/completions
+              </code>{' '}
+              or any Anthropic client at{' '}
+              <code className="font-mono text-[13px] px-1.5 py-0.5 rounded" style={{ background: 'var(--surface-raised)', color: 'var(--text-primary)' }}>
+                /api/v1/messages
+              </code>{' '}
+              with multi-provider failover, unified token metering, and multimodal endpoints.
+            </p>
           </div>
 
-          {/* Mobile Horizontal Jump Bar */}
-          <div className="flex lg:hidden items-center gap-2 overflow-x-auto no-scrollbar mt-6 pt-4" style={{ borderTop: '1px solid var(--border-subtle)' }}>
-            {NAV_GROUPS.flatMap((g) => g.items).map((item) => (
-              <a
-                key={item.id}
-                href={`#${item.id}`}
-                className="px-3 py-1.5 rounded-lg border text-xs font-mono whitespace-nowrap shrink-0 transition-colors hover:bg-[var(--accent-subtle)]"
-                style={{ borderColor: 'var(--border-color)', background: 'var(--bg-main)', color: 'var(--text-secondary)' }}
-              >
-                {item.label}
-              </a>
-            ))}
+          <div className="flex flex-wrap items-center gap-3 shrink-0">
+            <Link href="/playground" className="btn btn-sm">
+              Open playground
+            </Link>
+            <Link href="/dashboard/api-keys" className="btn btn-primary btn-sm">
+              Get API key
+              <ArrowRight className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
+            </Link>
           </div>
         </div>
 
-        <div className="grid lg:grid-cols-[250px_1fr] gap-10 lg:gap-12">
-          {/* Sticky Categorized Left Sidebar (Mintlify / xKiro Docs style) */}
-          <aside aria-label="Documentation sections" className="hidden lg:block lg:sticky lg:top-24 lg:self-start">
-            <div
-              className="rounded-2xl border p-4 space-y-6"
-              style={{ borderColor: 'var(--border-color)', background: 'var(--bg-surface)' }}
+        {/* Mobile Horizontal Jump Bar */}
+        <div className="flex lg:hidden items-center gap-2 overflow-x-auto no-scrollbar mb-8">
+          {NAV_GROUPS.flatMap((g) => g.items).map((item) => (
+            <a
+              key={item.id}
+              href={`#${item.id}`}
+              className="h-8 inline-flex items-center px-3 rounded-lg border text-xs font-mono whitespace-nowrap shrink-0 transition-colors duration-150 hover:bg-[var(--surface-raised)]"
+              style={{ borderColor: 'var(--border-color)', background: 'var(--bg-surface)', color: 'var(--text-secondary)' }}
             >
-              {NAV_GROUPS.map((group) => (
-                <div key={group.category}>
+              {item.label}
+            </a>
+          ))}
+        </div>
+
+        <div className="grid lg:grid-cols-[248px_1fr] gap-10 lg:gap-12">
+          {/* Sticky Categorized Left Sidebar */}
+          <aside aria-label="Documentation sections" className="hidden lg:block lg:sticky lg:top-20 lg:self-start">
+            <div className="aether-card p-4">
+              {NAV_GROUPS.map((group, groupIndex) => (
+                <div key={group.category} className={groupIndex > 0 ? 'mt-6' : ''}>
                   <p
-                    className="px-2.5 text-[10px] font-mono font-semibold uppercase tracking-widest mb-2"
+                    className="px-2.5 text-xs font-medium mb-2"
                     style={{ color: 'var(--text-muted)' }}
                   >
                     {group.category}
                   </p>
-                  <ul className="space-y-0.5">
+                  <ul className="space-y-1">
                     {group.items.map((section) => {
                       const Icon = section.icon;
                       return (
                         <li key={section.id}>
                           <a
                             href={`#${section.id}`}
-                            className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-[13px] font-medium transition-colors hover:bg-[var(--bg-main)]"
+                            className="h-9 flex items-center justify-between gap-2 px-2.5 rounded-lg text-[13px] transition-colors duration-150 hover:bg-[var(--surface-raised)] hover:text-[var(--text-primary)]"
                             style={{ color: 'var(--text-secondary)' }}
                           >
-                            <span className="flex items-center gap-2 truncate">
-                              <Icon className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--accent)' }} aria-hidden="true" />
+                            <span className="flex items-center gap-2.5 truncate">
+                              <Icon
+                                className="w-4 h-4 shrink-0"
+                                strokeWidth={1.5}
+                                style={{ color: 'var(--text-muted)' }}
+                                aria-hidden="true"
+                              />
                               <span className="truncate">{section.label}</span>
                             </span>
                             {section.badge && (
                               <span
-                                className="text-[9px] font-mono font-semibold px-1.5 py-0.5 rounded shrink-0"
-                                style={{
-                                  background: section.badge === 'POST' ? 'var(--accent-subtle)' : 'var(--success-subtle)',
-                                  color: section.badge === 'POST' ? 'var(--accent)' : 'var(--success)',
-                                }}
+                                className="text-[11px] font-mono shrink-0"
+                                style={{ color: 'var(--text-muted)' }}
                               >
                                 {section.badge}
                               </span>
@@ -352,35 +325,34 @@ data: [DONE]`;
               ))}
 
               <div
-                className="rounded-xl border p-3.5"
+                className="mt-6 rounded-xl border p-3.5"
                 style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-main)' }}
               >
                 <p className="text-xs font-medium mb-1" style={{ color: 'var(--text-primary)' }}>
-                  Need +50M Free Tokens?
+                  Bonus token reserve
                 </p>
-                <p className="text-[11px] leading-relaxed mb-2.5" style={{ color: 'var(--text-muted)' }}>
-                  Verify your Telegram handle in Rewards to unlock 50M non-expiring bonus tokens immediately.
+                <p className="text-xs leading-relaxed mb-2.5" style={{ color: 'var(--text-muted)' }}>
+                  Verify your Telegram handle in Rewards for 50M non-expiring bonus tokens.
                 </p>
                 <Link
                   href="/dashboard/rewards"
-                  className="inline-flex items-center gap-1 text-xs font-semibold"
+                  className="inline-flex items-center gap-1 text-xs font-medium transition-colors duration-150 hover:opacity-80"
                   style={{ color: 'var(--accent)' }}
                 >
-                  Claim in Rewards
-                  <ArrowRight className="w-3 h-3" aria-hidden="true" />
+                  Open rewards
+                  <ArrowRight className="w-3.5 h-3.5" strokeWidth={1.5} aria-hidden="true" />
                 </Link>
               </div>
             </div>
           </aside>
 
           {/* Main Documentation Content */}
-          <div className="min-w-0 space-y-12">
-            {/* Quickstart & SDKs */}
+          <div className="min-w-0 space-y-8">
             <Section
               id="quickstart"
-              eyebrow="GETTING STARTED"
-              title="Quickstart & SDK Integration"
-              icon={Sparkles}
+              eyebrow="Getting started"
+              title="Quickstart & SDK integration"
+              icon={Terminal}
             >
               <p>
                 Aether is a drop-in replacement for both OpenAI and Anthropic SDKs. Swap your base URL and API key. Your existing prompts, tool definitions, and streaming handlers work without changing application logic.
@@ -388,73 +360,71 @@ data: [DONE]`;
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 my-4">
                 <div
-                  className="rounded-2xl border p-4"
-                  style={{ borderColor: 'var(--border-color)', background: 'var(--bg-surface)' }}
+                  className="rounded-xl border p-4"
+                  style={{ borderColor: 'var(--border-color)', background: 'var(--bg-main)' }}
                 >
-                  <div className="text-xs font-mono uppercase tracking-wider mb-1" style={{ color: 'var(--accent)' }}>
+                  <div className="text-xs font-mono mb-1" style={{ color: 'var(--accent)' }}>
                     01 · TypeScript / Node.js
                   </div>
                   <p className="text-xs mb-3" style={{ color: 'var(--text-muted)' }}>
-                    Works with the official <code className="font-mono">openai</code> npm package &amp; standard TypeScript SDKs.
+                    Works with the official <code className="font-mono">openai</code> npm package and TypeScript SDKs.
                   </p>
                   <CodeBlock code={authNode} language="javascript" label="TypeScript" />
                 </div>
 
                 <div
-                  className="rounded-2xl border p-4"
-                  style={{ borderColor: 'var(--border-color)', background: 'var(--bg-surface)' }}
+                  className="rounded-xl border p-4"
+                  style={{ borderColor: 'var(--border-color)', background: 'var(--bg-main)' }}
                 >
-                  <div className="text-xs font-mono uppercase tracking-wider mb-1" style={{ color: 'var(--accent)' }}>
+                  <div className="text-xs font-mono mb-1" style={{ color: 'var(--accent)' }}>
                     02 · Python SDK
                   </div>
                   <p className="text-xs mb-3" style={{ color: 'var(--text-muted)' }}>
-                    Works with <code className="font-mono">pip install openai</code> or LangChain / LlamaIndex.
+                    Works with <code className="font-mono">pip install openai</code>, LangChain, or LlamaIndex.
                   </p>
                   <CodeBlock code={authPython} language="python" label="Python" />
                 </div>
               </div>
 
               <div
-                className="rounded-2xl border p-4"
-                style={{ borderColor: 'var(--border-color)', background: 'var(--bg-surface)' }}
+                className="rounded-xl border p-4"
+                style={{ borderColor: 'var(--border-color)', background: 'var(--bg-main)' }}
               >
-                <div className="text-xs font-mono uppercase tracking-wider mb-1" style={{ color: 'var(--accent)' }}>
-                  03 · Claude Code / Anthropic CLI & IDE Tools
+                <div className="text-xs font-mono mb-1" style={{ color: 'var(--accent)' }}>
+                  03 · Anthropic CLI and IDE tools
                 </div>
                 <p className="text-xs mb-3" style={{ color: 'var(--text-muted)' }}>
-                  Point Anthropic-native tools directly at our <code className="font-mono">/api/v1/messages</code> wire adapter:
+                  Point Anthropic-native clients directly at the <code className="font-mono">/api/v1/messages</code> wire adapter:
                 </p>
-                <CodeBlock code={claudeCodeEnv} language="bash" label="Shell Environment" />
+                <CodeBlock code={claudeCodeEnv} language="bash" label="Shell environment" />
               </div>
             </Section>
 
-            {/* Authentication */}
             <Section
               id="authentication"
-              eyebrow="SECURITY"
+              eyebrow="Security"
               title="Authentication"
               icon={KeyRound}
             >
               <p>
                 Every gateway request requires an API key created in your{' '}
                 <Link href="/dashboard/api-keys" className="underline" style={{ color: 'var(--accent)' }}>
-                  Dashboard → API Keys
+                  Dashboard API keys
                 </Link>{' '}
-                tab. Keys are prefixed with <code className="font-mono text-[13px]">aether_live_</code>.
+                page. Keys use the prefix <code className="font-mono text-[13px]">aether_live_</code>.
               </p>
               <p>
-                For security, only the SHA-256 hash of your secret is persisted in our database. Pass your key via either{' '}
+                Only the SHA-256 hash of your secret is stored. Pass your key via either{' '}
                 <code className="font-mono text-[13px]">Authorization: Bearer aether_live_...</code> or{' '}
                 <code className="font-mono text-[13px]">x-api-key: aether_live_...</code>.
               </p>
-              <CodeBlock code={authCurl} language="bash" label="Verify API Key" />
+              <CodeBlock code={authCurl} language="bash" label="Verify API key" />
             </Section>
 
-            {/* Base URL */}
             <Section
               id="base-url"
-              eyebrow="CONFIGURATION"
-              title="Base URL & Wire Formats"
+              eyebrow="Configuration"
+              title="Base URL & wire formats"
               icon={Terminal}
             >
               <p>
@@ -466,26 +436,25 @@ data: [DONE]`;
                 label=".env"
               />
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2">
-                <div className="rounded-xl border p-3.5" style={{ borderColor: 'var(--border-color)', background: 'var(--bg-surface)' }}>
-                  <div className="font-mono text-xs font-semibold" style={{ color: 'var(--accent)' }}>POST /chat/completions</div>
+                <div className="rounded-xl border p-4" style={{ borderColor: 'var(--border-color)', background: 'var(--bg-main)' }}>
+                  <div className="font-mono text-xs font-medium" style={{ color: 'var(--accent)' }}>POST /chat/completions</div>
                   <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>OpenAI Chat Completions wire format (streaming, tools, vision).</p>
                 </div>
-                <div className="rounded-xl border p-3.5" style={{ borderColor: 'var(--border-color)', background: 'var(--bg-surface)' }}>
-                  <div className="font-mono text-xs font-semibold" style={{ color: 'var(--accent)' }}>POST /messages</div>
+                <div className="rounded-xl border p-4" style={{ borderColor: 'var(--border-color)', background: 'var(--bg-main)' }}>
+                  <div className="font-mono text-xs font-medium" style={{ color: 'var(--accent)' }}>POST /messages</div>
                   <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>Anthropic Messages v1 wire format (system blocks, base64 images).</p>
                 </div>
-                <div className="rounded-xl border p-3.5" style={{ borderColor: 'var(--border-color)', background: 'var(--bg-surface)' }}>
-                  <div className="font-mono text-xs font-semibold" style={{ color: 'var(--accent)' }}>GET /models</div>
-                  <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>Live deduplicated catalog with pricing, context windows & capabilities.</p>
+                <div className="rounded-xl border p-4" style={{ borderColor: 'var(--border-color)', background: 'var(--bg-main)' }}>
+                  <div className="font-mono text-xs font-medium" style={{ color: 'var(--accent)' }}>GET /models</div>
+                  <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>Live deduplicated catalogue with pricing, context windows, and capabilities.</p>
                 </div>
               </div>
             </Section>
 
-            {/* Chat Completions */}
             <Section
               id="chat"
-              eyebrow="TEXT & REASONING"
-              title="Chat Completions"
+              eyebrow="Text & reasoning"
+              title="Chat completions"
               icon={Layers}
               method="POST"
               endpoint="/api/v1/chat/completions"
@@ -496,18 +465,17 @@ data: [DONE]`;
                 <code className="font-mono text-[13px]">max_tokens</code>, <code className="font-mono text-[13px]">stream</code>, and{' '}
                 <code className="font-mono text-[13px]">tools</code>.
               </p>
-              <CodeBlock code={chatCurl} language="bash" label="cURL Request" />
-              <CodeBlock code={chatResponse} language="json" label="200 OK Response" />
+              <CodeBlock code={chatCurl} language="bash" label="cURL request" />
+              <CodeBlock code={chatResponse} language="json" label="200 OK response" />
               <p>
                 When automatic failover substitutes a backup model of the same capability tier, the response includes the header{' '}
-                <code className="font-mono text-[13px]">x-aether-substitute: 1</code> so your observability pipeline knows a fallback occurred.
+                <code className="font-mono text-[13px]">x-aether-substitute: 1</code>.
               </p>
             </Section>
 
-            {/* Anthropic Messages */}
             <Section
               id="messages"
-              eyebrow="TEXT & REASONING"
+              eyebrow="Text & reasoning"
               title="Anthropic Messages API"
               icon={Layers}
               method="POST"
@@ -517,15 +485,14 @@ data: [DONE]`;
                 Native Anthropic Messages protocol support. Send your key in <code className="font-mono text-[13px]">x-api-key</code> or{' '}
                 <code className="font-mono text-[13px]">Authorization: Bearer</code>. Supports system prompts, multi-turn messages, image content blocks, and SSE streaming.
               </p>
-              <CodeBlock code={messagesCurl} language="bash" label="cURL Request" />
-              <CodeBlock code={messagesResponse} language="json" label="200 OK Response" />
+              <CodeBlock code={messagesCurl} language="bash" label="cURL request" />
+              <CodeBlock code={messagesResponse} language="json" label="200 OK response" />
             </Section>
 
-            {/* Models */}
             <Section
               id="models"
-              eyebrow="CATALOG DISCOVERY"
-              title="Models Catalog"
+              eyebrow="Catalogue discovery"
+              title="Models catalogue"
               icon={BookOpen}
               method="GET"
               endpoint="/api/v1/models"
@@ -559,25 +526,23 @@ data: [DONE]`;
               />
             </Section>
 
-            {/* Streaming */}
             <Section
               id="streaming"
-              eyebrow="REAL-TIME EVENTS"
-              title="Server-Sent Streaming"
+              eyebrow="Real-time events"
+              title="Server-sent streaming"
               icon={Code2}
             >
               <p>
-                Pass <code className="font-mono text-[13px]">"stream": true</code> to receive low-latency token deltas over Server-Sent Events (<code className="font-mono text-[13px]">text/event-stream</code>), terminating with <code className="font-mono text-[13px]">data: [DONE]</code>.
+                Pass <code className="font-mono text-[13px]">&quot;stream&quot;: true</code> to receive low-latency token deltas over Server-Sent Events (<code className="font-mono text-[13px]">text/event-stream</code>), terminating with <code className="font-mono text-[13px]">data: [DONE]</code>.
               </p>
-              <CodeBlock code={streamCurl} language="bash" label="Streaming Request" />
-              <CodeBlock code={streamOutput} language="text" label="SSE Event Stream" />
+              <CodeBlock code={streamCurl} language="bash" label="Streaming request" />
+              <CodeBlock code={streamOutput} language="text" label="SSE event stream" />
             </Section>
 
-            {/* Images */}
             <Section
               id="images"
-              eyebrow="MULTIMODAL API"
-              title="Image Generation"
+              eyebrow="Multimodal API"
+              title="Image generation"
               icon={BookOpen}
               method="POST"
               endpoint="/api/v1/images/generations"
@@ -585,31 +550,29 @@ data: [DONE]`;
               <p>
                 Generate high-resolution images with <code className="font-mono text-[13px]">model</code>, <code className="font-mono text-[13px]">prompt</code>, <code className="font-mono text-[13px]">n</code> (1–4), and <code className="font-mono text-[13px]">size</code>. Returns base64-encoded PNG/WebP payloads in <code className="font-mono text-[13px]">data[].b64_json</code>.
               </p>
-              <CodeBlock code={imageCurl} language="bash" label="Image Generation Request" />
-              <CodeBlock code={imageResponse} language="json" label="Image Generation Response" />
+              <CodeBlock code={imageCurl} language="bash" label="Image generation request" />
+              <CodeBlock code={imageResponse} language="json" label="Image generation response" />
             </Section>
 
-            {/* Audio */}
             <Section
               id="audio"
-              eyebrow="MULTIMODAL API"
-              title="Audio Speech & Transcription"
+              eyebrow="Multimodal API"
+              title="Audio speech & transcription"
               icon={Terminal}
               method="POST"
               endpoint="/api/v1/audio/speech & /transcriptions"
             >
               <p>
-                Synthesize natural speech with <code className="font-mono text-[13px]">POST /api/v1/audio/speech</code> (supports mp3, opus, aac, flac, wav, pcm) or transcribe audio files with <code className="font-mono text-[13px]">POST /api/v1/audio/transcriptions</code>.
+                Synthesize speech with <code className="font-mono text-[13px]">POST /api/v1/audio/speech</code> (mp3, opus, aac, flac, wav, pcm) or transcribe audio files with <code className="font-mono text-[13px]">POST /api/v1/audio/transcriptions</code>.
               </p>
-              <CodeBlock code={speechCurl} language="bash" label="Text-to-Speech" />
-              <CodeBlock code={transcribeCurl} language="bash" label="Audio Transcription" />
+              <CodeBlock code={speechCurl} language="bash" label="Text-to-speech" />
+              <CodeBlock code={transcribeCurl} language="bash" label="Audio transcription" />
             </Section>
 
-            {/* Video */}
             <Section
               id="video"
-              eyebrow="MULTIMODAL API"
-              title="Video Generation"
+              eyebrow="Multimodal API"
+              title="Video generation"
               icon={Cpu}
               method="POST"
               endpoint="/api/v1/videos/generations"
@@ -617,34 +580,32 @@ data: [DONE]`;
               <p>
                 Submit asynchronous video synthesis jobs. Returns a job ticket immediately that you can poll until completion.
               </p>
-              <CodeBlock code={videoCurl} language="bash" label="Video Generation Request" />
-              <CodeBlock code={videoResponse} language="json" label="Job Queued Response" />
+              <CodeBlock code={videoCurl} language="bash" label="Video generation request" />
+              <CodeBlock code={videoResponse} language="json" label="Job queued response" />
             </Section>
 
-            {/* Auto Routing */}
             <Section
               id="auto"
-              eyebrow="INTELLIGENT ROUTER"
-              title="Automatic Routing & Failover"
+              eyebrow="Automatic routing"
+              title="Auto routing & failover"
               icon={Gauge}
             >
               <p>
-                Pass <code className="font-mono text-[13px]">"model": "auto"</code> and the gateway inspects your payload to pick a model for it. Image inputs go to vision models, complex analytical prompts go to reasoning models, and everyday prompts go to low-latency balanced models.
+                Pass <code className="font-mono text-[13px]">&quot;model&quot;: &quot;auto&quot;</code> and the gateway inspects your payload to pick a model. Image inputs go to vision models, complex analytical prompts go to reasoning models, and general prompts go to balanced models.
               </p>
               <p>
-                If an upstream provider experiences a rate-limit or 5xx error, the gateway transparently retries across backup providers serving the same model before falling back to an equivalent model tier.
+                If an upstream provider experiences a rate-limit or 5xx error, the gateway retries across backup providers serving the same model before falling back to an equivalent model tier.
               </p>
             </Section>
 
-            {/* Errors */}
             <Section
               id="errors"
-              eyebrow="DIAGNOSTICS"
-              title="Status Codes & Error Contract"
+              eyebrow="Diagnostics"
+              title="Status codes & error contract"
               icon={AlertCircle}
             >
               <p>
-                When a model or request fails, the gateway returns a structured JSON error envelope with clear diagnostic codes:
+                When a model or request fails, the gateway returns a structured JSON error envelope:
               </p>
               <CodeBlock
                 code={`{
@@ -661,22 +622,19 @@ data: [DONE]`;
   }
 }`}
                 language="json"
-                label="Error Envelope"
+                label="Error envelope"
               />
-              <div
-                className="rounded-2xl border overflow-hidden mt-4"
-                style={{ borderColor: 'var(--border-color)', background: 'var(--bg-surface)' }}
-              >
+              <div className="aether-card overflow-hidden mt-4">
                 <table className="w-full text-sm">
                   <thead>
-                    <tr className="text-left" style={{ borderBottom: '1px solid var(--border-color)', background: 'var(--bg-main)' }}>
-                      <th className="px-4 py-3 font-mono text-[10px] uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
+                    <tr className="text-left" style={{ borderBottom: '1px solid var(--border-color)', background: 'var(--surface-raised)' }}>
+                      <th className="px-4 py-3 font-mono text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
                         HTTP
                       </th>
-                      <th className="px-4 py-3 font-mono text-[10px] uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
-                        Error Type
+                      <th className="px-4 py-3 font-mono text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
+                        Error type
                       </th>
-                      <th className="px-4 py-3 font-mono text-[10px] uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
+                      <th className="px-4 py-3 font-mono text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
                         Description
                       </th>
                     </tr>
@@ -684,7 +642,7 @@ data: [DONE]`;
                   <tbody>
                     {errorsTable.map((row) => (
                       <tr key={row.code} style={{ borderTop: '1px solid var(--border-subtle)' }}>
-                        <td className="px-4 py-3 font-mono text-xs font-semibold tabular-nums" style={{ color: 'var(--accent)' }}>
+                        <td className="px-4 py-3 font-mono text-xs font-medium tabular-nums" style={{ color: 'var(--accent)' }}>
                           {row.code}
                         </td>
                         <td className="px-4 py-3 font-mono text-xs" style={{ color: 'var(--text-primary)' }}>
@@ -700,18 +658,17 @@ data: [DONE]`;
               </div>
             </Section>
 
-            {/* Limits */}
             <Section
               id="limits"
-              eyebrow="FAIR USE & BILLING"
-              title="Quotas, Wallet Pool & Rate Limits"
+              eyebrow="Fair use & billing"
+              title="Quotas, wallet pool & rate limits"
               icon={CheckCircle2}
             >
               <p>
-                Every Free account starts with <strong>10,000,000 sign-up tokens</strong> alongside a <strong>1,000,000 daily token ceiling</strong> (resetting at 00:00 UTC). Any bonus tokens claimed via Telegram verification (<strong>+50,000,000 tokens</strong>) or referrals (<strong>+5,000,000 tokens</strong> per friend) are added to your non-expiring free-tier bonus reserve.
+                Every Free account starts with <strong>10,000,000 sign-up tokens</strong> alongside a <strong>1,000,000 daily token ceiling</strong> (resetting at 00:00 UTC). Bonus tokens claimed via Telegram verification (<strong>+50,000,000 tokens</strong>) or referrals (<strong>+5,000,000 tokens</strong> per invite) are added to your non-expiring free-tier bonus reserve.
               </p>
               <p>
-                Adding a pay-as-you-go <strong>USD wallet balance</strong> or subscribing to a paid plan unlocks access to all metered models (billed cleanly against your funded balance or monthly allowance) and increases throughput from <strong>20 to 30 requests per minute</strong>. Requests past the rolling 60-second window return HTTP 429 with a <code className="font-mono text-[13px]">Retry-After</code> header.
+                Adding a pay-as-you-go <strong>USD wallet balance</strong> or subscribing to a paid plan opens all metered models (billed against your funded balance or monthly allowance) and raises throughput from <strong>20 to 30 requests per minute</strong>. Requests past the rolling 60-second window return HTTP 429 with a <code className="font-mono text-[13px]">Retry-After</code> header.
               </p>
             </Section>
           </div>
@@ -739,31 +696,29 @@ function Section({
   children: React.ReactNode;
 }) {
   return (
-    <section
-      id={id}
-      className="scroll-mt-24 rounded-3xl border p-6 sm:p-8"
-      style={{ borderColor: 'var(--border-color)', background: 'var(--bg-surface)' }}
-    >
-      <div className="flex flex-wrap items-center justify-between gap-3 mb-4 pb-4" style={{ borderBottom: '1px solid var(--border-subtle)' }}>
+    <section id={id} className="scroll-mt-24 aether-card p-6 sm:p-8">
+      <div
+        className="flex flex-wrap items-center justify-between gap-3 mb-4 pb-4"
+        style={{ borderBottom: '1px solid var(--border-subtle)' }}
+      >
         <div>
-          <p className="text-[10px] font-mono uppercase tracking-widest mb-1" style={{ color: 'var(--accent)' }}>
+          <p className="text-xs font-mono mb-1" style={{ color: 'var(--accent)' }}>
             {eyebrow}
           </p>
           <div className="flex items-center gap-2.5">
-            <Icon className="w-4 h-4 shrink-0" style={{ color: 'var(--accent)' }} aria-hidden="true" />
-            <h2 className="font-display text-xl sm:text-2xl font-semibold tracking-tight">{title}</h2>
+            <Icon className="w-4 h-4 shrink-0" strokeWidth={1.5} style={{ color: 'var(--text-muted)' }} aria-hidden="true" />
+            <h2 className="font-display text-xl sm:text-2xl font-medium tracking-[-0.015em]">{title}</h2>
           </div>
         </div>
 
         {method && endpoint && (
           <div
-            className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border font-mono text-xs"
+            className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border font-mono text-xs"
             style={{ borderColor: 'var(--border-color)', background: 'var(--bg-main)' }}
           >
             <span
-              className="px-1.5 py-0.5 rounded text-[10px] font-semibold"
+              className="font-medium"
               style={{
-                background: method === 'POST' ? 'var(--accent-subtle)' : 'var(--success-subtle)',
                 color: method === 'POST' ? 'var(--accent)' : 'var(--success)',
               }}
             >

@@ -11,12 +11,9 @@ import {
   Check,
   CheckCircle2,
   AlertCircle,
-  Sparkles,
   ArrowRight,
   ShieldCheck,
   Coins,
-  Layers,
-  Flame,
   Gift,
 } from 'lucide-react';
 import { useDashboardSession } from './DashboardSessionProvider';
@@ -26,7 +23,7 @@ import { getBillingState, cancelPlan, BillingState } from '@/lib/billing/billing
 
 const TOPUP_PRESETS = [
   { cents: 200, label: '$2', tokens: '10M tokens', popular: false },
-  { cents: 300, label: '$3 Flash', tokens: '30M + Pro Models', popular: true },
+  { cents: 300, label: '$3 Flash', tokens: '30M + paid models', popular: true },
   { cents: 500, label: '$5', tokens: '25M tokens', popular: false },
   { cents: 1000, label: '$10', tokens: '50M tokens', popular: false },
 ];
@@ -147,7 +144,7 @@ export function WalletManager() {
     setSuccess(null);
     if (!voucherCode.trim()) {
       setError(
-        'Enter a verified voucher code, or choose Instant Crypto Top-Up to fund your wallet.'
+        'Enter a verified voucher code, or choose Crypto top-up to fund your wallet.'
       );
       return;
     }
@@ -246,13 +243,13 @@ export function WalletManager() {
       }
       throw new Error(
         payload?.error ||
-          'Subscription invoice checkout is currently unavailable. Use Instant Crypto Top-Up on the Balance tab to unlock paid models immediately.'
+          'Subscription invoice checkout is currently unavailable. Use crypto top-up on the Balance tab to unlock paid models immediately.'
       );
     } catch (err: unknown) {
       setError(
         err instanceof Error
           ? err.message
-          : 'Could not start checkout. Use Instant Crypto Top-Up to fund your wallet directly.'
+          : 'Could not start checkout. Use crypto top-up to fund your wallet directly.'
       );
     } finally {
       setBusyAction(null);
@@ -284,53 +281,46 @@ export function WalletManager() {
       : 0;
 
   return (
-    <div className="space-y-8 pb-16">
-      {/* Header Banner */}
-      <div className="relative overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface-raised)] p-6 sm:p-8">
-        <div
-          aria-hidden
-          className="pointer-events-none absolute -right-16 -top-16 h-60 w-60 rounded-full opacity-20 blur-3xl"
-          style={{ background: 'var(--accent)' }}
-        />
-        <div className="relative flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
+    <div className="space-y-6 pb-16">
+      {/* Header Summary */}
+      <div className="aether-card p-6 sm:p-7">
+        <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
           <div>
-            <div className="inline-flex items-center gap-2 rounded-full border border-[var(--border-strong)] bg-[var(--surface)] px-3 py-1 text-xs font-medium text-[var(--accent)]">
-              <Sparkles className="h-3.5 w-3.5" />
-              Unified Billing &amp; Balance Management
-            </div>
-            <h1 className="mt-3 text-2xl sm:text-3xl font-semibold tracking-tight text-[var(--fg)]">
-              Wallet &amp; Billing
+            <p className="text-xs font-mono text-[var(--fg-muted)]">
+              Billing &amp; balance
+            </p>
+            <h1 className="mt-1 font-display text-2xl sm:text-3xl font-medium tracking-[-0.02em] text-[var(--fg)]">
+              Wallet &amp; plans
             </h1>
-            <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-[var(--fg-muted)]">
-              Manage your instant crypto wallet balance, bonus token reserve, subscription plan
-              tiers, and automated failover billing in one place.
+            <p className="mt-2 max-w-2xl text-sm leading-relaxed text-[var(--fg-muted)]">
+              Fund your USD wallet, track bonus token reserves, and switch subscription tiers
             </p>
           </div>
 
-          <div className="grid grid-cols-3 gap-2 sm:gap-3 shrink-0">
-            <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] px-2.5 py-2.5 sm:px-4 sm:py-3">
-              <div className="text-[9.5px] sm:text-[11px] font-mono uppercase tracking-normal sm:tracking-wider text-[var(--fg-subtle)] truncate">
+          <div className="grid grid-cols-3 gap-3 shrink-0">
+            <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-main)] px-4 py-3">
+              <div className="text-xs text-[var(--fg-muted)] truncate">
                 Wallet
               </div>
-              <div className="mt-0.5 text-base sm:text-xl font-bold tabular-nums text-[var(--fg)]">
-                ${((state?.walletBalanceCents ?? 0) / 100).toFixed(2)}
+              <div className="mt-1 font-display text-lg sm:text-xl font-medium tabular-nums text-[var(--fg)]">
+                {loading ? '—' : `$${((state?.walletBalanceCents ?? 0) / 100).toFixed(2)}`}
               </div>
             </div>
 
-            <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] px-2.5 py-2.5 sm:px-4 sm:py-3">
-              <div className="text-[9.5px] sm:text-[11px] font-mono uppercase tracking-normal sm:tracking-wider text-[var(--fg-subtle)] truncate">
-                Bonus Pool
+            <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-main)] px-4 py-3">
+              <div className="text-xs text-[var(--fg-muted)] truncate">
+                Bonus pool
               </div>
-              <div className="mt-0.5 text-base sm:text-xl font-bold tabular-nums text-[var(--success)]">
-                +{formatTokens(bonusReserve)}
+              <div className="mt-1 font-display text-lg sm:text-xl font-medium tabular-nums text-[var(--success)]">
+                {loading ? '—' : `+${formatTokens(bonusReserve)}`}
               </div>
             </div>
 
-            <div className="rounded-xl border border-[var(--border-strong)] bg-[var(--accent-soft)] px-2.5 py-2.5 sm:px-4 sm:py-3">
-              <div className="text-[9.5px] sm:text-[11px] font-mono uppercase tracking-normal sm:tracking-wider text-[var(--accent)] truncate">
-                Plan Tier
+            <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-main)] px-4 py-3">
+              <div className="text-xs text-[var(--fg-muted)] truncate">
+                Plan tier
               </div>
-              <div className="mt-0.5 text-base sm:text-xl font-bold capitalize text-[var(--fg)] truncate">
+              <div className="mt-1 font-display text-lg sm:text-xl font-medium capitalize text-[var(--fg)] truncate">
                 {currentPlan.name}
               </div>
             </div>
@@ -338,81 +328,77 @@ export function WalletManager() {
         </div>
       </div>
 
-      {/* Standalone Rewards Callout Banner */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-5 py-3.5">
-        <div className="flex items-center gap-3">
-          <div className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[var(--accent-soft)] text-[var(--accent)]">
-            <Gift className="h-4.5 w-4.5" />
-          </div>
+      {/* Rewards Link Row */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 aether-card px-5 py-4">
+        <div className="flex items-start sm:items-center gap-3">
+          <Gift className="w-4 h-4 shrink-0 mt-0.5 sm:mt-0 text-[var(--fg-muted)]" strokeWidth={1.5} aria-hidden="true" />
           <div>
-            <p className="text-xs sm:text-sm font-semibold text-[var(--fg)]">
-              Looking for Free Token Grants?
+            <p className="text-sm font-medium text-[var(--fg)]">
+              Free token grants
             </p>
             <p className="text-xs text-[var(--fg-muted)]">
-              Rewards now has its own page! Verify your Telegram or invite friends to get up to +50M free tokens.
+              Verify Telegram or refer developers for up to +50M free tokens
             </p>
           </div>
         </div>
-        <Link
-          href="/dashboard/rewards"
-          className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--surface-raised)] px-3.5 py-1.5 text-xs font-semibold text-[var(--accent)] transition-colors hover:bg-[var(--accent-soft)]"
-        >
-          Go to Free Rewards <ArrowRight className="h-3.5 w-3.5" />
+        <Link href="/dashboard/rewards" className="btn btn-sm shrink-0 self-start sm:self-auto">
+          Open rewards
+          <ArrowRight className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
         </Link>
       </div>
 
       {/* Tabs Switcher */}
-      <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 border-b border-[var(--border)] pb-2.5">
+      <div className="flex flex-wrap items-center gap-2 border-b border-[var(--border)] pb-3">
         <button
           type="button"
           onClick={() => setActiveTab('topup')}
-          className={`flex shrink-0 whitespace-nowrap items-center gap-1.5 sm:gap-2 rounded-xl px-3 py-1.5 sm:px-4 sm:py-2 text-xs font-semibold transition-all ${
+          className={`inline-flex shrink-0 whitespace-nowrap items-center gap-2 h-9 px-3.5 rounded-lg text-xs font-medium transition-colors ${
             activeTab === 'topup'
-              ? 'border border-[var(--accent)]/40 bg-[var(--accent-soft)] text-[var(--accent)] shadow-sm'
+              ? 'border border-[var(--border-color)] bg-[var(--surface-raised)] text-[var(--accent)]'
               : 'text-[var(--fg-muted)] hover:text-[var(--fg)]'
           }`}
         >
-          <Coins className="h-4 w-4" />
-          Balance &amp; Crypto Top-Up
+          <Coins className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
+          Balance &amp; crypto top-up
         </button>
 
         <button
           type="button"
           onClick={() => setActiveTab('plans')}
-          className={`flex shrink-0 whitespace-nowrap items-center gap-1.5 sm:gap-2 rounded-xl px-3 py-1.5 sm:px-4 sm:py-2 text-xs font-semibold transition-all ${
+          className={`inline-flex shrink-0 whitespace-nowrap items-center gap-2 h-9 px-3.5 rounded-lg text-xs font-medium transition-colors ${
             activeTab === 'plans'
-              ? 'border border-[var(--accent)]/40 bg-[var(--accent-soft)] text-[var(--accent)] shadow-sm'
+              ? 'border border-[var(--border-color)] bg-[var(--surface-raised)] text-[var(--accent)]'
               : 'text-[var(--fg-muted)] hover:text-[var(--fg)]'
           }`}
         >
-          <CreditCard className="h-4 w-4" />
-          Subscription Plans &amp; Quota
+          <CreditCard className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
+          Plans &amp; quota
         </button>
 
         <button
           type="button"
           onClick={() => setActiveTab('ledger')}
-          className={`flex shrink-0 whitespace-nowrap items-center gap-1.5 sm:gap-2 rounded-xl px-3 py-1.5 sm:px-4 sm:py-2 text-xs font-semibold transition-all ${
+          className={`inline-flex shrink-0 whitespace-nowrap items-center gap-2 h-9 px-3.5 rounded-lg text-xs font-medium transition-colors ${
             activeTab === 'ledger'
-              ? 'border border-[var(--accent)]/40 bg-[var(--accent-soft)] text-[var(--accent)] shadow-sm'
+              ? 'border border-[var(--border-color)] bg-[var(--surface-raised)] text-[var(--accent)]'
               : 'text-[var(--fg-muted)] hover:text-[var(--fg)]'
           }`}
         >
-          <Clock className="h-4 w-4" />
-          Transactions &amp; Invoices
+          <Clock className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
+          Transactions
         </button>
       </div>
 
       {/* Alerts */}
       {error && (
-        <div className="flex items-center gap-3 rounded-xl border border-[var(--danger)]/40 bg-[var(--danger)]/10 px-4 py-3 text-sm text-[var(--danger)]">
-          <AlertCircle className="h-4 w-4 shrink-0" />
+        <div className="flex items-center gap-3 rounded-xl border border-[var(--danger)]/40 bg-[var(--danger-subtle)] px-4 py-3 text-sm text-[var(--danger)]">
+          <AlertCircle className="w-4 h-4 shrink-0" strokeWidth={1.5} aria-hidden="true" />
           <span>{error}</span>
         </div>
       )}
       {success && (
-        <div className="flex items-center gap-3 rounded-xl border border-[var(--success)]/40 bg-[var(--success)]/10 px-4 py-3 text-sm text-[var(--success)]">
-          <CheckCircle2 className="h-4 w-4 shrink-0" />
+        <div className="flex items-center gap-3 rounded-xl border border-[var(--success)]/40 bg-[var(--success-subtle)] px-4 py-3 text-sm text-[var(--success)]">
+          <CheckCircle2 className="w-4 h-4 shrink-0" strokeWidth={1.5} aria-hidden="true" />
           <span>{success}</span>
         </div>
       )}
@@ -420,31 +406,29 @@ export function WalletManager() {
       {/* TAB 1: BALANCE & TOP-UP */}
       {activeTab === 'topup' && (
         <div className="grid grid-cols-1 lg:grid-cols-[1.2fr_0.8fr] gap-6">
-          <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 sm:p-7 space-y-6">
-            <div className="flex flex-wrap items-start justify-between gap-2.5">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent)]">
-                  <Wallet className="h-5 w-5" />
-                </div>
+          <div className="aether-card p-6 sm:p-7 space-y-6">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="flex items-start gap-2.5 min-w-0">
+                <Wallet className="w-4 h-4 mt-1 shrink-0 text-[var(--fg-muted)]" strokeWidth={1.5} aria-hidden="true" />
                 <div className="min-w-0">
-                  <h2 className="text-lg font-semibold text-[var(--fg)]">Instant Crypto Top-Up</h2>
-                  <p className="text-xs text-[var(--fg-muted)]">
+                  <h2 className="font-display text-lg font-medium text-[var(--fg)]">Crypto top-up</h2>
+                  <p className="text-xs text-[var(--fg-muted)] mt-0.5">
                     Zero markup. 100+ cryptocurrencies accepted via NOWPayments.
                   </p>
                 </div>
               </div>
-              <span className="shrink-0 whitespace-nowrap rounded-full border border-[var(--success)]/40 bg-[var(--success)]/10 px-2.5 py-0.5 text-[11px] font-medium text-[var(--success)] inline-flex items-center gap-1.5">
-                <span className="h-1.5 w-1.5 rounded-full bg-[var(--success)] animate-pulse" />
-                Live Automated
+              <span className="shrink-0 whitespace-nowrap text-xs font-mono text-[var(--fg-muted)] inline-flex items-center gap-1.5">
+                <span className="h-1.5 w-1.5 rounded-full bg-[var(--success)]" aria-hidden="true" />
+                Instant credit
               </span>
             </div>
 
             {/* Presets */}
             <div>
-              <label className="block text-[11px] font-medium uppercase tracking-wider text-[var(--fg-subtle)] mb-2">
-                Select Amount ($USD)
-              </label>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              <span className="block text-xs font-medium text-[var(--fg-muted)] mb-2">
+                Select amount ($USD)
+              </span>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 {TOPUP_PRESETS.map((preset) => {
                   const active = !isCustomAmount && selectedCents === preset.cents;
                   return (
@@ -456,19 +440,21 @@ export function WalletManager() {
                         setCustomDollars('');
                         setSelectedCents(preset.cents);
                       }}
-                      className={`relative flex flex-col items-start rounded-xl border p-3 text-left transition-all ${
+                      className={`flex flex-col items-start rounded-xl border p-3.5 text-left transition-colors ${
                         active
-                          ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--fg)] shadow-sm'
-                          : 'border-[var(--border)] bg-[var(--surface-raised)] text-[var(--fg-muted)] hover:border-[var(--border-strong)]'
+                          ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--fg)]'
+                          : 'border-[var(--border)] bg-[var(--bg-main)] text-[var(--fg-muted)] hover:border-[var(--border-strong)]'
                       }`}
                     >
-                      {preset.popular && (
-                        <span className="absolute right-2 top-2 rounded bg-[var(--accent)] px-1.5 py-0.5 text-[9px] font-semibold uppercase text-[var(--accent-contrast)]">
-                          Best
-                        </span>
-                      )}
-                      <span className="text-base font-bold text-[var(--fg)]">{preset.label}</span>
-                      <span className="mt-0.5 text-[11px] text-[var(--fg-subtle)]">
+                      <div className="flex w-full items-center justify-between gap-1">
+                        <span className="text-base font-medium tabular-nums text-[var(--fg)]">{preset.label}</span>
+                        {preset.popular && (
+                          <span className="text-[11px] font-mono text-[var(--accent)]">
+                            Popular
+                          </span>
+                        )}
+                      </div>
+                      <span className="mt-1 text-xs text-[var(--fg-subtle)] tabular-nums">
                         +{preset.tokens}
                       </span>
                     </button>
@@ -482,9 +468,9 @@ export function WalletManager() {
               <div className="flex items-center justify-between mb-1.5">
                 <label
                   htmlFor="custom-topup-wallet"
-                  className="text-[11px] font-medium uppercase tracking-wider text-[var(--fg-subtle)]"
+                  className="text-xs font-medium text-[var(--fg-muted)]"
                 >
-                  Or Custom Amount ($USD)
+                  Custom amount ($USD)
                 </label>
                 {isCustomAmount && (
                   <button
@@ -494,21 +480,21 @@ export function WalletManager() {
                       setCustomDollars('');
                       setSelectedCents(300);
                     }}
-                    className="text-[11px] font-medium text-[var(--accent)] hover:underline"
+                    className="text-xs font-medium text-[var(--accent)] hover:underline"
                   >
                     Reset to presets
                   </button>
                 )}
               </div>
               <div className="relative flex items-center">
-                <span className="absolute left-3 text-xs font-semibold text-[var(--fg-muted)]">$</span>
+                <span className="absolute left-3 text-xs font-medium text-[var(--fg-muted)]">$</span>
                 <input
                   id="custom-topup-wallet"
                   type="number"
                   min="1"
                   max="1000"
                   step="any"
-                  placeholder="e.g. 15, 25, 50, 100"
+                  placeholder="15, 25, 50, 100"
                   value={customDollars}
                   onChange={(e) => {
                     const str = e.target.value;
@@ -520,13 +506,13 @@ export function WalletManager() {
                       setIsCustomAmount(false);
                     }
                   }}
-                  className={`w-full rounded-xl border pl-7 pr-28 py-2.5 text-xs text-[var(--fg)] placeholder:text-[var(--fg-subtle)] transition-colors focus:border-[var(--accent)] focus:outline-none ${
+                  className={`w-full h-10 rounded-lg border pl-7 pr-32 text-xs tabular-nums text-[var(--fg)] placeholder:text-[var(--fg-subtle)] transition-colors focus:border-[var(--accent)] focus:outline-none ${
                     isCustomAmount
-                      ? 'border-[var(--accent)] bg-[var(--accent-soft)]/20'
-                      : 'border-[var(--border)] bg-[var(--surface-raised)]'
+                      ? 'border-[var(--accent)] bg-[var(--bg-main)]'
+                      : 'border-[var(--border)] bg-[var(--bg-main)]'
                   }`}
                 />
-                <span className="absolute right-3 text-[11px] text-[var(--fg-muted)] font-mono pointer-events-none">
+                <span className="absolute right-3 text-xs text-[var(--fg-muted)] font-mono pointer-events-none tabular-nums">
                   {isCustomAmount && Number.isFinite(parsedCustom) && parsedCustom >= 1
                     ? `+${formatTokens(calculatedTokens)} tokens`
                     : '$1.00 min'}
@@ -540,68 +526,68 @@ export function WalletManager() {
                 type="button"
                 disabled={busyAction === 'crypto'}
                 onClick={() => handleCryptoCheckout(effectiveDollars)}
-                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent)] px-4 py-3 text-sm font-semibold text-[var(--accent-contrast)] transition-transform hover:scale-[1.005] active:scale-[0.99] disabled:opacity-50 shadow-md"
+                className="btn btn-primary btn-lg w-full tabular-nums"
               >
-                <Zap className="h-4 w-4" />
+                <Zap className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
                 {busyAction === 'crypto'
-                  ? 'Generating NOWPayments Invoice...'
-                  : `Pay $${effectiveDollars.toFixed(2)} with Crypto (USDT, BTC, ETH, SOL, TON)`}
+                  ? 'Creating invoice'
+                  : `Pay $${effectiveDollars.toFixed(2)} with crypto`}
               </button>
-              <p className="mt-2 text-center text-[11px] text-[var(--fg-subtle)]">
-                Funds credit automatically to your wallet upon network confirmation.
+              <p className="mt-2.5 text-center text-xs text-[var(--fg-subtle)]">
+                Supports USDT, BTC, ETH, SOL, and TON. Credits automatically on confirmation.
               </p>
             </div>
           </div>
 
           {/* Right Column: Voucher & Pricing Info */}
           <div className="space-y-6">
-            <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 space-y-4">
-              <div className="flex items-center gap-2 text-sm font-semibold text-[var(--fg)]">
-                <ShieldCheck className="h-4 w-4 text-[var(--accent)]" />
-                Redeem Voucher Code
+            <div className="aether-card p-6 space-y-4">
+              <div className="flex items-center gap-2 text-sm font-medium text-[var(--fg)]">
+                <ShieldCheck className="w-4 h-4 text-[var(--fg-muted)]" strokeWidth={1.5} aria-hidden="true" />
+                Redeem voucher code
               </div>
               <p className="text-xs text-[var(--fg-muted)] leading-relaxed">
-                Have an administrative voucher or token gift card? Enter the code below to redeem.
+                Enter an administrative voucher or gift code to add credits directly
               </p>
-              <div className="space-y-2">
+              <div className="space-y-2.5">
                 <input
                   type="password"
-                  placeholder="Paste voucher code..."
+                  placeholder="Voucher code"
                   value={voucherCode}
                   onChange={(e) => setVoucherCode(e.target.value)}
-                  className="w-full rounded-xl border border-[var(--border)] bg-[var(--surface-raised)] px-3 py-2 text-xs font-mono text-[var(--fg)] placeholder:text-[var(--fg-subtle)] focus:border-[var(--accent)] focus:outline-none"
+                  className="w-full h-10 rounded-lg border border-[var(--border)] bg-[var(--bg-main)] px-3 text-xs font-mono text-[var(--fg)] placeholder:text-[var(--fg-subtle)] focus:border-[var(--accent)] focus:outline-none"
                 />
                 <button
                   type="button"
                   disabled={busyAction === 'topup' || !voucherCode.trim()}
                   onClick={handleTopUp}
-                  className="w-full rounded-xl border border-[var(--border-strong)] bg-[var(--surface-raised)] px-4 py-2 text-xs font-semibold text-[var(--fg)] transition-colors hover:bg-[var(--accent-soft)] disabled:opacity-50"
+                  className="btn w-full"
                 >
-                  {busyAction === 'topup' ? 'Verifying...' : 'Redeem Voucher'}
+                  {busyAction === 'topup' ? 'Verifying' : 'Redeem voucher'}
                 </button>
               </div>
             </div>
 
-            <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 space-y-3">
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--fg-subtle)]">
-                Token Pricing &amp; Metering
+            <div className="aether-card p-6 space-y-3">
+              <h3 className="text-xs font-medium text-[var(--fg-muted)]">
+                Metering rules
               </h3>
-              <ul className="text-xs space-y-2 text-[var(--fg-muted)]">
-                <li className="flex items-start gap-2">
-                  <span className="text-[var(--accent)] font-bold">✓</span>
-                  <span>Any USD top-up unlocks metered paid models &amp; 30 RPM immediately</span>
+              <ul className="text-xs space-y-2.5 text-[var(--fg-muted)]">
+                <li className="flex items-start gap-2.5">
+                  <Check className="w-4 h-4 shrink-0 mt-0.5 text-[var(--accent)]" strokeWidth={1.5} aria-hidden="true" />
+                  <span>Any USD top-up unlocks metered paid models and 30 RPM immediately</span>
                 </li>
-                <li className="flex items-start gap-2">
-                  <span className="text-[var(--accent)] font-bold">✓</span>
+                <li className="flex items-start gap-2.5">
+                  <Check className="w-4 h-4 shrink-0 mt-0.5 text-[var(--accent)]" strokeWidth={1.5} aria-hidden="true" />
                   <span>100% pass-through pricing matching catalog rates with zero markup</span>
                 </li>
-                <li className="flex items-start gap-2">
-                  <span className="text-[var(--accent)] font-bold">✓</span>
-                  <span>Wallet funds and free bonus tokens never expire at month end</span>
+                <li className="flex items-start gap-2.5">
+                  <Check className="w-4 h-4 shrink-0 mt-0.5 text-[var(--accent)]" strokeWidth={1.5} aria-hidden="true" />
+                  <span>Wallet funds and bonus tokens never expire at month end</span>
                 </li>
-                <li className="flex items-start gap-2">
-                  <span className="text-[var(--accent)] font-bold">✓</span>
-                  <span>Transparent per-request token &amp; cent accounting on every call</span>
+                <li className="flex items-start gap-2.5">
+                  <Check className="w-4 h-4 shrink-0 mt-0.5 text-[var(--accent)]" strokeWidth={1.5} aria-hidden="true" />
+                  <span>Per-request token and cent accounting in Usage Explorer</span>
                 </li>
               </ul>
             </div>
@@ -611,38 +597,36 @@ export function WalletManager() {
 
       {/* TAB 2: SUBSCRIPTION PLANS & QUOTA */}
       {activeTab === 'plans' && (
-        <div className="space-y-8">
+        <div className="space-y-6">
           {/* Active Quota Meter Card */}
-          <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 sm:p-7">
+          <div className="aether-card p-6 sm:p-7">
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-5 border-b border-[var(--border-subtle)]">
               <div>
-                <span className="text-[11px] font-mono uppercase tracking-wider text-[var(--accent)]">
-                  Current Billing Cycle
+                <span className="text-xs font-mono text-[var(--fg-muted)]">
+                  Current billing cycle
                 </span>
-                <h2 className="text-xl font-bold text-[var(--fg)] mt-0.5 capitalize">
-                  {currentPlan.name} Plan Allowance
+                <h2 className="font-display text-xl font-medium text-[var(--fg)] mt-1 capitalize">
+                  {currentPlan.name} plan allowance
                 </h2>
               </div>
-              <div className="flex items-center gap-2">
-                <span className="rounded-full bg-[var(--accent-soft)] px-3 py-1 text-xs font-semibold text-[var(--accent)] capitalize">
-                  Status: {billingState.status}
-                </span>
-              </div>
+              <span className="text-xs font-mono text-[var(--success)] capitalize">
+                Status: {billingState.status}
+              </span>
             </div>
 
             <div className="mt-5 space-y-4">
               <div className="space-y-2">
                 <div className="flex items-center justify-between text-xs text-[var(--fg-muted)]">
-                  <span>{isFreePlan ? 'Sign-Up + Bonus Pool' : 'Monthly Token Usage'}</span>
-                  <span className="font-mono text-[var(--fg)]">
+                  <span>{isFreePlan ? 'Sign-up + bonus pool' : 'Monthly token usage'}</span>
+                  <span className="font-mono tabular-nums text-[var(--fg)]">
                     {isUnlimitedPlan
                       ? `${formatTokens(usedTokens)} used · Unlimited`
                       : `${formatTokens(usedTokens)} / ${formatTokens(allowanceTokens ?? 0)} (${usagePercentage}%)`}
                   </span>
                 </div>
-                <div className="h-2.5 w-full rounded-full bg-[var(--surface-raised)] overflow-hidden border border-[var(--border)]">
+                <div className="h-2 w-full rounded-full bg-[var(--surface-raised)] overflow-hidden">
                   <div
-                    className="h-full rounded-full transition-all duration-500"
+                    className="h-full rounded-full"
                     style={{
                       width: isUnlimitedPlan
                         ? `${usedTokens > 0 ? 15 : 4}%`
@@ -657,27 +641,27 @@ export function WalletManager() {
                     }}
                   />
                 </div>
-                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--fg-subtle)] pt-0.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--fg-subtle)] pt-0.5">
                   <span>
                     {isFreePlan
-                      ? 'Sign-up grant never expires · Bonus Reserve expands both pools'
+                      ? 'Sign-up grant never expires · Bonus reserve expands both pools'
                       : `Resets on: ${billingState.currentPeriodEnd ? new Date(billingState.currentPeriodEnd).toLocaleDateString() : '1st of next month (UTC)'}`}
                   </span>
-                  <span>Automatic fallback to Wallet Balance</span>
+                  <span>Falls back to wallet balance automatically</span>
                 </div>
               </div>
 
               {dailyAllowanceTokens !== null && (
-                <div className="pt-3 border-t border-[var(--border-subtle)] space-y-2">
+                <div className="pt-4 border-t border-[var(--border-subtle)] space-y-2">
                   <div className="flex items-center justify-between text-xs text-[var(--fg-muted)]">
-                    <span>Today&apos;s Daily Burst Ceiling</span>
-                    <span className="font-mono text-[var(--fg)]">
+                    <span>Daily burst ceiling</span>
+                    <span className="font-mono tabular-nums text-[var(--fg)]">
                       {formatTokens(dailyUsedTokens)} / {formatTokens(dailyAllowanceTokens)} ({dailyPercentage}%)
                     </span>
                   </div>
-                  <div className="h-2 w-full rounded-full bg-[var(--surface-raised)] overflow-hidden border border-[var(--border)]">
+                  <div className="h-2 w-full rounded-full bg-[var(--surface-raised)] overflow-hidden">
                     <div
-                      className="h-full rounded-full transition-all duration-500"
+                      className="h-full rounded-full"
                       style={{
                         width: `${Math.max(dailyUsedTokens > 0 ? 2 : 0, dailyPercentage)}%`,
                         background:
@@ -689,8 +673,8 @@ export function WalletManager() {
                       }}
                     />
                   </div>
-                  <p className="text-[11px] text-[var(--fg-subtle)]">
-                    Resets daily at 00:00 UTC · Protects shared gateway capacity
+                  <p className="text-xs text-[var(--fg-subtle)]">
+                    Resets daily at 00:00 UTC
                   </p>
                 </div>
               )}
@@ -700,18 +684,18 @@ export function WalletManager() {
           {/* Billing Interval Selector */}
           <div className="flex items-center justify-between flex-wrap gap-3">
             <div>
-              <h3 className="text-base font-semibold text-[var(--fg)]">Choose a subscription plan</h3>
-              <p className="text-xs text-[var(--fg-muted)]">
-                All paid plans unlock metered models immediately via crypto invoice.
+              <h3 className="font-display text-base font-medium text-[var(--fg)]">Subscription plans</h3>
+              <p className="text-xs text-[var(--fg-muted)] mt-0.5">
+                Paid plans unlock metered models immediately via crypto invoice
               </p>
             </div>
-            <div className="inline-flex items-center rounded-xl border border-[var(--border)] bg-[var(--surface)] p-1">
+            <div className="inline-flex items-center rounded-lg border border-[var(--border)] bg-[var(--bg-main)] p-0.5">
               <button
                 type="button"
                 onClick={() => setBillingInterval('monthly')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                className={`px-3 h-8 rounded-md text-xs font-medium transition-colors ${
                   billingInterval === 'monthly'
-                    ? 'bg-[var(--accent)] text-[var(--accent-contrast)]'
+                    ? 'bg-[var(--surface-raised)] text-[var(--accent)]'
                     : 'text-[var(--fg-muted)] hover:text-[var(--fg)]'
                 }`}
               >
@@ -720,9 +704,9 @@ export function WalletManager() {
               <button
                 type="button"
                 onClick={() => setBillingInterval('yearly')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                className={`px-3 h-8 rounded-md text-xs font-medium transition-colors ${
                   billingInterval === 'yearly'
-                    ? 'bg-[var(--accent)] text-[var(--accent-contrast)]'
+                    ? 'bg-[var(--surface-raised)] text-[var(--accent)]'
                     : 'text-[var(--fg-muted)] hover:text-[var(--fg)]'
                 }`}
               >
@@ -741,52 +725,32 @@ export function WalletManager() {
               return (
                 <div
                   key={plan.id}
-                  className={`relative flex flex-col justify-between rounded-2xl border p-5 transition-all ${
-                    isCurrent
-                      ? 'border-[var(--accent)] bg-[var(--accent-soft)]/20 shadow-md ring-1 ring-[var(--accent)]'
-                      : isPopular
-                      ? 'border-[var(--border-strong)] bg-[var(--surface)]'
-                      : 'border-[var(--border)] bg-[var(--surface)]'
+                  className={`aether-card flex flex-col justify-between p-5 ${
+                    isCurrent ? 'border-[var(--accent)]' : ''
                   }`}
                 >
-                  {(isCurrent || isPopular) && (
-                    <div className="absolute -top-2.5 left-3 right-3 flex items-center justify-between gap-1 pointer-events-none">
-                      {isCurrent ? (
-                        <span className="rounded-full bg-[var(--accent)] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[var(--accent-contrast)] shadow-xs">
-                          Current Plan
-                        </span>
-                      ) : (
-                        <span />
-                      )}
-                      {isPopular && (
-                        <span
-                          className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider shadow-xs ${
-                            isCurrent
-                              ? 'border border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[var(--accent)]'
-                              : 'bg-[var(--accent)] text-[var(--accent-contrast)]'
-                          }`}
-                        >
-                          {isCurrent ? 'Popular' : 'Most Popular'}
-                        </span>
-                      )}
-                    </div>
-                  )}
-
                   <div>
-                    <h3 className="text-base font-bold text-[var(--fg)]">{plan.name}</h3>
-                    <p className="mt-1 text-xs text-[var(--fg-muted)] min-h-[36px]">
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="font-display text-base font-medium text-[var(--fg)]">{plan.name}</h3>
+                      {isCurrent ? (
+                        <span className="text-xs font-mono text-[var(--accent)]">Current</span>
+                      ) : isPopular ? (
+                        <span className="text-xs font-mono text-[var(--fg-muted)]">Popular</span>
+                      ) : null}
+                    </div>
+                    <p className="mt-1.5 text-xs text-[var(--fg-muted)] min-h-[36px] leading-snug">
                       {plan.description}
                     </p>
 
                     <div className="mt-4 flex items-baseline gap-1">
-                      <span className="text-2xl font-extrabold text-[var(--fg)]">${displayPrice}</span>
+                      <span className="font-display text-2xl font-medium tabular-nums text-[var(--fg)]">${displayPrice}</span>
                       <span className="text-xs text-[var(--fg-subtle)]">/{displayPeriod}</span>
                     </div>
 
                     <ul className="mt-5 space-y-2 text-xs text-[var(--fg-muted)]">
                       {plan.features.slice(0, 5).map((f, i) => (
                         <li key={i} className="flex items-start gap-2">
-                          <Check className="h-3.5 w-3.5 text-[var(--accent)] shrink-0 mt-0.5" />
+                          <Check className="w-4 h-4 text-[var(--accent)] shrink-0 mt-0.5" strokeWidth={1.5} aria-hidden="true" />
                           <span className="leading-snug">{f}</span>
                         </li>
                       ))}
@@ -798,16 +762,14 @@ export function WalletManager() {
                       type="button"
                       disabled={isCurrent || busyAction === `plan-${plan.id}`}
                       onClick={() => handlePlanUpgrade(plan)}
-                      className={`w-full rounded-xl py-2 px-3 text-xs font-semibold transition-all ${
-                        isCurrent
-                          ? 'border border-[var(--border)] bg-[var(--surface-raised)] text-[var(--fg-subtle)] cursor-default'
-                          : 'bg-[var(--accent)] text-[var(--accent-contrast)] hover:opacity-90 shadow-sm'
+                      className={`btn btn-sm w-full ${
+                        isCurrent ? '' : 'btn-primary'
                       }`}
                     >
                       {isCurrent
-                        ? 'Active Plan'
+                        ? 'Current plan'
                         : busyAction === `plan-${plan.id}`
-                        ? 'Starting checkout...'
+                        ? 'Starting checkout'
                         : `Switch to ${plan.name}`}
                     </button>
                   </div>
@@ -820,13 +782,13 @@ export function WalletManager() {
 
       {/* TAB 3: TRANSACTIONS & LEDGER */}
       {activeTab === 'ledger' && (
-        <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6">
+        <div className="aether-card p-6">
           <div className="flex items-center justify-between pb-4 border-b border-[var(--border-subtle)]">
-            <div className="flex items-center gap-2.5">
-              <Clock className="h-4 w-4 text-[var(--fg-muted)]" />
-              <h2 className="text-base font-semibold text-[var(--fg)]">Billing &amp; Wallet Ledger</h2>
+            <div className="flex items-center gap-2">
+              <Clock className="w-4 h-4 text-[var(--fg-muted)]" strokeWidth={1.5} aria-hidden="true" />
+              <h2 className="font-display text-base font-medium text-[var(--fg)]">Wallet ledger</h2>
             </div>
-            <span className="text-xs text-[var(--fg-subtle)]">
+            <span className="text-xs font-mono tabular-nums text-[var(--fg-subtle)]">
               {state?.transactions.length ?? 0} entries
             </span>
           </div>
@@ -841,26 +803,26 @@ export function WalletManager() {
                 {state.transactions.map((tx) => (
                   <div
                     key={tx.id}
-                    className="rounded-xl border border-[var(--border)] bg-[var(--surface-raised)] p-3.5 space-y-2 text-xs"
+                    className="rounded-xl border border-[var(--border)] bg-[var(--bg-main)] p-3.5 space-y-2 text-xs"
                   >
                     <div className="flex items-start justify-between gap-2">
                       <span className="font-medium text-[var(--fg)] leading-snug">
                         {tx.description}
                       </span>
-                      <span className="shrink-0 font-mono font-semibold text-[var(--success)]">
+                      <span className="shrink-0 font-mono font-medium tabular-nums text-[var(--success)]">
                         +{formatTokens(tx.tokensGranted)}
                       </span>
                     </div>
-                    <div className="flex items-center justify-between text-[11px] text-[var(--fg-muted)]">
+                    <div className="flex items-center justify-between text-xs text-[var(--fg-muted)]">
                       <div className="flex items-center gap-2">
-                        <span className="rounded border border-[var(--border)] bg-[var(--surface)] px-1.5 py-0.5 font-mono text-[10px]">
+                        <span className="font-mono text-xs text-[var(--fg-muted)]">
                           {tx.type}
                         </span>
-                        <span className="font-mono">
-                          {tx.amountCents > 0 ? `$${(tx.amountCents / 100).toFixed(2)}` : 'Free Grant'}
+                        <span className="font-mono tabular-nums">
+                          {tx.amountCents > 0 ? `$${(tx.amountCents / 100).toFixed(2)}` : 'Free grant'}
                         </span>
                       </div>
-                      <span className="text-[var(--fg-subtle)]">
+                      <span className="tabular-nums text-[var(--fg-subtle)]">
                         {new Date(tx.createdAt).toLocaleDateString()}
                       </span>
                     </div>
@@ -871,11 +833,11 @@ export function WalletManager() {
               <div className="hidden md:block mt-4 overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead>
-                    <tr className="border-b border-[var(--border)] text-[11px] uppercase tracking-wider text-[var(--fg-subtle)]">
+                    <tr className="border-b border-[var(--border)] text-xs text-[var(--fg-subtle)]">
                       <th className="pb-2.5 font-medium">Event</th>
                       <th className="pb-2.5 font-medium">Type</th>
-                      <th className="pb-2.5 font-medium">Tokens Granted</th>
-                      <th className="pb-2.5 font-medium">Amount Paid</th>
+                      <th className="pb-2.5 font-medium">Tokens granted</th>
+                      <th className="pb-2.5 font-medium">Amount paid</th>
                       <th className="pb-2.5 text-right font-medium">Date</th>
                     </tr>
                   </thead>
@@ -884,17 +846,17 @@ export function WalletManager() {
                       <tr key={tx.id} className="text-[var(--fg-muted)]">
                         <td className="py-3 font-medium text-[var(--fg)]">{tx.description}</td>
                         <td className="py-3">
-                          <span className="rounded-md border border-[var(--border)] bg-[var(--surface-raised)] px-2 py-0.5 font-mono text-[10px] text-[var(--fg-muted)]">
+                          <span className="rounded-md border border-[var(--border)] bg-[var(--bg-main)] px-2 py-0.5 font-mono text-xs text-[var(--fg-muted)]">
                             {tx.type}
                           </span>
                         </td>
-                        <td className="py-3 font-mono font-medium text-[var(--success)]">
+                        <td className="py-3 font-mono font-medium tabular-nums text-[var(--success)]">
                           +{formatTokens(tx.tokensGranted)}
                         </td>
-                        <td className="py-3 font-mono">
-                          {tx.amountCents > 0 ? `$${(tx.amountCents / 100).toFixed(2)}` : 'Free Grant'}
+                        <td className="py-3 font-mono tabular-nums">
+                          {tx.amountCents > 0 ? `$${(tx.amountCents / 100).toFixed(2)}` : 'Free grant'}
                         </td>
-                        <td className="py-3 text-right text-[var(--fg-subtle)]">
+                        <td className="py-3 text-right tabular-nums text-[var(--fg-subtle)]">
                           {new Date(tx.createdAt).toLocaleDateString()}
                         </td>
                       </tr>

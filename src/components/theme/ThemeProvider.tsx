@@ -13,42 +13,38 @@ interface ThemeContextType {
 const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
-  const [theme, setThemeState] = useState<Theme>('dark');
+  const [theme, setThemeState] = useState<Theme>('system');
   const [resolvedTheme, setResolvedTheme] = useState<'dark' | 'light'>('dark');
 
   useEffect(() => {
-    const saved = localStorage.getItem('aether_theme') as Theme | null;
-    if (saved && (saved === 'dark' || saved === 'light' || saved === 'system')) {
-      setThemeState(saved);
-    }
-  }, []);
-
-  useEffect(() => {
-    const root = document.documentElement;
-
-    const applyTheme = (t: Theme) => {
-      let isDark = true;
-      if (t === 'system') {
-        isDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-      } else {
-        isDark = t === 'dark';
-      }
-
-      if (isDark) {
-        root.classList.add('dark');
-        setResolvedTheme('dark');
-      } else {
-        root.classList.remove('dark');
-        setResolvedTheme('light');
-      }
+    const media = window.matchMedia('(prefers-color-scheme: dark)');
+    const apply = (t: Theme) => {
+      const isDark = t === 'dark' || (t === 'system' && media.matches);
+      document.documentElement.classList.toggle('dark', isDark);
+      setResolvedTheme(isDark ? 'dark' : 'light');
     };
 
-    applyTheme(theme);
-    localStorage.setItem('aether_theme', theme);
-  }, [theme]);
+    const saved = localStorage.getItem('aether_theme') as Theme | null;
+    const initial: Theme =
+      saved === 'dark' || saved === 'light' || saved === 'system' ? saved : 'system';
+    setThemeState(initial);
+    apply(initial);
+
+    const onMediaChange = () => {
+      const current = (localStorage.getItem('aether_theme') as Theme | null) || 'system';
+      if (current === 'system') apply('system');
+    };
+    media.addEventListener('change', onMediaChange);
+    return () => media.removeEventListener('change', onMediaChange);
+  }, []);
 
   const setTheme = (t: Theme) => {
     setThemeState(t);
+    localStorage.setItem('aether_theme', t);
+    const isDark =
+      t === 'dark' || (t === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    document.documentElement.classList.toggle('dark', isDark);
+    setResolvedTheme(isDark ? 'dark' : 'light');
   };
 
   return (

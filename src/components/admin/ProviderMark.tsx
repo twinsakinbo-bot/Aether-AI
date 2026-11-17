@@ -52,7 +52,7 @@ export function ProviderMark({
 
   return (
     <span
-      className={`inline-flex items-center justify-center shrink-0 rounded-lg font-semibold ${className}`}
+      className={`inline-flex items-center justify-center shrink-0 rounded-lg font-medium ${className}`}
       style={{
         width: size,
         height: size,

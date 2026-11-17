@@ -44,7 +44,7 @@ export default function SecurityPage() {
       <dl>
         {ITEMS.map((item) => (
           <div key={item.q} className="reveal py-10 border-b" style={{ borderColor: 'var(--border-color)' }}>
-            <dt className="font-display text-xl font-semibold tracking-tight mb-3">{item.q}</dt>
+            <dt className="font-display text-xl font-medium tracking-[-0.015em] mb-3">{item.q}</dt>
             <dd className="text-[15px] leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
               {item.a}
             </dd>

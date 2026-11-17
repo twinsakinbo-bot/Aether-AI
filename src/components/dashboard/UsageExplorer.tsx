@@ -115,7 +115,7 @@ export function UsageExplorer() {
   if (loading && !data) {
     return (
       <div className="flex items-center justify-center gap-2 py-20 text-sm" style={{ color: 'var(--text-muted)' }}>
-        <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+        <Loader2 className="w-4 h-4 animate-spin" strokeWidth={1.5} aria-hidden="true" />
         Loading your usage
       </div>
     );
@@ -132,7 +132,7 @@ export function UsageExplorer() {
         }}
         role="alert"
       >
-        <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" style={{ color: 'var(--danger)' }} aria-hidden="true" />
+        <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" strokeWidth={1.5} style={{ color: 'var(--danger)' }} aria-hidden="true" />
         <div>
           <p>{error}</p>
           <button
@@ -223,20 +223,19 @@ export function UsageExplorer() {
   return (
     <div className="space-y-6">
       {/* ------------------------------------------------------------ summary */}
-      <section className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-3" aria-label="Usage summary">
+      <section className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-4" aria-label="Usage summary">
         {cards.map((card) => (
           <div
             key={card.label}
-            className="aether-card px-3.5 py-3.5 sm:px-4 sm:py-4 min-w-0"
-            style={{ background: 'var(--bg-surface)' }}
+            className="aether-card p-5 min-w-0"
           >
-            <p className="text-[10px] font-mono uppercase tracking-wider truncate" style={{ color: 'var(--text-muted)' }}>
+            <p className="text-xs truncate" style={{ color: 'var(--text-muted)' }}>
               {card.label}
             </p>
-            <p className="font-display text-lg sm:text-xl xl:text-2xl font-semibold tabular-nums mt-1.5">
+            <p className="font-display text-lg sm:text-xl xl:text-2xl font-medium tracking-[-0.02em] tabular-nums mt-2">
               {card.value}
             </p>
-            <p className="text-[11px] mt-1 leading-snug" style={{ color: 'var(--text-muted)' }}>
+            <p className="text-xs mt-1 leading-snug tabular-nums" style={{ color: 'var(--text-muted)' }}>
               {card.hint}
             </p>
           </div>
@@ -246,21 +245,19 @@ export function UsageExplorer() {
       {/* -------------------------------------------------------------- chart */}
       <section
         className="aether-card p-5 sm:p-6"
-        style={{ background: 'var(--bg-surface)' }}
         aria-labelledby="daily-chart-heading"
       >
         <div className="flex items-center justify-between gap-3 mb-4">
-          <h2 id="daily-chart-heading" className="font-display text-[15px] font-semibold">
+          <h2 id="daily-chart-heading" className="font-display text-base font-medium">
             Tokens per day
           </h2>
           <button
             type="button"
             onClick={() => void load()}
-            className="inline-flex items-center gap-1.5 text-[11px] font-medium transition-colors hover:opacity-70"
-            style={{ color: 'var(--text-muted)' }}
+            className="btn btn-sm"
             aria-label="Refresh usage"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
+            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} strokeWidth={1.5} style={{ color: 'var(--text-muted)' }} aria-hidden="true" />
             Refresh
           </button>
         </div>
@@ -271,15 +268,14 @@ export function UsageExplorer() {
       {/* -------------------------------------------------------- request log */}
       <section
         className="aether-card p-5 sm:p-6"
-        style={{ background: 'var(--bg-surface)' }}
         aria-labelledby="request-log-heading"
       >
         <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
           <div>
-            <h2 id="request-log-heading" className="font-display text-[15px] font-semibold">
+            <h2 id="request-log-heading" className="font-display text-base font-medium">
               Request log
             </h2>
-            <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>
+            <p className="text-xs mt-1 tabular-nums" style={{ color: 'var(--text-muted)' }}>
               {formatNumber(filtered.length)} of {formatNumber(data.requests.length)} recent requests
             </p>
           </div>
@@ -287,7 +283,7 @@ export function UsageExplorer() {
           <div className="flex flex-wrap items-center gap-2">
             <div
               className="inline-flex items-center rounded-lg border p-0.5"
-              style={{ borderColor: 'var(--border-color)', background: 'var(--bg-elevated)' }}
+              style={{ borderColor: 'var(--border-color)', background: 'var(--bg-main)' }}
               role="group"
               aria-label="Filter by status"
             >
@@ -302,10 +298,10 @@ export function UsageExplorer() {
                       setPage(0);
                     }}
                     aria-pressed={active}
-                    className="px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors"
+                    className="px-2.5 h-7 rounded-md text-xs font-medium transition-colors"
                     style={{
-                      background: active ? 'var(--accent-subtle)' : 'transparent',
-                      color: active ? 'var(--accent)' : 'var(--text-secondary)',
+                      background: active ? 'var(--surface-raised)' : 'transparent',
+                      color: active ? 'var(--text-primary)' : 'var(--text-muted)',
                     }}
                   >
                     {filter.label}
@@ -315,10 +311,10 @@ export function UsageExplorer() {
             </div>
 
             <div
-              className="inline-flex items-center gap-2 rounded-lg border px-2.5 py-1.5"
-              style={{ borderColor: 'var(--border-color)', background: 'var(--bg-elevated)' }}
+              className="inline-flex items-center gap-2 h-8 rounded-lg border px-3"
+              style={{ borderColor: 'var(--border-color)', background: 'var(--bg-main)' }}
             >
-              <Search className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--text-muted)' }} aria-hidden="true" />
+              <Search className="w-4 h-4 shrink-0" strokeWidth={1.5} style={{ color: 'var(--text-muted)' }} aria-hidden="true" />
               <label htmlFor="model-search" className="sr-only">
                 Search by model
               </label>
@@ -340,24 +336,24 @@ export function UsageExplorer() {
 
         {data.requests.length === 0 ? (
           <p className="text-sm leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-            No requests yet. Create an API key and point your app at the gateway to see requests here.
+            No requests yet. Create an API key and point your client at the gateway to inspect traffic here.
           </p>
         ) : visible.length === 0 ? (
-          <p className="text-sm leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-            No requests match this filter.
+          <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
+            No requests match this filter
           </p>
         ) : (
           <>
             {/* Mobile cards */}
-            <ul className="md:hidden space-y-2.5">
+            <ul className="md:hidden space-y-2">
               {visible.map((request) => (
                 <li key={request.id}>
                   <button
                     type="button"
                     onClick={() => setSelected(request)}
-                    className="w-full text-left rounded-xl border p-3.5 transition-colors hover:border-[var(--border-strong)]"
-                    style={{ borderColor: 'var(--border-color)', background: 'var(--bg-elevated)' }}
-                    aria-label={`Open the detail of the request for ${request.modelSlug}`}
+                    className="w-full text-left rounded-xl border p-4 transition-colors hover:border-[var(--border-strong)]"
+                    style={{ borderColor: 'var(--border-color)', background: 'var(--surface-raised)' }}
+                    aria-label={`Open request detail for ${request.modelSlug}`}
                   >
                     <div className="flex items-start justify-between gap-2">
                       <span className="font-mono text-xs font-medium break-all" style={{ color: 'var(--text-primary)' }}>
@@ -368,13 +364,13 @@ export function UsageExplorer() {
                         {request.fallbackTriggered && <FailoverBadge />}
                       </span>
                     </div>
-                    <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] tabular-nums" style={{ color: 'var(--text-muted)' }}>
+                    <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-xs tabular-nums" style={{ color: 'var(--text-muted)' }}>
                       <span>{formatTimestamp(request.createdAt)}</span>
                       <span>
                         {formatLatency(request.latencyMs)} ·{' '}
-                        <strong style={{ color: 'var(--text-primary)' }}>
+                        <span className="font-medium" style={{ color: 'var(--text-primary)' }}>
                           {formatNumber(request.totalTokens)} tok
-                        </strong>
+                        </span>
                       </span>
                     </div>
                   </button>
@@ -387,13 +383,13 @@ export function UsageExplorer() {
               <table className="w-full min-w-[900px] text-sm">
                 <thead>
                   <tr style={{ color: 'var(--text-muted)' }}>
-                    <th className="text-left text-[10px] font-mono uppercase tracking-wider pb-3">Time</th>
-                    <th className="text-left text-[10px] font-mono uppercase tracking-wider pb-3">Model</th>
-                    <th className="text-left text-[10px] font-mono uppercase tracking-wider pb-3">Status</th>
-                    <th className="text-right text-[10px] font-mono uppercase tracking-wider pb-3">Latency</th>
-                    <th className="text-right text-[10px] font-mono uppercase tracking-wider pb-3">Input</th>
-                    <th className="text-right text-[10px] font-mono uppercase tracking-wider pb-3">Output</th>
-                    <th className="text-right text-[10px] font-mono uppercase tracking-wider pb-3">Total</th>
+                    <th className="text-left text-xs font-medium pb-3">Time</th>
+                    <th className="text-left text-xs font-medium pb-3">Model</th>
+                    <th className="text-left text-xs font-medium pb-3">Status</th>
+                    <th className="text-right text-xs font-medium pb-3">Latency</th>
+                    <th className="text-right text-xs font-medium pb-3">Input</th>
+                    <th className="text-right text-xs font-medium pb-3">Output</th>
+                    <th className="text-right text-xs font-medium pb-3">Total</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -410,7 +406,7 @@ export function UsageExplorer() {
                           setSelected(request);
                         }
                       }}
-                      aria-label={`Open the detail of the request for ${request.modelSlug}`}
+                      aria-label={`Open request detail for ${request.modelSlug}`}
                     >
                       <td className="py-2.5 pr-4 text-xs whitespace-nowrap" style={{ color: 'var(--text-secondary)' }}>
                         {formatTimestamp(request.createdAt)}
@@ -446,7 +442,7 @@ export function UsageExplorer() {
 
         {filtered.length > PAGE_SIZE && (
           <div className="flex items-center justify-between gap-3 mt-4 pt-4" style={{ borderTop: '1px solid var(--border-subtle)' }}>
-            <span className="text-[11px] tabular-nums" style={{ color: 'var(--text-muted)' }}>
+            <span className="text-xs tabular-nums" style={{ color: 'var(--text-muted)' }}>
               Page {safePage + 1} of {pageCount}
             </span>
             <div className="flex items-center gap-2">
@@ -454,21 +450,19 @@ export function UsageExplorer() {
                 type="button"
                 onClick={() => setPage((current) => Math.max(0, current - 1))}
                 disabled={safePage === 0}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-[11px] font-medium disabled:opacity-40"
-                style={{ borderColor: 'var(--border-color)', color: 'var(--text-secondary)' }}
+                className="btn btn-sm"
               >
-                <ChevronLeft className="w-3.5 h-3.5" aria-hidden="true" />
+                <ChevronLeft className="w-4 h-4" strokeWidth={1.5} style={{ color: 'var(--text-muted)' }} aria-hidden="true" />
                 Previous
               </button>
               <button
                 type="button"
                 onClick={() => setPage((current) => Math.min(pageCount - 1, current + 1))}
                 disabled={safePage >= pageCount - 1}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-[11px] font-medium disabled:opacity-40"
-                style={{ borderColor: 'var(--border-color)', color: 'var(--text-secondary)' }}
+                className="btn btn-sm"
               >
                 Next
-                <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
+                <ChevronRight className="w-4 h-4" strokeWidth={1.5} style={{ color: 'var(--text-muted)' }} aria-hidden="true" />
               </button>
             </div>
           </div>
@@ -478,15 +472,14 @@ export function UsageExplorer() {
       {/* ----------------------------------------------------------- allowance */}
       <section
         className="aether-card p-5 sm:p-6"
-        style={{ background: 'var(--bg-surface)' }}
         aria-labelledby="allowance-heading"
       >
         <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
-          <h2 id="allowance-heading" className="font-display text-[15px] font-semibold">
+          <h2 id="allowance-heading" className="font-display text-base font-medium">
             Current allowance
           </h2>
-          <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
-            USD Wallet: <strong style={{ color: 'var(--text-primary)' }}>${walletDollars}</strong> · Bonus: <strong style={{ color: 'var(--accent)' }}>+{formatNumber(bonus)}</strong>
+          <span className="text-xs tabular-nums" style={{ color: 'var(--text-muted)' }}>
+            Wallet balance: <span className="font-medium" style={{ color: 'var(--text-primary)' }}>${walletDollars}</span> · Bonus reserve: <span className="font-mono font-medium" style={{ color: 'var(--accent)' }}>+{formatNumber(bonus)}</span>
           </span>
         </div>
 
@@ -498,14 +491,14 @@ export function UsageExplorer() {
             return (
               <div key={window.key}>
                 <div className="flex items-baseline justify-between gap-3 mb-2">
-                  <dt className="text-[13px] font-medium">{window.label}</dt>
-                  <dd className="text-[12.5px] tabular-nums" style={{ color: 'var(--text-secondary)' }}>
+                  <dt className="text-sm font-medium">{window.label}</dt>
+                  <dd className="text-xs tabular-nums font-mono" style={{ color: 'var(--text-secondary)' }}>
                     {formatNumber(window.used)} of {formatNumber(window.limit as number)}
                   </dd>
                 </div>
 
                 <div
-                  className="h-2.5 w-full rounded-full overflow-hidden"
+                  className="h-2 w-full rounded-full overflow-hidden"
                   style={{ background: 'var(--border-subtle)' }}
                   role="progressbar"
                   aria-valuenow={Math.round(ratio * 100)}
@@ -514,7 +507,7 @@ export function UsageExplorer() {
                   aria-label={`${window.label} token allowance used`}
                 >
                   <div
-                    className="h-full rounded-full transition-[width] duration-500"
+                    className="h-full rounded-full"
                     style={{
                       width: `${Math.min(100, Math.max(0, ratio * 100))}%`,
                       background: over ? 'var(--danger)' : ratio >= 0.85 ? 'var(--warning)' : 'var(--accent)',
@@ -522,7 +515,7 @@ export function UsageExplorer() {
                   />
                 </div>
 
-                <p className="text-[11px] mt-1.5" style={{ color: 'var(--text-muted)' }}>
+                <p className="text-xs mt-1.5 tabular-nums" style={{ color: 'var(--text-muted)' }}>
                   {formatPercent(ratio)} used · {window.period}
                 </p>
               </div>
@@ -532,28 +525,28 @@ export function UsageExplorer() {
 
         <dl className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-sm mt-6 pt-5" style={{ borderTop: '1px solid var(--border-subtle)' }}>
           <div>
-            <dt className="text-[10px] font-mono uppercase tracking-wider mb-1" style={{ color: 'var(--text-muted)' }}>
+            <dt className="text-xs mb-1" style={{ color: 'var(--text-muted)' }}>
               Tokens used
             </dt>
-            <dd className="tabular-nums">{formatNumber(data.quota.usedTokens)}</dd>
+            <dd className="tabular-nums font-medium">{formatNumber(data.quota.usedTokens)}</dd>
           </div>
           <div>
-            <dt className="text-[10px] font-mono uppercase tracking-wider mb-1" style={{ color: 'var(--text-muted)' }}>
+            <dt className="text-xs mb-1" style={{ color: 'var(--text-muted)' }}>
               Calls
             </dt>
-            <dd className="tabular-nums">{formatNumber(data.quota.usedRequests)}</dd>
+            <dd className="tabular-nums font-medium">{formatNumber(data.quota.usedRequests)}</dd>
           </div>
           <div>
-            <dt className="text-[10px] font-mono uppercase tracking-wider mb-1" style={{ color: 'var(--text-muted)' }}>
+            <dt className="text-xs mb-1" style={{ color: 'var(--text-muted)' }}>
               Plan
             </dt>
-            <dd>{formatPlanName(data.quota.planSlug)}</dd>
+            <dd className="font-medium">{formatPlanName(data.quota.planSlug)}</dd>
           </div>
           <div>
-            <dt className="text-[10px] font-mono uppercase tracking-wider mb-1" style={{ color: 'var(--text-muted)' }}>
+            <dt className="text-xs mb-1" style={{ color: 'var(--text-muted)' }}>
               Period
             </dt>
-            <dd>{formatDay(data.quota.periodStart)} to {formatDay(data.quota.periodEnd)}</dd>
+            <dd className="tabular-nums">{formatDay(data.quota.periodStart)} to {formatDay(data.quota.periodEnd)}</dd>
           </div>
         </dl>
       </section>

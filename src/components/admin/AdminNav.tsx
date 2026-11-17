@@ -8,9 +8,7 @@ import { Boxes, ExternalLink, LayoutDashboard, BarChart3, Server } from 'lucide-
 /**
  * Admin navigation.
  *
- * The same list renders as a sidebar on desktop and as a scrollable row on
- * small screens. The active item is filled with the accent colour so the
- * current section is obvious at a glance.
+ * Renders as a sidebar on desktop and wraps cleanly on smaller viewports.
  */
 
 const NAV = [
@@ -31,7 +29,7 @@ export function AdminNav() {
   return (
     <nav
       aria-label="Admin sections"
-      className="flex flex-wrap lg:flex-nowrap lg:flex-col gap-1.5 lg:gap-1"
+      className="flex flex-wrap lg:flex-nowrap lg:flex-col gap-1"
     >
       {NAV.map((item) => {
         const active = isActive(pathname, item.href, item.exact);
@@ -41,17 +39,22 @@ export function AdminNav() {
             key={item.href}
             href={item.href}
             aria-current={active ? 'page' : undefined}
-            className="inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm whitespace-nowrap border lg:border-transparent transition-colors"
+            className={`h-9 inline-flex items-center gap-2.5 rounded-lg px-3 text-[13.5px] font-medium whitespace-nowrap border transition-colors ${
+              active ? 'aether-row-active' : 'hover:bg-[var(--bg-surface)]'
+            }`}
             style={{
-              color: active ? 'var(--accent)' : 'var(--text-secondary)',
-              background: active ? 'var(--accent-subtle)' : 'transparent',
-              borderColor: active
-                ? 'color-mix(in srgb, var(--accent) 28%, transparent)'
-                : 'var(--border-subtle)',
+              color: active ? 'var(--text-primary)' : 'var(--text-secondary)',
+              background: active ? 'var(--surface-raised)' : 'transparent',
+              borderColor: active ? 'var(--border-color)' : 'transparent',
             }}
           >
-            <Icon className="w-4 h-4" aria-hidden="true" />
-            {item.label}
+            <Icon
+              className="w-4 h-4 shrink-0"
+              strokeWidth={1.5}
+              style={{ color: active ? 'var(--text-primary)' : 'var(--text-muted)' }}
+              aria-hidden="true"
+            />
+            <span>{item.label}</span>
           </Link>
         );
       })}
@@ -64,11 +67,11 @@ export function AdminNav() {
 
       <Link
         href="/"
-        className="inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm whitespace-nowrap transition-colors hover:bg-[var(--accent-subtle)]"
-        style={{ color: 'var(--text-muted)' }}
+        className="h-9 inline-flex items-center gap-2.5 rounded-lg px-3 text-[13.5px] font-medium whitespace-nowrap transition-colors hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)]"
+        style={{ color: 'var(--text-secondary)' }}
       >
-        <ExternalLink className="w-4 h-4" aria-hidden="true" />
-        View site
+        <ExternalLink className="w-4 h-4 shrink-0" strokeWidth={1.5} style={{ color: 'var(--text-muted)' }} aria-hidden="true" />
+        <span>View site</span>
       </Link>
     </nav>
   );

@@ -132,7 +132,7 @@ export function VendorMark({ vendor, size = 28, className = '' }: VendorMarkProp
   const hue = vendorHue(vendor);
   return (
     <span
-      className={`inline-flex items-center justify-center shrink-0 rounded-lg font-semibold ${className}`}
+      className={`inline-flex items-center justify-center shrink-0 rounded-lg font-medium ${className}`}
       style={{
         width: size,
         height: size,

@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { ArrowLeft, Play, Sparkles } from 'lucide-react';
+import { ArrowLeft, Film } from 'lucide-react';
 import { GatewayShell } from '@/components/site/GatewayShell';
 
 export const metadata: Metadata = {
@@ -18,22 +18,22 @@ export default function ShowcasePage() {
             className="inline-flex items-center gap-1.5 text-xs font-medium transition-colors hover:opacity-75"
             style={{ color: 'var(--text-secondary)' }}
           >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            Back to Gateway
+            <ArrowLeft className="w-3.5 h-3.5" strokeWidth={1.5} />
+            Back to gateway
           </Link>
 
           <div
             className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-mono border"
             style={{ borderColor: 'var(--border-color)', color: 'var(--accent)' }}
           >
-            <Sparkles className="w-3 h-3" />
-            HyperFrames Video Engine
+            <Film className="w-3.5 h-3.5" strokeWidth={1.5} />
+            HyperFrames video engine
           </div>
         </div>
 
         <div className="mb-6">
-          <h1 className="font-display text-2xl sm:text-4xl font-bold tracking-tight">
-            Cinematic Overview
+          <h1 className="font-display text-2xl sm:text-4xl font-medium tracking-[-0.02em]">
+            Cinematic overview
           </h1>
           <p className="text-sm mt-2" style={{ color: 'var(--text-secondary)' }}>
             Rendered frame-by-frame with deterministic timeline choreography.
@@ -42,7 +42,7 @@ export default function ShowcasePage() {
 
         {/* 16:9 Cinema Container */}
         <div
-          className="relative w-full aspect-video rounded-2xl border overflow-hidden shadow-2xl"
+          className="relative w-full aspect-video rounded-2xl border overflow-hidden"
           style={{ borderColor: 'var(--border-color)', background: '#060709' }}
         >
           <iframe
@@ -59,10 +59,9 @@ export default function ShowcasePage() {
           </div>
           <Link
             href="/playground"
-            className="px-4 py-2 rounded-lg font-medium whitespace-nowrap transition-opacity hover:opacity-90"
-            style={{ background: 'var(--accent)', color: 'var(--accent-contrast)' }}
+            className="btn btn-primary btn-sm whitespace-nowrap"
           >
-            Launch Playground
+            Launch playground
           </Link>
         </div>
       </div>

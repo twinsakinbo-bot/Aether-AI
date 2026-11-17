@@ -105,7 +105,7 @@ export function ModelPicker({
         >
           default
         </span>
-        <ChevronDown className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+        <ChevronDown className="w-3.5 h-3.5 shrink-0" strokeWidth={1.5} aria-hidden="true" />
       </button>
 
       {open &&
@@ -140,7 +140,7 @@ export function ModelPicker({
                   color: 'var(--accent)',
                 }}
               >
-                {value === 'auto' ? <Check className="w-3 h-3" aria-hidden="true" /> : null}
+                {value === 'auto' ? <Check className="w-3 h-3" strokeWidth={1.5} aria-hidden="true" /> : null}
               </span>
               <span className="min-w-0 flex-1">
                 <span className="block text-[13px] font-medium">Auto</span>

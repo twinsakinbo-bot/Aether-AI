@@ -7,9 +7,9 @@ import {
   Code2,
   Copy,
   Eye,
+  Layers,
   MessageSquare,
   Search,
-  Sparkles,
   Wrench,
   X,
   Zap,
@@ -99,7 +99,7 @@ export function ModelSelectorModal({
   const grouped = useMemo(() => {
     const groups = new Map<string, PlaygroundModel[]>();
     for (const m of filtered) {
-      const vendor = (m.vendor || 'Other').toUpperCase();
+      const vendor = m.vendor || 'Other';
       const list = groups.get(vendor) || [];
       list.push(m);
       groups.set(vendor, list);
@@ -124,7 +124,7 @@ export function ModelSelectorModal({
     { label: 'Coding', icon: Code2 },
     ...(caps.has('tools') ? [{ label: 'Function calling', icon: Wrench }] : []),
     ...((previewModel.contextWindow ?? 0) >= 100_000
-      ? [{ label: 'Long context', icon: Sparkles }]
+      ? [{ label: 'Long context', icon: Layers }]
       : []),
     ...(caps.has('chat') ? [{ label: 'Chat', icon: MessageSquare }] : []),
   ];
@@ -160,7 +160,7 @@ export function ModelSelectorModal({
           <div className="p-4 border-b" style={{ borderColor: 'var(--border-color)' }}>
             <div className="flex items-start justify-between gap-2">
               <div>
-                <h2 className="text-sm font-semibold">Select a model</h2>
+                <h2 className="font-display text-sm font-medium">Select a model</h2>
                 <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
                   Pick the model that fits your conversation
                 </p>
@@ -172,23 +172,23 @@ export function ModelSelectorModal({
                 style={{ color: 'var(--text-muted)' }}
                 aria-label="Close model selector"
               >
-                <X className="w-4 h-4" />
+                <X className="w-4 h-4" strokeWidth={1.5} />
               </button>
             </div>
 
             <div
-              className="mt-3 flex items-center gap-2 rounded-xl border px-3 py-2"
+              className="mt-3 flex items-center gap-2 h-9 rounded-lg border px-3"
               style={{
                 borderColor: 'var(--border-strong)',
                 background: 'var(--bg-surface)',
               }}
             >
-              <Search className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--text-muted)' }} />
+              <Search className="w-4 h-4 shrink-0" strokeWidth={1.5} style={{ color: 'var(--text-muted)' }} />
               <input
                 type="search"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search models..."
+                placeholder="Search models"
                 autoFocus
                 className="w-full bg-transparent text-xs outline-none placeholder:text-[var(--text-muted)]"
                 style={{ color: 'var(--text-primary)' }}
@@ -205,7 +205,7 @@ export function ModelSelectorModal({
               grouped.map(([vendorName, items]) => (
                 <div key={vendorName}>
                   <div
-                    className="px-2.5 pb-1.5 text-[10px] font-mono uppercase tracking-wider font-semibold"
+                    className="px-2.5 pb-1.5 text-xs font-medium"
                     style={{ color: 'var(--text-muted)' }}
                   >
                     {vendorName}
@@ -224,7 +224,7 @@ export function ModelSelectorModal({
                             onSelect(item.slug);
                             onClose();
                           }}
-                          className="w-full flex items-center gap-3 rounded-xl px-2.5 py-2.5 text-left transition-all"
+                          className="w-full flex items-center gap-3 rounded-xl px-2.5 py-2.5 text-left transition-colors"
                           style={{
                             background: activePreview ? 'var(--accent-subtle)' : 'transparent',
                             border: activePreview
@@ -240,7 +240,7 @@ export function ModelSelectorModal({
                             }}
                           >
                             {item.slug === 'auto' ? (
-                              <Zap className="w-4 h-4" style={{ color: 'var(--accent)' }} />
+                              <Zap className="w-4 h-4" strokeWidth={1.5} style={{ color: 'var(--accent)' }} />
                             ) : (
                               <VendorMark vendor={item.vendor || 'Other'} size={18} />
                             )}
@@ -249,13 +249,13 @@ export function ModelSelectorModal({
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-1.5">
                               <span
-                                className="text-xs font-semibold truncate"
+                                className="text-xs font-medium truncate"
                                 style={{ color: isPicked || activePreview ? 'var(--accent)' : 'var(--text-primary)' }}
                               >
                                 {item.displayName}
                               </span>
                               {isPicked && (
-                                <Check className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--accent)' }} />
+                                <Check className="w-3.5 h-3.5 shrink-0" strokeWidth={1.5} style={{ color: 'var(--accent)' }} />
                               )}
                             </div>
                             <p className="text-[11px] truncate mt-0.5" style={{ color: 'var(--text-muted)' }}>
@@ -264,7 +264,7 @@ export function ModelSelectorModal({
                           </div>
 
                           <span
-                            className="shrink-0 px-2 py-0.5 rounded-md text-[10px] font-mono border"
+                            className="shrink-0 px-2 py-0.5 rounded-md text-[10px] font-mono tabular-nums border"
                             style={{
                               borderColor: 'var(--border-color)',
                               background: 'var(--bg-main)',
@@ -296,7 +296,7 @@ export function ModelSelectorModal({
                 }}
               >
                 {previewModel.slug === 'auto' ? (
-                  <Zap className="w-5 h-5" style={{ color: 'var(--accent)' }} />
+                  <Zap className="w-4 h-4" strokeWidth={1.5} style={{ color: 'var(--accent)' }} />
                 ) : (
                   <VendorMark vendor={previewModel.vendor || 'Other'} size={24} />
                 )}
@@ -304,18 +304,18 @@ export function ModelSelectorModal({
 
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
-                  <h3 className="font-display text-lg sm:text-xl font-semibold">
+                  <h3 className="font-display text-lg sm:text-xl font-medium tracking-[-0.015em]">
                     {previewModel.displayName}
                   </h3>
                   <span
-                    className="px-2 py-0.5 rounded text-[10px] font-mono uppercase tracking-wider font-semibold"
+                    className="px-2 py-0.5 rounded-md text-[11px] font-mono"
                     style={{
                       background: 'var(--accent-subtle)',
                       color: 'var(--accent)',
                       border: '1px solid var(--border-strong)',
                     }}
                   >
-                    {(previewModel.vendor || 'AETHER').toUpperCase()}
+                    {previewModel.vendor || 'Aether'}
                   </span>
                 </div>
                 <p className="text-xs sm:text-[13px] leading-relaxed mt-1.5" style={{ color: 'var(--text-secondary)' }}>
@@ -328,7 +328,7 @@ export function ModelSelectorModal({
             {/* Capabilities */}
             <div>
               <div
-                className="text-[10px] font-mono uppercase tracking-wider font-semibold mb-2.5"
+                className="text-xs font-medium mb-2.5"
                 style={{ color: 'var(--text-muted)' }}
               >
                 Capabilities
@@ -346,7 +346,7 @@ export function ModelSelectorModal({
                         color: 'var(--text-secondary)',
                       }}
                     >
-                      <Icon className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
+                      <Icon className="w-3.5 h-3.5" strokeWidth={1.5} style={{ color: 'var(--accent)' }} />
                       {cap.label}
                     </span>
                   );
@@ -357,7 +357,7 @@ export function ModelSelectorModal({
             {/* Specifications Grid */}
             <div>
               <div
-                className="text-[10px] font-mono uppercase tracking-wider font-semibold mb-2.5"
+                className="text-xs font-medium mb-2.5"
                 style={{ color: 'var(--text-muted)' }}
               >
                 Specifications
@@ -370,10 +370,10 @@ export function ModelSelectorModal({
                     background: 'var(--bg-main)',
                   }}
                 >
-                  <div className="text-[10px] font-mono uppercase" style={{ color: 'var(--text-muted)' }}>
+                  <div className="text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
                     Context
                   </div>
-                  <div className="font-display text-lg sm:text-xl font-semibold mt-1 tabular-nums">
+                  <div className="font-display text-lg sm:text-xl font-medium mt-1 tabular-nums">
                     {formatContextBadge(previewModel.contextWindow)}
                   </div>
                   <div className="text-[11px] mt-0.5" style={{ color: 'var(--text-muted)' }}>
@@ -388,10 +388,10 @@ export function ModelSelectorModal({
                     background: 'var(--bg-main)',
                   }}
                 >
-                  <div className="text-[10px] font-mono uppercase" style={{ color: 'var(--text-muted)' }}>
+                  <div className="text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
                     Input
                   </div>
-                  <div className="font-display text-lg sm:text-xl font-semibold mt-1 tabular-nums">
+                  <div className="font-display text-lg sm:text-xl font-medium mt-1 tabular-nums">
                     {formatPriceShort(previewModel.inputPricePerMillion, previewModel.isFree)}
                   </div>
                   <div className="text-[11px] mt-0.5" style={{ color: 'var(--text-muted)' }}>
@@ -406,10 +406,10 @@ export function ModelSelectorModal({
                     background: 'var(--bg-main)',
                   }}
                 >
-                  <div className="text-[10px] font-mono uppercase" style={{ color: 'var(--text-muted)' }}>
+                  <div className="text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
                     Output
                   </div>
-                  <div className="font-display text-lg sm:text-xl font-semibold mt-1 tabular-nums">
+                  <div className="font-display text-lg sm:text-xl font-medium mt-1 tabular-nums">
                     {formatPriceShort(previewModel.outputPricePerMillion, previewModel.isFree)}
                   </div>
                   <div className="text-[11px] mt-0.5" style={{ color: 'var(--text-muted)' }}>
@@ -428,15 +428,15 @@ export function ModelSelectorModal({
               >
                 <span>
                   Max output:{' '}
-                  <strong style={{ color: 'var(--text-primary)' }}>
+                  <span className="font-medium tabular-nums" style={{ color: 'var(--text-primary)' }}>
                     {formatContextBadge(previewModel.maxOutputTokens || 8192)} tokens
-                  </strong>
+                  </span>
                 </span>
                 <span>
                   Tier:{' '}
-                  <strong className="capitalize" style={{ color: 'var(--text-primary)' }}>
+                  <span className="capitalize font-medium" style={{ color: 'var(--text-primary)' }}>
                     {previewModel.tier || 'balanced'}
-                  </strong>
+                  </span>
                 </span>
               </div>
             </div>
@@ -444,7 +444,7 @@ export function ModelSelectorModal({
             {/* Model ID */}
             <div>
               <div
-                className="text-[10px] font-mono uppercase tracking-wider font-semibold mb-1.5"
+                className="text-xs font-medium mb-1.5"
                 style={{ color: 'var(--text-muted)' }}
               >
                 Model ID
@@ -467,7 +467,11 @@ export function ModelSelectorModal({
                   className="inline-flex items-center gap-1 text-[11px] shrink-0"
                   style={{ color: copiedId ? 'var(--success)' : 'var(--accent)' }}
                 >
-                  {copiedId ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                  {copiedId ? (
+                    <Check className="w-3.5 h-3.5" strokeWidth={1.5} />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5" strokeWidth={1.5} />
+                  )}
                   {copiedId ? 'Copied' : 'Copy'}
                 </button>
               </div>
@@ -487,7 +491,7 @@ export function ModelSelectorModal({
               <span className="truncate font-medium">{previewModel.displayName}</span>
               {isCurrent && (
                 <span
-                  className="px-2 py-0.5 rounded text-[10px] font-semibold"
+                  className="px-2 py-0.5 rounded-md text-[11px] font-medium"
                   style={{ background: 'var(--success-subtle)', color: 'var(--success)' }}
                 >
                   In use
@@ -499,8 +503,7 @@ export function ModelSelectorModal({
               <button
                 type="button"
                 onClick={onClose}
-                className="px-3.5 py-2 rounded-xl border text-xs font-medium transition-colors hover:bg-[var(--bg-main)]"
-                style={{ borderColor: 'var(--border-color)', color: 'var(--text-secondary)' }}
+                className="btn btn-sm"
               >
                 Cancel
               </button>
@@ -510,11 +513,10 @@ export function ModelSelectorModal({
                   onSelect(previewModel.slug);
                   onClose();
                 }}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold transition-all hover:brightness-110"
-                style={{ background: 'var(--accent)', color: 'var(--accent-contrast)' }}
+                className="btn btn-accent btn-sm inline-flex items-center gap-1.5"
               >
                 <span>{isCurrent ? 'Keep using' : 'Use model'}</span>
-                <Check className="w-3.5 h-3.5" />
+                <Check className="w-3.5 h-3.5" strokeWidth={1.5} />
               </button>
             </div>
           </div>

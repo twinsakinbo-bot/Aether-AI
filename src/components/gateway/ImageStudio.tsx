@@ -11,12 +11,10 @@ import {
   Search,
   LayoutGrid,
   List,
-  Sparkles,
+  Layers,
   Loader2,
   ChevronDown,
   X,
-  RotateCcw,
-  Sliders,
 } from 'lucide-react';
 import { getSession } from '@/lib/supabase/client';
 import type { PlaygroundModel } from './PlaygroundClient';
@@ -276,7 +274,7 @@ export function ImageStudio({
         className="px-4 sm:px-6 py-2 border-b flex items-center justify-between gap-3 shrink-0"
         style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-main)' }}
       >
-        <div className="flex items-center gap-2 text-xs font-medium min-w-0" style={{ color: 'var(--text-secondary)' }}>
+        <div className="flex items-center gap-2 text-xs font-medium min-w-0 tabular-nums" style={{ color: 'var(--text-secondary)' }}>
           <span className="whitespace-nowrap shrink-0">
             {filteredImages.length} {filteredImages.length === 1 ? 'image' : 'images'}
           </span>
@@ -289,15 +287,15 @@ export function ImageStudio({
         <div className="flex items-center gap-2 shrink-0">
           {/* Search box */}
           <div
-            className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl border text-xs"
+            className="flex items-center gap-1.5 h-8 px-2.5 rounded-lg border text-xs"
             style={{ borderColor: 'var(--border-color)', background: 'var(--bg-surface)' }}
           >
-            <Search className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0" />
+            <Search className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0" strokeWidth={1.5} />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search prompts..."
+              placeholder="Search prompts"
               className="bg-transparent focus:outline-none text-xs w-24 sm:w-44 text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
             />
             {searchQuery && (
@@ -306,7 +304,7 @@ export function ImageStudio({
                 onClick={() => setSearchQuery('')}
                 className="text-[var(--text-muted)] hover:text-[var(--text-primary)]"
               >
-                <X className="w-3 h-3" />
+                <X className="w-3 h-3" strokeWidth={1.5} />
               </button>
             )}
           </div>
@@ -320,7 +318,7 @@ export function ImageStudio({
             title={isGrid ? 'Switch to stream view' : 'Switch to grid view'}
             aria-label={isGrid ? 'Switch to stream view' : 'Switch to grid view'}
           >
-            {isGrid ? <List className="w-4 h-4" /> : <LayoutGrid className="w-4 h-4" />}
+            {isGrid ? <List className="w-4 h-4" strokeWidth={1.5} /> : <LayoutGrid className="w-4 h-4" strokeWidth={1.5} />}
           </button>
         </div>
       </div>
@@ -362,26 +360,30 @@ export function ImageStudio({
                 </div>
               </div>
 
-              {/* Glowing Loading Skeleton */}
+              {/* Loading Skeleton */}
               <div
-                className="rounded-2xl border p-8 flex flex-col items-center justify-center text-center space-y-3 animate-pulse"
+                className="rounded-2xl border p-8 flex flex-col items-center justify-center text-center space-y-3"
                 style={{
-                  borderColor: 'var(--border-strong)',
-                  background: 'linear-gradient(145deg, var(--accent-subtle), var(--bg-surface))',
-                  minHeight: '380px',
+                  borderColor: 'var(--border-color)',
+                  background: 'var(--bg-surface)',
+                  minHeight: '340px',
                 }}
               >
                 <div
-                  className="w-12 h-12 rounded-2xl flex items-center justify-center shadow-lg"
-                  style={{ background: 'var(--accent-subtle)', color: 'var(--accent)' }}
+                  className="w-10 h-10 rounded-xl border flex items-center justify-center"
+                  style={{
+                    borderColor: 'var(--border-color)',
+                    background: 'var(--bg-main)',
+                    color: 'var(--accent)',
+                  }}
                 >
-                  <Loader2 className="w-6 h-6 animate-spin" />
+                  <Loader2 className="w-4 h-4 animate-spin" strokeWidth={1.5} />
                 </div>
                 <div>
-                  <h3 className="font-semibold text-sm sm:text-base">
+                  <h3 className="font-display font-medium text-sm sm:text-base">
                     Generating with {activeModelDisplayName}
                   </h3>
-                  <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>
+                  <p className="text-xs mt-1 font-mono tabular-nums" style={{ color: 'var(--text-muted)' }}>
                     Rendering neural diffusion pass · {elapsedSeconds}s elapsed
                   </p>
                 </div>
@@ -394,21 +396,21 @@ export function ImageStudio({
             /* Empty State: Starter Prompt Showcase */
             <div className="text-center py-12 sm:py-16 space-y-6">
               <div
-                className="w-14 h-14 rounded-2xl mx-auto flex items-center justify-center border shadow-sm"
+                className="w-11 h-11 rounded-xl mx-auto flex items-center justify-center border"
                 style={{
-                  borderColor: 'var(--border-strong)',
-                  background: 'var(--accent-subtle)',
-                  color: 'var(--accent)',
+                  borderColor: 'var(--border-color)',
+                  background: 'var(--bg-surface)',
+                  color: 'var(--text-muted)',
                 }}
               >
-                <Sparkles className="w-7 h-7" />
+                <ImageIcon className="w-5 h-5" strokeWidth={1.5} />
               </div>
               <div className="max-w-md mx-auto">
-                <h2 className="font-display font-semibold text-base sm:text-lg">
-                  Create High-Resolution AI Images
+                <h2 className="font-display font-medium text-base sm:text-lg tracking-[-0.015em]">
+                  Create high-resolution AI images
                 </h2>
                 <p className="text-xs sm:text-sm mt-1" style={{ color: 'var(--text-muted)' }}>
-                  Type a prompt below, pick your aspect ratio, and generate photorealistic or artistic images instantly.
+                  Type a prompt below, pick your aspect ratio, and generate photorealistic or artistic images.
                 </p>
               </div>
 
@@ -423,14 +425,14 @@ export function ImageStudio({
                       setAspectRatio(starter.aspect);
                       if (inputRef.current) inputRef.current.focus();
                     }}
-                    className="p-3.5 rounded-xl border transition-all text-xs hover:border-[var(--accent)] space-y-1 group"
+                    className="p-3.5 rounded-xl border transition-colors text-xs hover:border-[var(--accent)] space-y-1 group"
                     style={{ borderColor: 'var(--border-color)', background: 'var(--bg-surface)' }}
                   >
                     <div className="flex items-center justify-between">
-                      <span className="font-semibold group-hover:text-[var(--accent)] transition-colors">
+                      <span className="font-medium group-hover:text-[var(--accent)] transition-colors">
                         {starter.title}
                       </span>
-                      <span className="text-[10px] font-mono px-1 rounded bg-[var(--bg-main)] text-[var(--text-muted)]">
+                      <span className="text-[10px] font-mono tabular-nums px-1.5 py-0.5 rounded bg-[var(--bg-main)] text-[var(--text-muted)]">
                         {starter.aspect}
                       </span>
                     </div>
@@ -460,7 +462,7 @@ export function ImageStudio({
                         <p>{item.prompt}</p>
                         <div className="flex items-center justify-end gap-2 text-[10px] font-mono" style={{ color: 'var(--text-muted)' }}>
                           <span>{item.aspectRatio}</span>
-                          <span>•</span>
+                          <span>·</span>
                           <span>{item.modelName}</span>
                         </div>
                       </div>
@@ -469,7 +471,7 @@ export function ImageStudio({
 
                   {/* Generated Image Card */}
                   <div
-                    className="group relative rounded-2xl border overflow-hidden shadow-lg transition-all"
+                    className="group relative rounded-2xl border overflow-hidden"
                     style={{
                       borderColor: 'var(--border-color)',
                       background: 'var(--bg-surface)',
@@ -479,49 +481,49 @@ export function ImageStudio({
                     <img
                       src={item.url}
                       alt={item.prompt}
-                      className="w-full h-auto object-cover rounded-2xl transition-transform duration-300 group-hover:scale-[1.01]"
+                      className="w-full h-auto object-cover rounded-2xl"
                       loading="lazy"
                     />
 
                     {/* Hover Floating Actions Toolbar */}
                     <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-black/30 opacity-0 group-hover:opacity-100 transition-opacity p-4 flex flex-col justify-between">
                       <div className="flex items-center justify-between">
-                        <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-black/60 text-white backdrop-blur-md">
+                        <span className="text-[10px] font-mono px-2 py-0.5 rounded-md bg-black/70 text-white">
                           {item.aspectRatio} · {item.modelName}
                         </span>
                         <div className="flex items-center gap-1.5">
                           <button
                             type="button"
                             onClick={() => copyUrl(item)}
-                            className="p-1.5 rounded-lg bg-black/60 text-white hover:bg-black/90 backdrop-blur-md transition-colors"
+                            className="p-1.5 rounded-lg bg-black/70 text-white hover:bg-black/90 transition-colors"
                             title="Copy link"
                           >
                             {copiedId === item.id ? (
-                              <Check className="w-3.5 h-3.5 text-emerald-400" />
+                              <Check className="w-3.5 h-3.5 text-emerald-400" strokeWidth={1.5} />
                             ) : (
-                              <Copy className="w-3.5 h-3.5" />
+                              <Copy className="w-3.5 h-3.5" strokeWidth={1.5} />
                             )}
                           </button>
                           <button
                             type="button"
                             onClick={() => downloadImage(item)}
-                            className="p-1.5 rounded-lg bg-black/60 text-white hover:bg-black/90 backdrop-blur-md transition-colors"
+                            className="p-1.5 rounded-lg bg-black/70 text-white hover:bg-black/90 transition-colors"
                             title="Download image"
                           >
-                            <Download className="w-3.5 h-3.5" />
+                            <Download className="w-3.5 h-3.5" strokeWidth={1.5} />
                           </button>
                           <button
                             type="button"
                             onClick={() => setLightboxImage(item)}
-                            className="p-1.5 rounded-lg bg-black/60 text-white hover:bg-black/90 backdrop-blur-md transition-colors"
+                            className="p-1.5 rounded-lg bg-black/70 text-white hover:bg-black/90 transition-colors"
                             title="View full image"
                           >
-                            <Maximize2 className="w-3.5 h-3.5" />
+                            <Maximize2 className="w-3.5 h-3.5" strokeWidth={1.5} />
                           </button>
                         </div>
                       </div>
 
-                      <div className="text-white text-xs line-clamp-2 drop-shadow-md">
+                      <div className="text-white text-xs line-clamp-2">
                         {item.prompt}
                       </div>
                     </div>
@@ -536,7 +538,7 @@ export function ImageStudio({
       {/* Floating Bottom Composer Dock */}
       <div className="absolute bottom-3 sm:bottom-5 inset-x-0 px-3 sm:px-4 pointer-events-none flex justify-center z-30">
         <div
-          className="pointer-events-auto w-full max-w-2xl rounded-2xl border shadow-2xl p-3 sm:p-3.5 space-y-2.5 backdrop-blur-xl transition-all"
+          className="pointer-events-auto w-full max-w-2xl rounded-2xl border p-3 sm:p-3.5 space-y-2.5 backdrop-blur-md transition-colors"
           style={{
             borderColor: 'var(--border-color)',
             background: 'var(--bg-glass)',
@@ -554,7 +556,7 @@ export function ImageStudio({
                 handleGenerate();
               }
             }}
-            placeholder="Describe the image you want..."
+            placeholder="Describe the image you want"
             className="w-full bg-transparent resize-none focus:outline-none text-xs sm:text-sm leading-relaxed placeholder:text-[var(--text-muted)]"
             style={{ color: 'var(--text-primary)' }}
           />
@@ -572,12 +574,12 @@ export function ImageStudio({
                   style={{ borderColor: 'var(--border-color)', background: 'var(--bg-main)' }}
                 >
                   <span>{aspectRatio}</span>
-                  <ChevronDown className="w-3 h-3 text-[var(--text-muted)]" />
+                  <ChevronDown className="w-3 h-3 text-[var(--text-muted)]" strokeWidth={1.5} />
                 </button>
 
                 {aspectPickerOpen && (
                   <div
-                    className="absolute bottom-full left-0 mb-2 w-44 rounded-xl border p-1.5 shadow-xl space-y-1 z-50 text-xs backdrop-blur-md"
+                    className="absolute bottom-full left-0 mb-2 w-44 rounded-xl border p-1.5 space-y-1 z-50 text-xs"
                     style={{ borderColor: 'var(--border-color)', background: 'var(--bg-surface)' }}
                   >
                     {ASPECT_RATIOS.map((r) => (
@@ -591,7 +593,7 @@ export function ImageStudio({
                         className="w-full flex items-center justify-between px-2 py-1.5 rounded-lg text-left transition-colors hover:bg-[var(--bg-main)]"
                         style={
                           aspectRatio === r.id
-                            ? { background: 'var(--accent-subtle)', color: 'var(--accent)', fontWeight: 600 }
+                            ? { background: 'var(--accent-subtle)', color: 'var(--accent)', fontWeight: 500 }
                             : undefined
                         }
                       >
@@ -611,14 +613,14 @@ export function ImageStudio({
                   className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl border text-[11px] font-medium transition-colors hover:border-[var(--accent)] max-w-[160px] sm:max-w-[200px]"
                   style={{ borderColor: 'var(--border-color)', background: 'var(--bg-main)' }}
                 >
-                  <Sparkles className="w-3 h-3 shrink-0" style={{ color: 'var(--accent)' }} />
+                  <Layers className="w-3 h-3 shrink-0" strokeWidth={1.5} style={{ color: 'var(--accent)' }} />
                   <span className="truncate">{activeModelDisplayName}</span>
-                  <ChevronDown className="w-3 h-3 text-[var(--text-muted)] shrink-0" />
+                  <ChevronDown className="w-3 h-3 text-[var(--text-muted)] shrink-0" strokeWidth={1.5} />
                 </button>
 
                 {modelPickerOpen && (
                   <div
-                    className="absolute bottom-full left-0 mb-2 w-56 rounded-xl border p-1.5 shadow-xl space-y-1 z-50 text-xs backdrop-blur-md max-h-60 overflow-y-auto"
+                    className="absolute bottom-full left-0 mb-2 w-56 rounded-xl border p-1.5 space-y-1 z-50 text-xs max-h-60 overflow-y-auto"
                     style={{ borderColor: 'var(--border-color)', background: 'var(--bg-surface)' }}
                   >
                     {imageModels.length === 0 ? (
@@ -635,17 +637,17 @@ export function ImageStudio({
                           className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-left transition-colors hover:bg-[var(--bg-main)]"
                           style={
                             selectedModel === m.slug
-                              ? { background: 'var(--accent-subtle)', color: 'var(--accent)', fontWeight: 600 }
+                              ? { background: 'var(--accent-subtle)', color: 'var(--accent)', fontWeight: 500 }
                               : undefined
                           }
                         >
                           <span className="truncate text-xs">{m.displayName}</span>
                           {m.isFree && (
                             <span
-                              className="text-[9px] font-mono px-1 rounded shrink-0"
+                              className="text-[10px] font-mono px-1.5 rounded shrink-0"
                               style={{ background: 'var(--success-subtle)', color: 'var(--success)' }}
                             >
-                              FREE
+                              Free
                             </span>
                           )}
                         </button>
@@ -663,14 +665,14 @@ export function ImageStudio({
                   className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl border text-[11px] font-medium transition-colors hover:border-[var(--accent)]"
                   style={{ borderColor: 'var(--border-color)', background: 'var(--bg-main)' }}
                 >
-                  <span className="text-[var(--text-muted)] text-[10px]">Style:</span>
+                  <span className="text-[var(--text-muted)] text-[10px]">Style</span>
                   <span>{selectedStyle}</span>
-                  <ChevronDown className="w-3 h-3 text-[var(--text-muted)]" />
+                  <ChevronDown className="w-3 h-3 text-[var(--text-muted)]" strokeWidth={1.5} />
                 </button>
 
                 {stylePickerOpen && (
                   <div
-                    className="absolute bottom-full left-0 mb-2 w-40 rounded-xl border p-1.5 shadow-xl space-y-1 z-50 text-xs backdrop-blur-md"
+                    className="absolute bottom-full left-0 mb-2 w-40 rounded-xl border p-1.5 space-y-1 z-50 text-xs"
                     style={{ borderColor: 'var(--border-color)', background: 'var(--bg-surface)' }}
                   >
                     {STYLES.map((st) => (
@@ -684,7 +686,7 @@ export function ImageStudio({
                         className="w-full text-left px-2.5 py-1.5 rounded-lg text-xs transition-colors hover:bg-[var(--bg-main)]"
                         style={
                           selectedStyle === st
-                            ? { background: 'var(--accent-subtle)', color: 'var(--accent)', fontWeight: 600 }
+                            ? { background: 'var(--accent-subtle)', color: 'var(--accent)', fontWeight: 500 }
                             : undefined
                         }
                       >
@@ -706,11 +708,15 @@ export function ImageStudio({
                 type="button"
                 onClick={() => handleGenerate()}
                 disabled={!prompt.trim() || generating}
-                className="w-8 h-8 rounded-full flex items-center justify-center transition-all disabled:opacity-40 disabled:cursor-not-allowed shadow-md hover:scale-105"
+                className="w-8 h-8 rounded-full flex items-center justify-center transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                 style={{ background: 'var(--accent)', color: 'var(--accent-contrast)' }}
                 aria-label="Generate image"
               >
-                {generating ? <Loader2 className="w-4 h-4 animate-spin" /> : <ArrowUp className="w-4 h-4" />}
+                {generating ? (
+                  <Loader2 className="w-4 h-4 animate-spin" strokeWidth={1.5} />
+                ) : (
+                  <ArrowUp className="w-4 h-4" strokeWidth={1.5} />
+                )}
               </button>
             </div>
           </div>
@@ -733,14 +739,14 @@ export function ImageStudio({
               onClick={() => setLightboxImage(null)}
               className="absolute -top-10 right-0 p-1.5 rounded-full bg-black/60 text-white hover:bg-black/90 transition-colors"
             >
-              <X className="w-5 h-5" />
+              <X className="w-5 h-5" strokeWidth={1.5} />
             </button>
 
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={lightboxImage.url}
               alt={lightboxImage.prompt}
-              className="max-w-full max-h-[80vh] rounded-2xl object-contain shadow-2xl border"
+              className="max-w-full max-h-[80vh] rounded-2xl object-contain border"
               style={{ borderColor: 'var(--border-color)' }}
             />
 
@@ -755,19 +761,18 @@ export function ImageStudio({
                 <button
                   type="button"
                   onClick={() => copyUrl(lightboxImage)}
-                  className="px-2.5 py-1 rounded-lg border font-medium flex items-center gap-1"
+                  className="px-2.5 py-1 rounded-lg border font-medium flex items-center gap-1 transition-colors hover:border-[var(--accent)]"
                   style={{ borderColor: 'var(--border-color)', background: 'var(--bg-main)' }}
                 >
-                  <Copy className="w-3 h-3" />
+                  <Copy className="w-3 h-3" strokeWidth={1.5} />
                   <span>Copy</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => downloadImage(lightboxImage)}
-                  className="px-3 py-1 rounded-lg font-medium flex items-center gap-1.5"
-                  style={{ background: 'var(--accent)', color: 'var(--accent-contrast)' }}
+                  className="btn btn-accent btn-sm"
                 >
-                  <Download className="w-3 h-3" />
+                  <Download className="w-3 h-3" strokeWidth={1.5} />
                   <span>Download</span>
                 </button>
               </div>

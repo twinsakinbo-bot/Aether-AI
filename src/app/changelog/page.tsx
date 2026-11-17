@@ -72,12 +72,12 @@ export default function ChangelogPage() {
       <div className="py-14 sm:py-20">
         <header className="mb-14">
           <p
-            className="text-[11px] font-mono uppercase tracking-wider mb-3"
+            className="text-xs font-medium mb-3"
             style={{ color: 'var(--accent)' }}
           >
             Changelog
           </p>
-          <h1 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight mb-4">
+          <h1 className="font-display text-3xl sm:text-4xl font-medium tracking-[-0.02em] mb-4">
             What changed in the gateway
           </h1>
           <p
@@ -106,11 +106,11 @@ export default function ChangelogPage() {
               />
 
               <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 mb-1.5">
-                <h2 className="font-display text-lg font-semibold tracking-tight">
+                <h2 className="font-display text-lg font-medium tracking-[-0.015em] tabular-nums">
                   v{release.version}
                 </h2>
                 <span
-                  className="text-[11px] font-mono uppercase tracking-wider"
+                  className="text-xs font-mono"
                   style={{ color: 'var(--text-muted)' }}
                 >
                   {release.date}

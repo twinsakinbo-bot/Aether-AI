@@ -47,12 +47,12 @@ export default async function SharedLinkPage({
       <div className="py-16 sm:py-24">
         <header className="mb-10">
           <p
-            className="text-[11px] font-mono uppercase tracking-wider mb-3"
+            className="text-xs font-medium mb-3"
             style={{ color: 'var(--accent)' }}
           >
             Shared link
           </p>
-          <h1 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight mb-5">
+          <h1 className="font-display text-3xl sm:text-4xl font-medium tracking-[-0.02em] mb-5">
             There is no transcript to show
           </h1>
           <p
@@ -81,11 +81,12 @@ export default async function SharedLinkPage({
                 <Link href={place.href} className="aether-card p-4 flex items-start gap-3.5">
                   <Icon
                     className="w-4 h-4 mt-0.5 shrink-0"
+                    strokeWidth={1.5}
                     style={{ color: 'var(--accent)' }}
                     aria-hidden="true"
                   />
                   <span className="min-w-0 flex-1">
-                    <span className="font-display text-[14px] font-semibold block mb-0.5">
+                    <span className="font-display text-[14px] font-medium block mb-0.5">
                       {place.title}
                     </span>
                     <span
@@ -97,6 +98,7 @@ export default async function SharedLinkPage({
                   </span>
                   <ArrowRight
                     className="w-4 h-4 mt-0.5 shrink-0"
+                    strokeWidth={1.5}
                     style={{ color: 'var(--text-muted)' }}
                     aria-hidden="true"
                   />

@@ -181,10 +181,10 @@ export function ModelFormModal({
             type="button"
             onClick={handleSubmit}
             disabled={busy}
-            className="rounded-lg px-4 py-2 text-sm font-medium transition-all duration-200 hover:brightness-110 disabled:opacity-60"
+            className="rounded-lg px-4 py-2 text-sm font-medium transition-colors hover:opacity-90 disabled:opacity-60"
             style={{ background: 'var(--accent)', color: 'var(--accent-contrast)' }}
           >
-            {busy ? 'Saving...' : editing ? 'Save changes' : 'Add model'}
+            {busy ? 'Saving' : editing ? 'Save changes' : 'Add model'}
           </button>
         </>
       }

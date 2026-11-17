@@ -66,7 +66,7 @@ export function PlaygroundSidebar({
     >
       {/* Header */}
       <div className="flex items-center justify-between px-4 h-12 border-b" style={{ borderColor: 'var(--border-color)' }}>
-        <span className="text-xs font-semibold tracking-tight">Conversations</span>
+        <span className="font-display text-xs font-medium">Conversations</span>
         {onClose ? (
           <button
             type="button"
@@ -75,7 +75,7 @@ export function PlaygroundSidebar({
             style={{ color: 'var(--text-muted)' }}
             aria-label="Close the conversation list"
           >
-            <PanelLeftClose className="w-4 h-4" aria-hidden="true" />
+            <PanelLeftClose className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
           </button>
         ) : null}
       </div>
@@ -85,27 +85,27 @@ export function PlaygroundSidebar({
         <button
           type="button"
           onClick={onNew}
-          className="w-full inline-flex items-center gap-2 px-3 py-2.5 rounded-xl border text-xs font-medium transition-colors hover:bg-[var(--bg-surface)]"
+          className="w-full h-9 inline-flex items-center gap-2 px-3 rounded-lg border text-xs font-medium transition-colors hover:bg-[var(--bg-surface)]"
           style={{
             borderColor: 'var(--border-color)',
             background: 'var(--bg-main)',
             color: 'var(--text-primary)',
           }}
         >
-          <MessageSquarePlus className="w-3.5 h-3.5" style={{ color: 'var(--text-muted)' }} aria-hidden="true" />
+          <MessageSquarePlus className="w-4 h-4" strokeWidth={1.5} style={{ color: 'var(--text-muted)' }} aria-hidden="true" />
           <span>New chat</span>
         </button>
 
         <div
-          className="flex items-center gap-2 rounded-xl border px-3 py-2"
+          className="flex items-center gap-2 h-9 rounded-lg border px-3"
           style={{ borderColor: 'var(--border-color)', background: 'var(--bg-main)' }}
         >
-          <Search className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--text-muted)' }} aria-hidden="true" />
+          <Search className="w-4 h-4 shrink-0" strokeWidth={1.5} style={{ color: 'var(--text-muted)' }} aria-hidden="true" />
           <input
             type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search chats..."
+            placeholder="Search chats"
             className="w-full bg-transparent text-xs outline-none"
             style={{ color: 'var(--text-primary)' }}
           />
@@ -128,7 +128,9 @@ export function PlaygroundSidebar({
                     <button
                       type="button"
                       onClick={() => onOpen(conversation.id)}
-                      className="w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-left text-xs font-medium transition-colors"
+                      className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-left text-xs font-medium transition-colors ${
+                        active ? 'aether-row-active' : ''
+                      }`}
                       style={{
                         background: active ? 'var(--accent-subtle)' : 'transparent',
                         color: active ? 'var(--accent)' : 'var(--text-secondary)',
@@ -155,7 +157,7 @@ export function PlaygroundSidebar({
                           ? 'Click again to confirm deletion'
                           : 'Delete conversation'
                       }
-                      className={`absolute right-2 top-2 p-1 rounded-md transition-opacity ${
+                      className={`absolute right-2 top-1.5 p-1 rounded-md transition-opacity ${
                         confirming === conversation.id
                           ? 'opacity-100'
                           : 'opacity-0 group-hover:opacity-100 focus:opacity-100'
@@ -166,7 +168,7 @@ export function PlaygroundSidebar({
                       }}
                       aria-label={`Delete the conversation ${conversation.title}`}
                     >
-                      <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                      <Trash2 className="w-3.5 h-3.5" strokeWidth={1.5} aria-hidden="true" />
                     </button>
                   </li>
                 );
@@ -179,10 +181,10 @@ export function PlaygroundSidebar({
         <section>
           <div className="flex items-center justify-between px-1 mb-1.5">
             <h2
-              className="text-[10px] font-mono uppercase tracking-wider"
+              className="text-xs font-medium"
               style={{ color: 'var(--text-muted)' }}
             >
-              Saved Presets
+              Saved presets
             </h2>
             <button
               type="button"
@@ -192,7 +194,7 @@ export function PlaygroundSidebar({
               aria-label="Save the current system prompt as a preset"
               title="Save the current system prompt as a preset"
             >
-              <BookmarkPlus className="w-3.5 h-3.5" aria-hidden="true" />
+              <BookmarkPlus className="w-3.5 h-3.5" strokeWidth={1.5} aria-hidden="true" />
             </button>
           </div>
 
@@ -207,11 +209,11 @@ export function PlaygroundSidebar({
                   <button
                     type="button"
                     onClick={() => onUsePreset(preset)}
-                    className="w-full flex items-center gap-2 px-2.5 py-2 rounded-xl text-left text-xs transition-colors hover:bg-[var(--bg-surface)]"
+                    className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-left text-xs transition-colors hover:bg-[var(--bg-surface)]"
                     style={{ color: 'var(--text-secondary)' }}
                     title={preset.systemPrompt}
                   >
-                    <Bookmark className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--accent)' }} />
+                    <Bookmark className="w-3.5 h-3.5 shrink-0" strokeWidth={1.5} style={{ color: 'var(--accent)' }} />
                     <span className="truncate pr-5">{preset.name}</span>
                   </button>
 
@@ -222,7 +224,7 @@ export function PlaygroundSidebar({
                     style={{ color: 'var(--text-muted)', background: 'var(--bg-surface)' }}
                     aria-label={`Delete the preset ${preset.name}`}
                   >
-                    <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                    <Trash2 className="w-3.5 h-3.5" strokeWidth={1.5} aria-hidden="true" />
                   </button>
                 </li>
               ))}
@@ -247,7 +249,7 @@ export function PlaygroundSidebar({
             className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs transition-colors hover:bg-[var(--bg-surface)]"
             style={{ color: 'var(--text-muted)' }}
           >
-            <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+            <Trash2 className="w-3.5 h-3.5" strokeWidth={1.5} aria-hidden="true" />
             <span>Delete all chats</span>
           </button>
         </div>

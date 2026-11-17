@@ -1,7 +1,7 @@
 import { RewardsManager } from '@/components/dashboard/RewardsManager';
 
 export const metadata = {
-  title: 'Free Rewards & Bonuses - Aether Gateway',
+  title: 'Free rewards',
 };
 
 export default function DashboardRewardsPage() {

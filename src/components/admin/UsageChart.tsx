@@ -30,10 +30,10 @@ export function UsageChart({ data }: { data: DailyUsagePoint[] }) {
   return (
     <div>
       <div className="flex flex-wrap items-baseline justify-between gap-2 mb-3">
-        <p className="text-[11px] font-mono uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
+        <p className="text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
           Tokens per day
         </p>
-        <p className="text-[11px] font-mono" style={{ color: 'var(--text-muted)' }}>
+        <p className="text-[11px] font-mono tabular-nums" style={{ color: 'var(--text-muted)' }}>
           {formatNumber(total)} tokens in {days} days
           {peak ? ` · peak ${formatCompact(peak.tokens)} on ${formatDayLabel(peak.date)}` : ''}
         </p>

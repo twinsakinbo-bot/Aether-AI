@@ -3,22 +3,17 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import {
-  Activity,
   ArrowRight,
   BookOpen,
   Check,
   CheckCircle2,
   Circle,
   Copy,
-  Gift,
   KeyRound,
+  MessageSquare,
   Plus,
   ShieldCheck,
-  Sparkles,
-  TrendingUp,
-  Wallet,
   X,
-  Zap,
 } from 'lucide-react';
 import { fetchUsage, getCachedUsage } from './api';
 import { formatLatency, formatNumber, formatTimestamp } from './format';
@@ -108,7 +103,7 @@ export function DashboardOverview() {
         }
       })
       .catch(() => {
-        // Live model badge is optional on transient read failures
+        // Live model count is optional on transient read failures
       });
     return () => {
       cancelled = true;
@@ -229,10 +224,6 @@ export function DashboardOverview() {
   const overallFraction = usedFraction(overallUsed, monthlyTokens ?? null);
   const dailyFraction = usedFraction(dailyUsed, dailyLimit ?? null);
 
-  const displayName =
-    account?.name?.trim() ||
-    (account?.email ? account.email.split('@')[0] : 'Developer');
-
   const dayOfMonth = Math.max(1, new Date().getUTCDate());
   const avgDailyTokens = Math.round(usedTokens / dayOfMonth);
 
@@ -308,46 +299,17 @@ res = client.chat.completions.create(
   const completedSteps = [stepHasKey, stepSentRequest, stepHasBonus].filter(Boolean).length;
 
   return (
-    <div className="space-y-6 sm:space-y-7 pb-10">
-      {/* Greeting Header */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
+    <div className="space-y-6 pb-10">
+      {/* Header */}
+      <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2 mb-1">
-            <span
-              className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[10.5px] font-mono uppercase tracking-wider font-semibold"
-              style={{
-                borderColor: 'var(--border-strong)',
-                background: 'var(--accent-subtle)',
-                color: 'var(--accent)',
-              }}
-            >
-              {planName} Plan
-            </span>
-            <span
-              className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10.5px] font-medium"
-              style={
-                paidModelsUnlocked
-                  ? {
-                      borderColor: 'color-mix(in srgb, var(--success) 35%, transparent)',
-                      background: 'var(--success-subtle)',
-                      color: 'var(--success)',
-                    }
-                  : {
-                      borderColor: 'var(--border-color)',
-                      background: 'var(--bg-surface)',
-                      color: 'var(--text-muted)',
-                    }
-              }
-            >
-              {paidModelsUnlocked ? 'All models unlocked' : 'Free models active'}
-            </span>
-          </div>
-          <h1 className="font-display text-2xl sm:text-3xl font-semibold tracking-tight">
-            Hello, {displayName}
-          </h1>
-          <p className="text-sm mt-1" style={{ color: 'var(--text-secondary)' }}>
-            Manage your API keys, live token allowances, and model traffic at a glance.
+          <p className="text-xs font-mono" style={{ color: 'var(--text-muted)' }}>
+            {planName} tier · {paidModelsUnlocked ? 'Free + metered models unlocked' : 'Free models active'}
+            {account?.email ? ` · ${account.email}` : ''}
           </p>
+          <h1 className="font-display text-2xl sm:text-3xl font-medium tracking-[-0.02em] mt-1">
+            Overview
+          </h1>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -355,14 +317,9 @@ res = client.chat.completions.create(
             <button
               type="button"
               onClick={reopenOnboarding}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-medium transition-colors hover:border-[var(--border-strong)]"
-              style={{
-                borderColor: 'var(--border-color)',
-                background: 'var(--bg-surface)',
-                color: 'var(--text-secondary)',
-              }}
+              className="btn btn-sm"
             >
-              <CheckCircle2 className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} aria-hidden="true" />
+              <CheckCircle2 className="w-4 h-4" strokeWidth={1.5} style={{ color: 'var(--accent)' }} aria-hidden="true" />
               <span>Setup guide ({completedSteps}/3)</span>
             </button>
           )}
@@ -374,84 +331,50 @@ res = client.chat.completions.create(
                 window.dispatchEvent(new CustomEvent('aether:open-announcements'));
               }
             }}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-semibold transition-all hover:border-[var(--border-strong)]"
-            style={{
-              borderColor: 'var(--border-color)',
-              background: 'var(--bg-surface)',
-              color: 'var(--text-primary)',
-            }}
+            className="btn btn-sm"
           >
-            <Sparkles className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} aria-hidden="true" />
-            <span>{modelStats.total > 0 ? `${modelStats.total} Models Live` : 'Live Models'}</span>
+            <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ background: 'var(--success)' }} aria-hidden="true" />
+            <span>{modelStats.total > 0 ? `${modelStats.total} live models` : 'Live models'}</span>
             {modelStats.free > 0 && (
-              <span
-                className="px-1.5 py-0.5 rounded text-[10px] font-semibold"
-                style={{ background: 'var(--success-subtle)', color: 'var(--success)' }}
-              >
-                {modelStats.free} Free
+              <span className="font-mono text-xs" style={{ color: 'var(--text-muted)' }}>
+                · {modelStats.free} free
               </span>
             )}
           </button>
 
-          <Link
-            href="/chat"
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border text-xs font-medium transition-colors hover:bg-[var(--surface-raised)]"
-            style={{
-              borderColor: 'var(--border-color)',
-              background: 'var(--bg-surface)',
-              color: 'var(--text-primary)',
-            }}
-          >
-            <Zap className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} aria-hidden="true" />
-            AI Chat
+          <Link href="/chat" className="btn btn-sm">
+            <MessageSquare className="w-4 h-4" strokeWidth={1.5} style={{ color: 'var(--text-muted)' }} aria-hidden="true" />
+            AI chat
           </Link>
 
-          <Link
-            href="/docs"
-            className="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border text-xs font-medium transition-colors hover:bg-[var(--surface-raised)]"
-            style={{
-              borderColor: 'var(--border-color)',
-              background: 'var(--bg-surface)',
-              color: 'var(--text-secondary)',
-            }}
-          >
-            <BookOpen className="w-3.5 h-3.5" aria-hidden="true" />
+          <Link href="/docs" className="hidden sm:inline-flex btn btn-sm">
+            <BookOpen className="w-4 h-4" strokeWidth={1.5} style={{ color: 'var(--text-muted)' }} aria-hidden="true" />
             Docs
           </Link>
 
-          <Link
-            href="/dashboard/api-keys"
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold transition-all hover:opacity-90"
-            style={{ background: 'var(--accent)', color: 'var(--accent-contrast)' }}
-          >
-            <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-            New API Key
+          <Link href="/dashboard/api-keys" className="btn btn-primary btn-sm">
+            <Plus className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
+            New API key
           </Link>
         </div>
       </div>
 
-      {/* Guided Onboarding Checklist (shown until dismissed or all 3 completed) */}
+      {/* Onboarding checklist */}
       {!onboardingDismissed && !allStepsDone && (
         <section
           aria-label="Getting started checklist"
-          className="rounded-2xl border p-4 sm:p-5 relative overflow-hidden"
-          style={{
-            borderColor: 'var(--border-strong)',
-            background: 'linear-gradient(135deg, var(--accent-subtle) 0%, var(--bg-surface) 70%)',
-          }}
+          className="aether-card p-5"
         >
-          <div className="flex items-start justify-between gap-3 mb-3.5">
+          <div className="flex items-start justify-between gap-3 mb-4">
             <div>
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-semibold uppercase tracking-wider font-mono" style={{ color: 'var(--accent)' }}>
-                  Start Here
-                </span>
-                <span className="text-xs font-mono" style={{ color: 'var(--text-muted)' }}>
+              <div className="flex items-center gap-3">
+                <h2 className="font-display text-sm font-medium">Getting started</h2>
+                <span className="text-xs font-mono tabular-nums" style={{ color: 'var(--text-muted)' }}>
                   {completedSteps}/3 completed
                 </span>
               </div>
-              <p className="text-xs sm:text-sm mt-0.5" style={{ color: 'var(--text-secondary)' }}>
-                Three quick steps to make your first request and expand your free token pool.
+              <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>
+                Send your first API request and expand your free token pool
               </p>
             </div>
             <button
@@ -461,7 +384,7 @@ res = client.chat.completions.create(
               style={{ color: 'var(--text-muted)' }}
               aria-label="Dismiss getting started guide"
             >
-              <X className="w-4 h-4" />
+              <X className="w-4 h-4" strokeWidth={1.5} />
             </button>
           </div>
 
@@ -469,19 +392,19 @@ res = client.chat.completions.create(
             <Link
               href="/dashboard/api-keys"
               className="flex items-start gap-3 rounded-xl border p-3.5 transition-colors hover:border-[var(--border-strong)]"
-              style={{ borderColor: 'var(--border-color)', background: 'var(--bg-surface)' }}
+              style={{ borderColor: 'var(--border-color)', background: 'var(--bg-main)' }}
             >
               {stepHasKey ? (
-                <CheckCircle2 className="w-4.5 h-4.5 shrink-0 mt-0.5" style={{ color: 'var(--success)' }} />
+                <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" strokeWidth={1.5} style={{ color: 'var(--success)' }} />
               ) : (
-                <Circle className="w-4.5 h-4.5 shrink-0 mt-0.5" style={{ color: 'var(--accent)' }} />
+                <Circle className="w-4 h-4 shrink-0 mt-0.5" strokeWidth={1.5} style={{ color: 'var(--text-muted)' }} />
               )}
               <div className="min-w-0">
-                <p className="text-xs font-semibold" style={{ color: 'var(--text-primary)' }}>
+                <p className="text-xs font-medium" style={{ color: 'var(--text-primary)' }}>
                   1. Create an API key
                 </p>
-                <p className="text-[11px] mt-0.5 leading-snug" style={{ color: 'var(--text-muted)' }}>
-                  {stepHasKey ? `${keys.active} active key ready` : 'Generate your secret bearer token in 5 seconds'}
+                <p className="text-xs mt-0.5 leading-snug" style={{ color: 'var(--text-muted)' }}>
+                  {stepHasKey ? `${keys.active} active key ready` : 'Generate a bearer token'}
                 </p>
               </div>
             </Link>
@@ -489,19 +412,19 @@ res = client.chat.completions.create(
             <Link
               href="/chat"
               className="flex items-start gap-3 rounded-xl border p-3.5 transition-colors hover:border-[var(--border-strong)]"
-              style={{ borderColor: 'var(--border-color)', background: 'var(--bg-surface)' }}
+              style={{ borderColor: 'var(--border-color)', background: 'var(--bg-main)' }}
             >
               {stepSentRequest ? (
-                <CheckCircle2 className="w-4.5 h-4.5 shrink-0 mt-0.5" style={{ color: 'var(--success)' }} />
+                <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" strokeWidth={1.5} style={{ color: 'var(--success)' }} />
               ) : (
-                <Circle className="w-4.5 h-4.5 shrink-0 mt-0.5" style={{ color: 'var(--accent)' }} />
+                <Circle className="w-4 h-4 shrink-0 mt-0.5" strokeWidth={1.5} style={{ color: 'var(--text-muted)' }} />
               )}
               <div className="min-w-0">
-                <p className="text-xs font-semibold" style={{ color: 'var(--text-primary)' }}>
+                <p className="text-xs font-medium" style={{ color: 'var(--text-primary)' }}>
                   2. Send a test prompt
                 </p>
-                <p className="text-[11px] mt-0.5 leading-snug" style={{ color: 'var(--text-muted)' }}>
-                  {stepSentRequest ? `${formatNumber(quota?.usedRequests ?? 0)} requests sent` : 'Try any free frontier model directly in AI Chat'}
+                <p className="text-xs mt-0.5 leading-snug" style={{ color: 'var(--text-muted)' }}>
+                  {stepSentRequest ? `${formatNumber(quota?.usedRequests ?? 0)} requests sent` : 'Try any free model in AI chat'}
                 </p>
               </div>
             </Link>
@@ -509,19 +432,19 @@ res = client.chat.completions.create(
             <Link
               href="/dashboard/rewards"
               className="flex items-start gap-3 rounded-xl border p-3.5 transition-colors hover:border-[var(--border-strong)]"
-              style={{ borderColor: 'var(--border-color)', background: 'var(--bg-surface)' }}
+              style={{ borderColor: 'var(--border-color)', background: 'var(--bg-main)' }}
             >
               {stepHasBonus ? (
-                <CheckCircle2 className="w-4.5 h-4.5 shrink-0 mt-0.5" style={{ color: 'var(--success)' }} />
+                <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" strokeWidth={1.5} style={{ color: 'var(--success)' }} />
               ) : (
-                <Circle className="w-4.5 h-4.5 shrink-0 mt-0.5" style={{ color: 'var(--accent)' }} />
+                <Circle className="w-4 h-4 shrink-0 mt-0.5" strokeWidth={1.5} style={{ color: 'var(--text-muted)' }} />
               )}
               <div className="min-w-0">
-                <p className="text-xs font-semibold" style={{ color: 'var(--text-primary)' }}>
+                <p className="text-xs font-medium" style={{ color: 'var(--text-primary)' }}>
                   3. Unlock +50M free tokens
                 </p>
-                <p className="text-[11px] mt-0.5 leading-snug" style={{ color: 'var(--text-muted)' }}>
-                  {stepHasBonus ? `+${formatAllowance(bonusTokens)} bonus active` : 'Verify Telegram or share referrals for free reserve'}
+                <p className="text-xs mt-0.5 leading-snug" style={{ color: 'var(--text-muted)' }}>
+                  {stepHasBonus ? `+${formatAllowance(bonusTokens)} bonus active` : 'Verify Telegram or share referrals'}
                 </p>
               </div>
             </Link>
@@ -529,34 +452,26 @@ res = client.chat.completions.create(
         </section>
       )}
 
-      {/* 4 Top Stat Cards */}
+      {/* 4 Pure Numeric Stat Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {/* Card 1: Available Quota Pool */}
+        {/* Card 1: Tokens Remaining */}
         <div className="aether-card p-5 flex flex-col justify-between">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
-              Tokens Remaining
-            </span>
-            <span
-              className="w-8 h-8 rounded-xl flex items-center justify-center"
-              style={{ background: 'var(--accent-subtle)', color: 'var(--accent)' }}
-            >
-              <TrendingUp className="w-4 h-4" aria-hidden="true" />
-            </span>
-          </div>
-          <div className="my-3">
-            <div className="font-display text-2xl sm:text-3xl font-semibold tabular-nums">
+          <div>
+            <p className="text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
+              Tokens remaining
+            </p>
+            <div className="font-display text-2xl sm:text-3xl font-medium tracking-[-0.02em] tabular-nums mt-2">
               {formatAllowance(remainingTokens)}
             </div>
-            <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>
+            <p className="text-xs mt-1 tabular-nums" style={{ color: 'var(--text-muted)' }}>
               {monthlyTokens === null
-                ? 'No monthly token cap on your plan'
-                : `of ${formatAllowance(monthlyTokens)} total allowance`}
+                ? 'No monthly token cap'
+                : `of ${formatAllowance(monthlyTokens)} allowance`}
             </p>
           </div>
-          <div className="flex items-center justify-between text-xs pt-2 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
-            <span style={{ color: 'var(--text-muted)' }}>
-              Today left: <strong style={{ color: 'var(--text-primary)' }}>{formatAllowance(dailyRemaining)}</strong>
+          <div className="flex items-center justify-between text-xs pt-3 mt-4 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
+            <span className="tabular-nums" style={{ color: 'var(--text-muted)' }}>
+              Today left: <span className="font-medium" style={{ color: 'var(--text-primary)' }}>{formatAllowance(dailyRemaining)}</span>
             </span>
             <Link href="/dashboard/usage" className="font-medium" style={{ color: 'var(--accent)' }}>
               Details →
@@ -564,44 +479,31 @@ res = client.chat.completions.create(
           </div>
         </div>
 
-        {/* Card 2: Wallet Balance & Bonus Reserve */}
+        {/* Card 2: Wallet Balance */}
         <div className="aether-card p-5 flex flex-col justify-between">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
-              Wallet &amp; Bonus Reserve
-            </span>
-            <span
-              className="w-8 h-8 rounded-xl flex items-center justify-center"
-              style={{ background: 'var(--accent-subtle)', color: 'var(--accent)' }}
-            >
-              <Wallet className="w-4 h-4" aria-hidden="true" />
-            </span>
-          </div>
-          <div className="my-3">
-            <div className="flex items-baseline gap-2">
-              <span className="font-display text-2xl sm:text-3xl font-semibold tabular-nums">
+          <div>
+            <p className="text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
+              Wallet &amp; reserve
+            </p>
+            <div className="flex items-baseline gap-2 mt-2">
+              <span className="font-display text-2xl sm:text-3xl font-medium tracking-[-0.02em] tabular-nums">
                 ${walletDollars}
               </span>
               {bonusTokens > 0 && (
-                <span
-                  className="text-xs font-mono font-semibold px-1.5 py-0.5 rounded"
-                  style={{ background: 'var(--success-subtle)', color: 'var(--success)' }}
-                >
+                <span className="text-xs font-mono tabular-nums" style={{ color: 'var(--success)' }}>
                   +{formatAllowance(bonusTokens)}
                 </span>
               )}
             </div>
             <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>
               {walletCents > 0
-                ? 'USD balance unlocks metered models'
-                : bonusTokens > 0
-                ? `+${formatAllowance(bonusTokens)} free bonus · Top up to unlock paid models`
-                : 'Claim +50M via Telegram or top up $1+ for paid models'}
+                ? 'Unlocks metered models'
+                : 'Top up $1+ for metered models'}
             </p>
           </div>
-          <div className="flex items-center justify-between text-xs pt-2 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
-            <Link href="/dashboard/rewards" className="font-semibold" style={{ color: 'var(--accent)' }}>
-              +50M Rewards
+          <div className="flex items-center justify-between text-xs pt-3 mt-4 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
+            <Link href="/dashboard/rewards" className="font-medium" style={{ color: 'var(--accent)' }}>
+              +50M rewards
             </Link>
             <Link href="/dashboard/wallet" className="font-medium" style={{ color: 'var(--text-secondary)' }}>
               Top up →
@@ -609,29 +511,21 @@ res = client.chat.completions.create(
           </div>
         </div>
 
-        {/* Card 3: Requests · 30 days */}
+        {/* Card 3: Requests (30 days) */}
         <div className="aether-card p-5 flex flex-col justify-between">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
-              Requests · 30 Days
-            </span>
-            <span
-              className="w-8 h-8 rounded-xl flex items-center justify-center"
-              style={{ background: 'var(--accent-subtle)', color: 'var(--accent)' }}
-            >
-              <Activity className="w-4 h-4" aria-hidden="true" />
-            </span>
-          </div>
-          <div className="my-3">
-            <div className="font-display text-2xl sm:text-3xl font-semibold tabular-nums">
+          <div>
+            <p className="text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
+              Requests (30d)
+            </p>
+            <div className="font-display text-2xl sm:text-3xl font-medium tracking-[-0.02em] tabular-nums mt-2">
               {formatNumber(quota?.usedRequests ?? 0)}
             </div>
             <p className="text-xs mt-1 tabular-nums" style={{ color: 'var(--text-muted)' }}>
               {formatNumber(usedTokens)} tokens spent this month
             </p>
           </div>
-          <div className="flex items-center justify-between text-xs pt-2 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
-            <span style={{ color: 'var(--text-muted)' }}>
+          <div className="flex items-center justify-between text-xs pt-3 mt-4 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
+            <span className="tabular-nums" style={{ color: 'var(--text-muted)' }}>
               Avg {formatAllowance(avgDailyTokens)} / day
             </span>
             <Link href="/dashboard/usage" className="font-medium" style={{ color: 'var(--accent)' }}>
@@ -642,59 +536,58 @@ res = client.chat.completions.create(
 
         {/* Card 4: Active API Keys */}
         <div className="aether-card p-5 flex flex-col justify-between">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
-              API Credentials
-            </span>
-            <span
-              className="w-8 h-8 rounded-xl flex items-center justify-center"
-              style={{ background: 'var(--accent-subtle)', color: 'var(--accent)' }}
-            >
-              <KeyRound className="w-4 h-4" aria-hidden="true" />
-            </span>
-          </div>
-          <div className="my-3">
-            <div className="font-display text-2xl sm:text-3xl font-semibold tabular-nums">
+          <div>
+            <p className="text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
+              API credentials
+            </p>
+            <div className="font-display text-2xl sm:text-3xl font-medium tracking-[-0.02em] tabular-nums mt-2">
               {keys.active} {keys.active === 1 ? 'key' : 'keys'}
             </div>
             <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>
               {keys.active > 0
-                ? 'Active bearer keys authorized for v1/chat'
-                : 'Create your first key to start calling the API'}
+                ? 'Active keys on v1/chat'
+                : 'Create a key to call the API'}
             </p>
           </div>
-          <div className="flex items-center justify-between text-xs pt-2 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
-            <span style={{ color: 'var(--text-muted)' }}>
+          <div className="flex items-center justify-between text-xs pt-3 mt-4 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
+            <span className="tabular-nums" style={{ color: 'var(--text-muted)' }}>
               {keys.total} total created
             </span>
-            <Link href="/dashboard/api-keys" className="font-semibold" style={{ color: 'var(--accent)' }}>
+            <Link href="/dashboard/api-keys" className="font-medium" style={{ color: 'var(--accent)' }}>
               Manage keys →
             </Link>
           </div>
         </div>
       </div>
 
-      {/* 2-Column Main Split: Plain-English Allowance Breakdown + Rewards/Wallet Upgrade */}
-      <div className="grid grid-cols-1 lg:grid-cols-[1.2fr_1fr] gap-5">
-        {/* Allowance Breakdown Card */}
-        <div className="aether-card p-5 sm:p-6 flex flex-col justify-between space-y-5 min-w-0">
+      {/* Main Split: Dominant Traffic Chart + Narrower Allowances */}
+      <div className="grid grid-cols-1 lg:grid-cols-[1.55fr_1fr] gap-5 items-stretch">
+        <section className="aether-card p-5 sm:p-6 min-w-0 flex flex-col justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+            <div>
+              <h2 className="font-display text-base font-medium">Recent traffic</h2>
+              <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                Daily tokens, requests, and errors across your workspace
+              </p>
+            </div>
+            <Link href="/dashboard/usage" className="text-xs font-medium" style={{ color: 'var(--accent)' }}>
+              Usage explorer →
+            </Link>
+          </div>
+          <DailyTokenChart points={daily} compact />
+        </section>
+
+        <section className="aether-card p-5 sm:p-6 flex flex-col justify-between space-y-5 min-w-0">
           <div className="space-y-4">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex items-start justify-between gap-2">
               <div>
-                <h2 className="font-display text-base font-semibold">How your allowances work</h2>
+                <h2 className="font-display text-base font-medium">Allowances</h2>
                 <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
-                  Each gateway call checks both your daily burst limit and overall token pool.
+                  Daily burst ceiling and overall token pool
                 </p>
               </div>
-              <span
-                className="text-[10px] font-mono uppercase tracking-wider px-2.5 py-0.5 rounded-md font-semibold border shrink-0"
-                style={{
-                  background: 'var(--accent-subtle)',
-                  color: 'var(--accent)',
-                  borderColor: 'var(--border-strong)',
-                }}
-              >
-                {planName} Tier
+              <span className="text-xs font-mono shrink-0" style={{ color: 'var(--text-muted)' }}>
+                {planName} tier
               </span>
             </div>
 
@@ -702,15 +595,15 @@ res = client.chat.completions.create(
             {dailyLimit !== null && dailyLimit !== undefined && (
               <div>
                 <div className="flex items-center justify-between text-xs mb-1.5">
-                  <span className="font-medium">Today&apos;s Daily Limit</span>
+                  <span className="font-medium">Daily limit</span>
                   <span style={{ color: 'var(--text-muted)' }}>Resets 00:00 UTC</span>
                 </div>
                 <div
-                  className="h-2.5 w-full rounded-full overflow-hidden"
+                  className="h-2 w-full rounded-full overflow-hidden"
                   style={{ background: 'var(--surface-raised)' }}
                 >
                   <div
-                    className="h-full rounded-full transition-all duration-500"
+                    className="h-full rounded-full"
                     style={{
                       width: `${Math.min(100, Math.max(dailyFraction > 0 ? 2 : 0, Math.round(dailyFraction * 100)))}%`,
                       background:
@@ -724,9 +617,9 @@ res = client.chat.completions.create(
                 </div>
                 <div className="flex items-center justify-between text-xs mt-1.5 tabular-nums" style={{ color: 'var(--text-muted)' }}>
                   <span>
-                    {formatNumber(dailyUsed)} used of {formatAllowance(dailyLimit)}
+                    {formatNumber(dailyUsed)} / {formatAllowance(dailyLimit)}
                   </span>
-                  <span>{Math.round(dailyFraction * 100)}% used today</span>
+                  <span>{Math.round(dailyFraction * 100)}% used</span>
                 </div>
               </div>
             )}
@@ -736,23 +629,23 @@ res = client.chat.completions.create(
               <div className="flex items-center justify-between text-xs mb-1.5">
                 <span className="font-medium">
                   {planSlug === 'free'
-                    ? 'Free Sign-Up Grant + Bonus Reserve'
-                    : 'Monthly Plan Allowance'}
+                    ? 'Free grant + bonus reserve'
+                    : 'Monthly plan allowance'}
                 </span>
                 <span style={{ color: 'var(--text-muted)' }}>
                   {monthlyTokens === null
-                    ? 'No monthly cap'
+                    ? 'Unlimited'
                     : planSlug === 'free'
                     ? 'Never expires'
                     : 'Monthly cycle'}
                 </span>
               </div>
               <div
-                className="h-2.5 w-full rounded-full overflow-hidden"
+                className="h-2 w-full rounded-full overflow-hidden"
                 style={{ background: 'var(--surface-raised)' }}
               >
                 <div
-                  className="h-full rounded-full transition-all duration-500"
+                  className="h-full rounded-full"
                   style={{
                     width:
                       monthlyTokens === null
@@ -780,128 +673,54 @@ res = client.chat.completions.create(
                 </span>
               </div>
             </div>
-          </div>
 
-          <div
-            className="rounded-xl border p-3.5 text-xs space-y-2"
-            style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-main)' }}
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2 font-medium">
-              <span style={{ color: 'var(--text-primary)' }}>Model Access</span>
-              <span
-                className="font-mono text-[11px] font-semibold px-2 py-0.5 rounded"
-                style={
-                  paidModelsUnlocked
-                    ? { background: 'var(--success-subtle)', color: 'var(--success)' }
-                    : { background: 'var(--accent-subtle)', color: 'var(--accent)' }
-                }
-              >
-                {paidModelsUnlocked ? 'Free + Metered Unlocked' : 'Free Models Active'}
-              </span>
-            </div>
-            <div className="flex items-center justify-between font-medium pt-1.5 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
-              <span style={{ color: 'var(--text-primary)' }}>Bonus Reserve vs USD Wallet</span>
-              <span className="font-mono font-semibold tabular-nums" style={{ color: 'var(--accent)' }}>
-                +{formatAllowance(bonusTokens)} · ${walletDollars}
-              </span>
-            </div>
-            <p className="leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-              <strong style={{ color: 'var(--text-secondary)' }}>Bonus tokens</strong> expand both your total reserve and daily ceiling on free models.{' '}
-              <strong style={{ color: 'var(--text-secondary)' }}>USD Wallet funds</strong> unlock metered models and 30 RPM immediately on any plan.
-            </p>
-          </div>
-        </div>
-
-        {/* Unlock Rewards & Wallet Card */}
-        <div
-          className="rounded-2xl border p-5 sm:p-6 flex flex-col justify-between space-y-5"
-          style={{
-            borderColor: 'var(--border-strong)',
-            background: 'linear-gradient(145deg, var(--accent-subtle), var(--bg-surface) 80%)',
-          }}
-        >
-          <div className="space-y-3">
-            <div className="flex items-center gap-2.5">
-              <span
-                className="w-8 h-8 rounded-xl flex items-center justify-center"
-                style={{ background: 'var(--accent)', color: 'var(--accent-contrast)' }}
-              >
-                <Gift className="w-4 h-4" aria-hidden="true" />
-              </span>
-              <h2 className="font-display text-base font-semibold">
-                Expand Free Quota or Unlock All Models
-              </h2>
-            </div>
-
-            <p className="text-xs leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-              Start free with ten million tokens, verify Telegram for +50M more, or fund your USD wallet to call every metered frontier model with zero markup.
-            </p>
-
-            <ul className="space-y-2 text-xs pt-1">
-              <li className="flex items-center gap-2">
-                <Check className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--accent)' }} />
-                <span>+50,000,000 free tokens via Telegram verification</span>
-              </li>
-              <li className="flex items-center gap-2">
-                <Check className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--accent)' }} />
-                <span>+5,000,000 bonus tokens for every developer you invite</span>
-              </li>
-              <li className="flex items-center gap-2">
-                <Check className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--accent)' }} />
-                <span>Any USD wallet top-up unlocks metered models &amp; 30 RPM</span>
-              </li>
-            </ul>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2.5 pt-2">
-            <Link
-              href="/dashboard/rewards"
-              className="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-semibold transition-opacity hover:opacity-90 whitespace-nowrap"
-              style={{ background: 'var(--accent)', color: 'var(--accent-contrast)' }}
+            <div
+              className="rounded-xl border p-3.5 text-xs space-y-2"
+              style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-main)' }}
             >
-              Claim +50M Free
-              <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+              <div className="flex items-center justify-between gap-2">
+                <span style={{ color: 'var(--text-muted)' }}>Model access</span>
+                <span
+                  className="font-mono text-xs"
+                  style={{ color: paidModelsUnlocked ? 'var(--success)' : 'var(--text-primary)' }}
+                >
+                  {paidModelsUnlocked ? 'Free + metered unlocked' : 'Free models active'}
+                </span>
+              </div>
+              <div className="flex items-center justify-between pt-2 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
+                <span style={{ color: 'var(--text-muted)' }}>Bonus &amp; wallet</span>
+                <span className="font-mono font-medium tabular-nums" style={{ color: 'var(--text-primary)' }}>
+                  +{formatAllowance(bonusTokens)} · ${walletDollars}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 pt-2 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
+            <Link href="/dashboard/rewards" className="btn btn-primary btn-sm flex-1">
+              Claim +50M free
+              <ArrowRight className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
             </Link>
-            <Link
-              href="/dashboard/wallet"
-              className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl border text-xs font-semibold transition-colors hover:bg-[var(--surface-raised)] whitespace-nowrap"
-              style={{ borderColor: 'var(--border-color)', background: 'var(--bg-surface)', color: 'var(--text-primary)' }}
-            >
-              Open Wallet
+            <Link href="/dashboard/wallet" className="btn btn-sm">
+              Open wallet
             </Link>
           </div>
-        </div>
+        </section>
       </div>
 
-      {/* Live Daily Activity Chart Preview */}
-      <section className="aether-card p-5 sm:p-6">
-        <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
-          <div>
-            <h2 className="font-display text-base font-semibold">Recent traffic</h2>
-            <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
-              Daily tokens, requests, and errors across all your API keys and chat sessions.
-            </p>
-          </div>
-          <Link href="/dashboard/usage" className="text-xs font-semibold" style={{ color: 'var(--accent)' }}>
-            Open full Usage Explorer →
-          </Link>
-        </div>
-        <DailyTokenChart points={daily} compact />
-      </section>
-
-      {/* Multi-Language Quickstart + Clickable Recent Requests */}
+      {/* Multi-Language Quickstart + Recent Requests */}
       <div className="grid grid-cols-1 lg:grid-cols-[1fr_1.2fr] gap-5">
         <div className="aether-card p-5 sm:p-6 flex flex-col justify-between space-y-4 min-w-0">
           <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <KeyRound className="w-4 h-4" style={{ color: 'var(--accent)' }} />
-                <h2 className="font-display text-sm font-semibold">Quickstart snippet</h2>
+                <KeyRound className="w-4 h-4" strokeWidth={1.5} style={{ color: 'var(--text-muted)' }} />
+                <h2 className="font-display text-sm font-medium">Quickstart snippet</h2>
               </div>
 
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-2">
                 <div
-                  className="inline-flex rounded-lg border p-0.5 text-[11px] font-mono"
+                  className="inline-flex rounded-lg border p-0.5 text-xs font-mono"
                   style={{ borderColor: 'var(--border-color)', background: 'var(--bg-main)' }}
                   role="tablist"
                   aria-label="Quickstart language"
@@ -919,11 +738,10 @@ res = client.chat.completions.create(
                       role="tab"
                       aria-selected={quickLang === tab.id}
                       onClick={() => setQuickLang(tab.id)}
-                      className="px-2 py-1 rounded-md transition-colors"
+                      className="px-2.5 h-7 rounded-md font-medium transition-colors"
                       style={{
-                        background: quickLang === tab.id ? 'var(--accent-subtle)' : 'transparent',
+                        background: quickLang === tab.id ? 'var(--surface-raised)' : 'transparent',
                         color: quickLang === tab.id ? 'var(--accent)' : 'var(--text-muted)',
-                        fontWeight: quickLang === tab.id ? 600 : 500,
                       }}
                     >
                       {tab.label}
@@ -934,14 +752,13 @@ res = client.chat.completions.create(
                 <button
                   type="button"
                   onClick={copy}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-medium transition-colors"
+                  className="btn btn-sm"
                   style={{
                     borderColor: copied ? 'var(--success)' : 'var(--border-color)',
-                    background: 'var(--bg-surface)',
                     color: copied ? 'var(--success)' : 'var(--text-secondary)',
                   }}
                 >
-                  {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                  {copied ? <Check className="w-4 h-4" strokeWidth={1.5} /> : <Copy className="w-4 h-4" strokeWidth={1.5} />}
                   {copied ? 'Copied' : 'Copy'}
                 </button>
               </div>
@@ -949,44 +766,44 @@ res = client.chat.completions.create(
 
             {keys.active === 0 ? (
               <div
-                className="flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs"
+                className="flex items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-xs"
                 style={{
-                  borderColor: 'var(--border-strong)',
-                  background: 'var(--accent-subtle)',
+                  borderColor: 'var(--border-color)',
+                  background: 'var(--bg-main)',
                   color: 'var(--text-primary)',
                 }}
               >
-                <span>You don&apos;t have an API key yet.</span>
-                <Link href="/dashboard/api-keys" className="font-semibold shrink-0" style={{ color: 'var(--accent)' }}>
+                <span>No active API key yet</span>
+                <Link href="/dashboard/api-keys" className="font-medium shrink-0" style={{ color: 'var(--accent)' }}>
                   Create key →
                 </Link>
               </div>
             ) : keys.primaryPrefix ? (
               <div
-                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3.5 py-2 text-xs"
                 style={{
                   borderColor: 'var(--border-subtle)',
                   background: 'var(--bg-main)',
                   color: 'var(--text-secondary)',
                 }}
               >
-                <span className="inline-flex items-center gap-1.5 min-w-0">
+                <span className="inline-flex items-center gap-2 min-w-0">
                   <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ background: 'var(--success)' }} />
                   <span className="truncate">
-                    Active key: <strong style={{ color: 'var(--text-primary)' }}>{keys.primaryName || 'Default key'}</strong>
+                    Active key: <span className="font-medium" style={{ color: 'var(--text-primary)' }}>{keys.primaryName || 'Default key'}</span>
                   </span>
-                  <code className="font-mono text-[11px] px-1.5 py-0.5 rounded" style={{ background: 'var(--bg-surface)', color: 'var(--accent)' }}>
+                  <code className="font-mono text-xs px-1.5 py-0.5 rounded" style={{ background: 'var(--bg-surface)', color: 'var(--accent)' }}>
                     {keys.primaryPrefix}…
                   </code>
                 </span>
-                <Link href="/dashboard/api-keys" className="font-semibold shrink-0" style={{ color: 'var(--accent)' }}>
+                <Link href="/dashboard/api-keys" className="font-medium shrink-0" style={{ color: 'var(--accent)' }}>
                   Manage keys →
                 </Link>
               </div>
             ) : null}
 
             <pre
-              className="rounded-xl border p-3.5 text-[11.5px] font-mono overflow-x-auto leading-relaxed"
+              className="rounded-xl border p-3.5 text-xs font-mono overflow-x-auto leading-relaxed"
               style={{
                 borderColor: 'var(--border-color)',
                 background: 'var(--bg-code)',
@@ -998,14 +815,14 @@ res = client.chat.completions.create(
           </div>
 
           <div
-            className="flex flex-wrap items-center justify-between gap-2 text-xs pt-2 border-t"
+            className="flex flex-wrap items-center justify-between gap-2 text-xs pt-3 border-t"
             style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-muted)' }}
           >
             <span className="inline-flex items-center gap-1.5">
-              <ShieldCheck className="w-3.5 h-3.5" style={{ color: 'var(--success)' }} />
-              Drop-in OpenAI SDK compatible
+              <ShieldCheck className="w-4 h-4" strokeWidth={1.5} style={{ color: 'var(--text-muted)' }} />
+              OpenAI SDK compatible
             </span>
-            <Link href="/playground" className="font-semibold" style={{ color: 'var(--accent)' }}>
+            <Link href="/playground" className="font-medium" style={{ color: 'var(--accent)' }}>
               Test in Playground →
             </Link>
           </div>
@@ -1016,12 +833,12 @@ res = client.chat.completions.create(
           <div>
             <div className="flex items-center justify-between gap-2 mb-3">
               <div>
-                <h2 className="font-display text-sm font-semibold">Recent requests</h2>
-                <p className="text-[11px] mt-0.5" style={{ color: 'var(--text-muted)' }}>
-                  Click any entry to inspect latency, token split, or error details.
+                <h2 className="font-display text-sm font-medium">Recent requests</h2>
+                <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                  Click a row to inspect latency, token split, or errors
                 </p>
               </div>
-              <Link href="/dashboard/usage" className="text-xs font-semibold shrink-0" style={{ color: 'var(--accent)' }}>
+              <Link href="/dashboard/usage" className="text-xs font-medium shrink-0" style={{ color: 'var(--accent)' }}>
                 Full log →
               </Link>
             </div>
@@ -1032,21 +849,13 @@ res = client.chat.completions.create(
                 style={{ borderColor: 'var(--border-color)' }}
               >
                 <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                  No requests recorded yet. Send your first prompt in AI Chat or Playground to see live telemetry here.
+                  No requests recorded yet. Send a prompt in AI chat or Playground to view live logs.
                 </p>
                 <div className="flex items-center justify-center gap-2">
-                  <Link
-                    href="/chat"
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold"
-                    style={{ background: 'var(--accent)', color: 'var(--accent-contrast)' }}
-                  >
-                    Open AI Chat
+                  <Link href="/chat" className="btn btn-primary btn-sm">
+                    Open AI chat
                   </Link>
-                  <Link
-                    href="/playground"
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-medium"
-                    style={{ borderColor: 'var(--border-color)', color: 'var(--text-secondary)' }}
-                  >
+                  <Link href="/playground" className="btn btn-sm">
                     Playground
                   </Link>
                 </div>
@@ -1058,11 +867,11 @@ res = client.chat.completions.create(
                   <table className="w-full text-xs">
                     <thead>
                       <tr style={{ color: 'var(--text-muted)' }}>
-                        <th className="text-left font-mono uppercase text-[10px] pb-2">Model</th>
-                        <th className="text-left font-mono uppercase text-[10px] pb-2">Status</th>
-                        <th className="text-right font-mono uppercase text-[10px] pb-2">Tokens</th>
-                        <th className="text-right font-mono uppercase text-[10px] pb-2">Latency</th>
-                        <th className="text-right font-mono uppercase text-[10px] pb-2">Time</th>
+                        <th className="text-left font-medium text-xs pb-2">Model</th>
+                        <th className="text-left font-medium text-xs pb-2">Status</th>
+                        <th className="text-right font-medium text-xs pb-2">Tokens</th>
+                        <th className="text-right font-medium text-xs pb-2">Latency</th>
+                        <th className="text-right font-medium text-xs pb-2">Time</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -1077,7 +886,7 @@ res = client.chat.completions.create(
                               setSelectedRequest(r);
                             }
                           }}
-                          className="cursor-pointer transition-colors hover:bg-[var(--bg-main)]"
+                          className="cursor-pointer transition-colors hover:bg-[var(--surface-raised)]"
                           style={{ borderTop: '1px solid var(--border-subtle)' }}
                         >
                           <td className="py-2.5 pr-2 font-mono truncate max-w-[165px]">{r.modelSlug}</td>
@@ -1091,7 +900,7 @@ res = client.chat.completions.create(
                           <td className="py-2.5 pr-2 text-right tabular-nums" style={{ color: 'var(--text-muted)' }}>
                             {formatLatency(r.latencyMs)}
                           </td>
-                          <td className="py-2.5 text-right whitespace-nowrap" style={{ color: 'var(--text-muted)' }}>
+                          <td className="py-2.5 text-right whitespace-nowrap tabular-nums" style={{ color: 'var(--text-muted)' }}>
                             {formatTimestamp(r.createdAt)}
                           </td>
                         </tr>
@@ -1114,7 +923,7 @@ res = client.chat.completions.create(
                           <span className="font-mono text-xs font-medium truncate">{r.modelSlug}</span>
                           <StatusBadge status={r.status} />
                         </div>
-                        <div className="flex items-center justify-between gap-2 text-[11px] mt-1.5 tabular-nums" style={{ color: 'var(--text-muted)' }}>
+                        <div className="flex items-center justify-between gap-2 text-xs mt-1.5 tabular-nums" style={{ color: 'var(--text-muted)' }}>
                           <span>{formatNumber(r.totalTokens)} tokens · {formatLatency(r.latencyMs)}</span>
                           <span>{formatTimestamp(r.createdAt)}</span>
                         </div>

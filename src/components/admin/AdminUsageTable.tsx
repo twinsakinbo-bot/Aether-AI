@@ -122,7 +122,7 @@ export function AdminUsageTable({ requests }: { requests: RecentGatewayRequest[]
                 ].map((column) => (
                   <th
                     key={column.label}
-                    className={`text-${column.align} font-mono uppercase tracking-wider text-[10px] px-4 py-3 whitespace-nowrap ${
+                    className={`text-${column.align} text-xs font-medium px-4 py-3 whitespace-nowrap ${
                       column.hide ? 'hidden md:table-cell' : ''
                     }`}
                     style={{ color: 'var(--text-muted)' }}

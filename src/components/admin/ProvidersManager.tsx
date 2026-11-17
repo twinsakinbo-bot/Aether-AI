@@ -161,10 +161,10 @@ export function ProvidersManager({ providers }: { providers: AdminProvider[] }) 
           <button
             type="button"
             onClick={openCreate}
-            className="inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition-all duration-200 hover:brightness-110"
+            className="inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition-colors hover:opacity-90"
             style={{ background: 'var(--accent)', color: 'var(--accent-contrast)' }}
           >
-            <Plus className="w-4 h-4" aria-hidden="true" />
+            <Plus className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
             Add provider
           </button>
           <CatalogSyncButton />
@@ -188,10 +188,11 @@ export function ProvidersManager({ providers }: { providers: AdminProvider[] }) 
             <AlertTriangle
               className="w-4 h-4 shrink-0 mt-0.5 sm:mt-0"
               style={{ color: 'var(--warning)' }}
+              strokeWidth={1.5}
               aria-hidden="true"
             />
             <span>
-              <strong>Unconfigured Provider:</strong>{' '}
+              <span className="font-medium text-[var(--text-primary)]">Unconfigured provider:</span>{' '}
               {providers.filter((p) => !p.hasApiKey).map((p) => p.displayName).join(', ')}{' '}
               {providers.filter((p) => !p.hasApiKey).length === 1 ? 'is' : 'are'} missing an API key. Providers without an API key cannot fetch models or serve completions.
             </span>
@@ -207,10 +208,10 @@ export function ProvidersManager({ providers }: { providers: AdminProvider[] }) 
             <button
               type="button"
               onClick={openCreate}
-              className="inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition-all duration-200 hover:brightness-110"
+              className="inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition-colors hover:opacity-90"
               style={{ background: 'var(--accent)', color: 'var(--accent-contrast)' }}
             >
-              <Plus className="w-4 h-4" aria-hidden="true" />
+              <Plus className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
               Add provider
             </button>
           }
@@ -225,49 +226,49 @@ export function ProvidersManager({ providers }: { providers: AdminProvider[] }) 
               <thead>
                 <tr style={{ borderBottom: '1px solid var(--border-color)' }}>
                   <th
-                    className="text-left font-mono uppercase tracking-wider text-[10px] px-3 sm:px-4 py-3 whitespace-nowrap"
+                    className="text-left text-xs font-medium px-3 sm:px-4 py-3 whitespace-nowrap"
                     style={{ color: 'var(--text-muted)' }}
                   >
                     Provider
                   </th>
                   <th
-                    className="text-left font-mono uppercase tracking-wider text-[10px] px-4 py-3 whitespace-nowrap hidden md:table-cell"
+                    className="text-left text-xs font-medium px-4 py-3 whitespace-nowrap hidden md:table-cell"
                     style={{ color: 'var(--text-muted)' }}
                   >
                     Type
                   </th>
                   <th
-                    className="text-left font-mono uppercase tracking-wider text-[10px] px-4 py-3 whitespace-nowrap hidden md:table-cell"
+                    className="text-left text-xs font-medium px-4 py-3 whitespace-nowrap hidden md:table-cell"
                     style={{ color: 'var(--text-muted)' }}
                   >
                     Default model
                   </th>
                   <th
-                    className="text-left font-mono uppercase tracking-wider text-[10px] px-4 py-3 whitespace-nowrap hidden lg:table-cell"
+                    className="text-left text-xs font-medium px-4 py-3 whitespace-nowrap hidden lg:table-cell"
                     style={{ color: 'var(--text-muted)' }}
                   >
                     Priority
                   </th>
                   <th
-                    className="text-left font-mono uppercase tracking-wider text-[10px] px-4 py-3 whitespace-nowrap hidden lg:table-cell"
+                    className="text-left text-xs font-medium px-4 py-3 whitespace-nowrap hidden lg:table-cell"
                     style={{ color: 'var(--text-muted)' }}
                   >
                     Models
                   </th>
                   <th
-                    className="text-left font-mono uppercase tracking-wider text-[10px] px-4 py-3 whitespace-nowrap hidden sm:table-cell"
+                    className="text-left text-xs font-medium px-4 py-3 whitespace-nowrap hidden sm:table-cell"
                     style={{ color: 'var(--text-muted)' }}
                   >
                     Key
                   </th>
                   <th
-                    className="text-left font-mono uppercase tracking-wider text-[10px] px-3 sm:px-4 py-3 whitespace-nowrap"
+                    className="text-left text-xs font-medium px-3 sm:px-4 py-3 whitespace-nowrap"
                     style={{ color: 'var(--text-muted)' }}
                   >
                     Enabled
                   </th>
                   <th
-                    className="text-right font-mono uppercase tracking-wider text-[10px] px-3 sm:px-4 py-3 whitespace-nowrap"
+                    className="text-right text-xs font-medium px-3 sm:px-4 py-3 whitespace-nowrap"
                     style={{ color: 'var(--text-muted)' }}
                   >
                     Actions
@@ -403,7 +404,7 @@ export function ProvidersManager({ providers }: { providers: AdminProvider[] }) 
                           className="rounded-lg p-2 transition-colors hover:bg-[var(--accent-subtle)]"
                           style={{ color: 'var(--text-secondary)' }}
                         >
-                          <Pencil className="w-4 h-4" aria-hidden="true" />
+                          <Pencil className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
                         </button>
                         {provider.isSystem ? (
                           <span
@@ -420,7 +421,7 @@ export function ProvidersManager({ providers }: { providers: AdminProvider[] }) 
                             className="rounded-lg p-2 transition-colors hover:bg-[var(--accent-subtle)]"
                             style={{ color: 'var(--text-muted)' }}
                           >
-                            <Trash2 className="w-4 h-4" aria-hidden="true" />
+                            <Trash2 className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
                           </button>
                         )}
                       </div>
@@ -466,13 +467,13 @@ export function ProvidersManager({ providers }: { providers: AdminProvider[] }) 
               type="button"
               onClick={removeProvider}
               disabled={deleteBusy}
-              className="rounded-lg px-4 py-2 text-sm font-medium transition-all duration-200 hover:brightness-110 disabled:opacity-60"
+              className="rounded-lg px-4 py-2 text-sm font-medium transition-colors hover:opacity-90 disabled:opacity-60"
               style={{
                 background: 'var(--accent)',
                 color: 'var(--accent-contrast)',
               }}
             >
-              {deleteBusy ? 'Deleting...' : 'Delete provider'}
+              {deleteBusy ? 'Deleting' : 'Delete provider'}
             </button>
           </>
         }

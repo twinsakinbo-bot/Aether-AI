@@ -2,7 +2,6 @@
 
 import { useState, useRef, useEffect } from 'react';
 import {
-  Video as VideoIcon,
   ArrowUp,
   Download,
   Maximize2,
@@ -11,13 +10,9 @@ import {
   Search,
   LayoutGrid,
   List,
-  Sparkles,
   Loader2,
   ChevronDown,
   X,
-  Play,
-  Pause,
-  RotateCcw,
   Film,
   Clapperboard,
 } from 'lucide-react';
@@ -356,7 +351,7 @@ export function VideoStudio({
         className="px-4 sm:px-6 py-2 border-b flex items-center justify-between gap-3 shrink-0"
         style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-main)' }}
       >
-        <div className="flex items-center gap-2 text-xs font-medium min-w-0" style={{ color: 'var(--text-secondary)' }}>
+        <div className="flex items-center gap-2 text-xs font-medium min-w-0 tabular-nums" style={{ color: 'var(--text-secondary)' }}>
           <span className="whitespace-nowrap shrink-0">
             {filteredVideos.length} {filteredVideos.length === 1 ? 'clip' : 'clips'}
           </span>
@@ -369,15 +364,15 @@ export function VideoStudio({
         <div className="flex items-center gap-2 shrink-0">
           {/* Search box */}
           <div
-            className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl border text-xs"
+            className="flex items-center gap-1.5 h-8 px-2.5 rounded-lg border text-xs"
             style={{ borderColor: 'var(--border-color)', background: 'var(--bg-surface)' }}
           >
-            <Search className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0" />
+            <Search className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0" strokeWidth={1.5} />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search prompts..."
+              placeholder="Search prompts"
               className="bg-transparent focus:outline-none text-xs w-24 sm:w-44 text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
             />
             {searchQuery && (
@@ -386,7 +381,7 @@ export function VideoStudio({
                 onClick={() => setSearchQuery('')}
                 className="text-[var(--text-muted)] hover:text-[var(--text-primary)]"
               >
-                <X className="w-3 h-3" />
+                <X className="w-3 h-3" strokeWidth={1.5} />
               </button>
             )}
           </div>
@@ -400,7 +395,7 @@ export function VideoStudio({
             title={isGrid ? 'Switch to stream view' : 'Switch to grid view'}
             aria-label={isGrid ? 'Switch to stream view' : 'Switch to grid view'}
           >
-            {isGrid ? <List className="w-4 h-4" /> : <LayoutGrid className="w-4 h-4" />}
+            {isGrid ? <List className="w-4 h-4" strokeWidth={1.5} /> : <LayoutGrid className="w-4 h-4" strokeWidth={1.5} />}
           </button>
         </div>
       </div>
@@ -436,37 +431,41 @@ export function VideoStudio({
                   }}
                 >
                   <p>{generatingPrompt}</p>
-                  <div className="flex items-center justify-end gap-2 text-[10px] font-mono" style={{ color: 'var(--text-muted)' }}>
+                  <div className="flex items-center justify-end gap-2 text-[10px] font-mono tabular-nums" style={{ color: 'var(--text-muted)' }}>
                     <span>{aspectRatio}</span>
-                    <span>•</span>
+                    <span>·</span>
                     <span>{duration}</span>
-                    <span>•</span>
+                    <span>·</span>
                     <span>{activeModelDisplayName}</span>
                   </div>
                 </div>
               </div>
 
-              {/* Glowing Loading Skeleton with Film Animation */}
+              {/* Generating Status */}
               <div
-                className="rounded-2xl border p-8 flex flex-col items-center justify-center text-center space-y-3 animate-pulse"
+                className="rounded-2xl border p-8 flex flex-col items-center justify-center text-center space-y-3"
                 style={{
-                  borderColor: 'var(--border-strong)',
-                  background: 'linear-gradient(145deg, var(--accent-subtle), var(--bg-surface))',
-                  minHeight: '380px',
+                  borderColor: 'var(--border-color)',
+                  background: 'var(--bg-surface)',
+                  minHeight: '360px',
                 }}
               >
                 <div
-                  className="w-14 h-14 rounded-2xl flex items-center justify-center shadow-lg"
-                  style={{ background: 'var(--accent-subtle)', color: 'var(--accent)' }}
+                  className="w-10 h-10 rounded-xl border flex items-center justify-center"
+                  style={{
+                    borderColor: 'var(--border-color)',
+                    background: 'var(--bg-main)',
+                    color: 'var(--accent)',
+                  }}
                 >
-                  <Clapperboard className="w-7 h-7 animate-bounce" />
+                  <Loader2 className="w-4 h-4 animate-spin" strokeWidth={1.5} />
                 </div>
                 <div>
-                  <h3 className="font-semibold text-sm sm:text-base">
-                    Generating Video with {activeModelDisplayName}
+                  <h3 className="font-display font-medium text-sm sm:text-base">
+                    Generating video with {activeModelDisplayName}
                   </h3>
-                  <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>
-                    Synthesizing temporal consistency &amp; motion dynamics · {elapsedSeconds}s elapsed
+                  <p className="text-xs mt-1 font-mono tabular-nums" style={{ color: 'var(--text-muted)' }}>
+                    Synthesizing motion dynamics · {elapsedSeconds}s elapsed
                   </p>
                 </div>
               </div>
@@ -478,21 +477,21 @@ export function VideoStudio({
             /* Empty State: Starter Prompt Showcase */
             <div className="text-center py-12 sm:py-16 space-y-6">
               <div
-                className="w-14 h-14 rounded-2xl mx-auto flex items-center justify-center border shadow-sm"
+                className="w-11 h-11 rounded-xl mx-auto flex items-center justify-center border"
                 style={{
-                  borderColor: 'var(--border-strong)',
-                  background: 'var(--accent-subtle)',
-                  color: 'var(--accent)',
+                  borderColor: 'var(--border-color)',
+                  background: 'var(--bg-surface)',
+                  color: 'var(--text-muted)',
                 }}
               >
-                <Film className="w-7 h-7" />
+                <Film className="w-5 h-5" strokeWidth={1.5} />
               </div>
               <div className="max-w-md mx-auto">
-                <h2 className="font-display font-semibold text-base sm:text-lg">
-                  Generate Cinematic AI Videos
+                <h2 className="font-display font-medium text-base sm:text-lg tracking-[-0.015em]">
+                  Generate AI videos
                 </h2>
                 <p className="text-xs sm:text-sm mt-1" style={{ color: 'var(--text-muted)' }}>
-                  Enter a prompt, choose your camera motion, aspect ratio, and model to generate high-definition video clips.
+                  Enter a prompt, choose camera style, aspect ratio, and model to generate video clips.
                 </p>
               </div>
 
@@ -507,14 +506,14 @@ export function VideoStudio({
                       setAspectRatio(starter.aspect);
                       if (inputRef.current) inputRef.current.focus();
                     }}
-                    className="p-3.5 rounded-xl border transition-all text-xs hover:border-[var(--accent)] space-y-1 group"
+                    className="p-3.5 rounded-xl border transition-colors text-xs hover:border-[var(--accent)] space-y-1 group"
                     style={{ borderColor: 'var(--border-color)', background: 'var(--bg-surface)' }}
                   >
                     <div className="flex items-center justify-between">
-                      <span className="font-semibold group-hover:text-[var(--accent)] transition-colors">
+                      <span className="font-medium group-hover:text-[var(--accent)] transition-colors">
                         {starter.title}
                       </span>
-                      <span className="text-[10px] font-mono px-1 rounded bg-[var(--bg-main)] text-[var(--text-muted)]">
+                      <span className="text-[10px] font-mono tabular-nums px-1.5 py-0.5 rounded bg-[var(--bg-main)] text-[var(--text-muted)]">
                         {starter.aspect}
                       </span>
                     </div>
@@ -542,11 +541,11 @@ export function VideoStudio({
                         }}
                       >
                         <p>{item.prompt}</p>
-                        <div className="flex items-center justify-end gap-2 text-[10px] font-mono" style={{ color: 'var(--text-muted)' }}>
+                        <div className="flex items-center justify-end gap-2 text-[10px] font-mono tabular-nums" style={{ color: 'var(--text-muted)' }}>
                           <span>{item.aspectRatio}</span>
-                          <span>•</span>
+                          <span>·</span>
                           <span>{item.duration}</span>
-                          <span>•</span>
+                          <span>·</span>
                           <span>{item.modelName}</span>
                         </div>
                       </div>
@@ -555,7 +554,7 @@ export function VideoStudio({
 
                   {/* Generated Video Player Card */}
                   <div
-                    className="group relative rounded-2xl border overflow-hidden shadow-xl transition-all"
+                    className="group relative rounded-2xl border overflow-hidden transition-colors"
                     style={{
                       borderColor: 'var(--border-color)',
                       background: 'black',
@@ -573,14 +572,14 @@ export function VideoStudio({
                     />
                     ) : item.status === 'failed' ? (
                     <div className="w-full h-64 flex flex-col items-center justify-center gap-2 text-white/80">
-                      <X className="w-8 h-8 text-red-400" />
+                      <X className="w-7 h-7 text-red-400" strokeWidth={1.5} />
                       <p className="text-xs font-mono">The render failed on the backend.</p>
                     </div>
                     ) : (
                     <div className="w-full h-64 flex flex-col items-center justify-center gap-3 text-white/80">
-                      <Loader2 className="w-8 h-8 animate-spin" style={{ color: 'var(--accent)' }} />
+                      <Loader2 className="w-6 h-6 animate-spin" strokeWidth={1.5} style={{ color: 'var(--accent)' }} />
                       <p className="text-xs font-mono">
-                        Rendering on {item.modelName} &mdash; {item.status || 'processing'}
+                        Rendering on {item.modelName} · {item.status || 'processing'}
                       </p>
                       <p className="text-[10px] font-mono text-white/40">Job {item.jobId}</p>
                     </div>
@@ -588,37 +587,37 @@ export function VideoStudio({
 
                     {/* Floating Action Badges */}
                     <div className="absolute top-3 inset-x-3 flex items-center justify-between pointer-events-none">
-                      <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-black/70 text-white backdrop-blur-md pointer-events-auto">
+                      <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-black/75 text-white pointer-events-auto">
                         {item.aspectRatio} · {item.duration} · {item.modelName}
                       </span>
                       <div className="flex items-center gap-1.5 pointer-events-auto">
                         <button
                           type="button"
                           onClick={() => copyUrl(item)}
-                          className="p-1.5 rounded-lg bg-black/60 text-white hover:bg-black/90 backdrop-blur-md transition-colors"
+                          className="p-1.5 rounded-lg bg-black/70 text-white hover:bg-black/90 transition-colors"
                           title="Copy link"
                         >
                           {copiedId === item.id ? (
-                            <Check className="w-3.5 h-3.5 text-emerald-400" />
+                            <Check className="w-3.5 h-3.5 text-emerald-400" strokeWidth={1.5} />
                           ) : (
-                            <Copy className="w-3.5 h-3.5" />
+                            <Copy className="w-3.5 h-3.5" strokeWidth={1.5} />
                           )}
                         </button>
                         <button
                           type="button"
                           onClick={() => downloadVideo(item)}
-                          className="p-1.5 rounded-lg bg-black/60 text-white hover:bg-black/90 backdrop-blur-md transition-colors"
+                          className="p-1.5 rounded-lg bg-black/70 text-white hover:bg-black/90 transition-colors"
                           title="Download video MP4"
                         >
-                          <Download className="w-3.5 h-3.5" />
+                          <Download className="w-3.5 h-3.5" strokeWidth={1.5} />
                         </button>
                         <button
                           type="button"
                           onClick={() => setLightboxVideo(item)}
-                          className="p-1.5 rounded-lg bg-black/60 text-white hover:bg-black/90 backdrop-blur-md transition-colors"
+                          className="p-1.5 rounded-lg bg-black/70 text-white hover:bg-black/90 transition-colors"
                           title="View fullscreen"
                         >
-                          <Maximize2 className="w-3.5 h-3.5" />
+                          <Maximize2 className="w-3.5 h-3.5" strokeWidth={1.5} />
                         </button>
                       </div>
                     </div>
@@ -633,7 +632,7 @@ export function VideoStudio({
       {/* Floating Bottom Composer Dock */}
       <div className="absolute bottom-3 sm:bottom-5 inset-x-0 px-3 sm:px-4 pointer-events-none flex justify-center z-30">
         <div
-          className="pointer-events-auto w-full max-w-2xl rounded-2xl border shadow-2xl p-3 sm:p-3.5 space-y-2.5 backdrop-blur-xl transition-all"
+          className="pointer-events-auto w-full max-w-2xl rounded-2xl border p-3 sm:p-3.5 space-y-2.5 backdrop-blur-md transition-colors"
           style={{
             borderColor: 'var(--border-color)',
             background: 'var(--bg-glass)',
@@ -651,7 +650,7 @@ export function VideoStudio({
                 handleGenerate();
               }
             }}
-            placeholder="Describe the video you want..."
+            placeholder="Describe the video you want"
             className="w-full bg-transparent resize-none focus:outline-none text-xs sm:text-sm leading-relaxed placeholder:text-[var(--text-muted)]"
             style={{ color: 'var(--text-primary)' }}
           />
@@ -669,12 +668,12 @@ export function VideoStudio({
                   style={{ borderColor: 'var(--border-color)', background: 'var(--bg-main)' }}
                 >
                   <span>{aspectRatio}</span>
-                  <ChevronDown className="w-3 h-3 text-[var(--text-muted)]" />
+                  <ChevronDown className="w-3 h-3 text-[var(--text-muted)]" strokeWidth={1.5} />
                 </button>
 
                 {aspectPickerOpen && (
                   <div
-                    className="absolute bottom-full left-0 mb-2 w-48 rounded-xl border p-1.5 shadow-xl space-y-1 z-50 text-xs backdrop-blur-md"
+                    className="absolute bottom-full left-0 mb-2 w-48 rounded-xl border p-1.5 space-y-1 z-50 text-xs"
                     style={{ borderColor: 'var(--border-color)', background: 'var(--bg-surface)' }}
                   >
                     {VIDEO_ASPECTS.map((r) => (
@@ -688,7 +687,7 @@ export function VideoStudio({
                         className="w-full flex items-center justify-between px-2 py-1.5 rounded-lg text-left transition-colors hover:bg-[var(--bg-main)]"
                         style={
                           aspectRatio === r.id
-                            ? { background: 'var(--accent-subtle)', color: 'var(--accent)', fontWeight: 600 }
+                            ? { background: 'var(--accent-subtle)', color: 'var(--accent)', fontWeight: 500 }
                             : undefined
                         }
                       >
@@ -708,14 +707,14 @@ export function VideoStudio({
                   className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl border text-[11px] font-medium transition-colors hover:border-[var(--accent)] max-w-[160px] sm:max-w-[200px]"
                   style={{ borderColor: 'var(--border-color)', background: 'var(--bg-main)' }}
                 >
-                  <Clapperboard className="w-3 h-3 shrink-0" style={{ color: 'var(--accent)' }} />
+                  <Clapperboard className="w-3 h-3 shrink-0" strokeWidth={1.5} style={{ color: 'var(--accent)' }} />
                   <span className="truncate">{activeModelDisplayName}</span>
-                  <ChevronDown className="w-3 h-3 text-[var(--text-muted)] shrink-0" />
+                  <ChevronDown className="w-3 h-3 text-[var(--text-muted)] shrink-0" strokeWidth={1.5} />
                 </button>
 
                 {modelPickerOpen && (
                   <div
-                    className="absolute bottom-full left-0 mb-2 w-64 rounded-xl border p-1.5 shadow-xl space-y-1 z-50 text-xs backdrop-blur-md max-h-64 overflow-y-auto"
+                    className="absolute bottom-full left-0 mb-2 w-64 rounded-xl border p-1.5 space-y-1 z-50 text-xs max-h-64 overflow-y-auto"
                     style={{ borderColor: 'var(--border-color)', background: 'var(--bg-surface)' }}
                   >
                     {videoModels.length === 0 ? (
@@ -732,17 +731,17 @@ export function VideoStudio({
                           className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-left transition-colors hover:bg-[var(--bg-main)]"
                           style={
                             selectedModel === m.slug
-                              ? { background: 'var(--accent-subtle)', color: 'var(--accent)', fontWeight: 600 }
+                              ? { background: 'var(--accent-subtle)', color: 'var(--accent)', fontWeight: 500 }
                               : undefined
                           }
                         >
                           <span className="truncate text-xs">{m.displayName}</span>
                           {m.isFree && (
                             <span
-                              className="text-[9px] font-mono px-1 rounded shrink-0"
+                              className="text-[10px] font-mono px-1.5 rounded shrink-0"
                               style={{ background: 'var(--success-subtle)', color: 'var(--success)' }}
                             >
-                              FREE
+                              Free
                             </span>
                           )}
                         </button>
@@ -761,12 +760,12 @@ export function VideoStudio({
                   style={{ borderColor: 'var(--border-color)', background: 'var(--bg-main)' }}
                 >
                   <span>{duration}</span>
-                  <ChevronDown className="w-3 h-3 text-[var(--text-muted)]" />
+                  <ChevronDown className="w-3 h-3 text-[var(--text-muted)]" strokeWidth={1.5} />
                 </button>
 
                 {durationPickerOpen && (
                   <div
-                    className="absolute bottom-full left-0 mb-2 w-28 rounded-xl border p-1 shadow-xl space-y-0.5 z-50 text-xs backdrop-blur-md"
+                    className="absolute bottom-full left-0 mb-2 w-28 rounded-xl border p-1 space-y-0.5 z-50 text-xs"
                     style={{ borderColor: 'var(--border-color)', background: 'var(--bg-surface)' }}
                   >
                     {['3s', '5s', '10s'].map((d) => (
@@ -780,7 +779,7 @@ export function VideoStudio({
                         className="w-full text-left px-2 py-1 rounded-lg text-xs font-mono transition-colors hover:bg-[var(--bg-main)]"
                         style={
                           duration === d
-                            ? { background: 'var(--accent-subtle)', color: 'var(--accent)', fontWeight: 600 }
+                            ? { background: 'var(--accent-subtle)', color: 'var(--accent)', fontWeight: 500 }
                             : undefined
                         }
                       >
@@ -799,14 +798,14 @@ export function VideoStudio({
                   className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl border text-[11px] font-medium transition-colors hover:border-[var(--accent)]"
                   style={{ borderColor: 'var(--border-color)', background: 'var(--bg-main)' }}
                 >
-                  <span className="text-[var(--text-muted)] text-[10px]">Style:</span>
+                  <span className="text-[var(--text-muted)] text-[10px]">Style</span>
                   <span>{selectedStyle}</span>
-                  <ChevronDown className="w-3 h-3 text-[var(--text-muted)]" />
+                  <ChevronDown className="w-3 h-3 text-[var(--text-muted)]" strokeWidth={1.5} />
                 </button>
 
                 {stylePickerOpen && (
                   <div
-                    className="absolute bottom-full left-0 mb-2 w-44 rounded-xl border p-1.5 shadow-xl space-y-1 z-50 text-xs backdrop-blur-md"
+                    className="absolute bottom-full left-0 mb-2 w-44 rounded-xl border p-1.5 space-y-1 z-50 text-xs"
                     style={{ borderColor: 'var(--border-color)', background: 'var(--bg-surface)' }}
                   >
                     {VIDEO_STYLES.map((st) => (
@@ -820,7 +819,7 @@ export function VideoStudio({
                         className="w-full text-left px-2.5 py-1.5 rounded-lg text-xs transition-colors hover:bg-[var(--bg-main)]"
                         style={
                           selectedStyle === st
-                            ? { background: 'var(--accent-subtle)', color: 'var(--accent)', fontWeight: 600 }
+                            ? { background: 'var(--accent-subtle)', color: 'var(--accent)', fontWeight: 500 }
                             : undefined
                         }
                       >
@@ -842,11 +841,15 @@ export function VideoStudio({
                 type="button"
                 onClick={() => handleGenerate()}
                 disabled={!prompt.trim() || generating}
-                className="w-8 h-8 rounded-full flex items-center justify-center transition-all disabled:opacity-40 disabled:cursor-not-allowed shadow-md hover:scale-105"
+                className="w-8 h-8 rounded-full flex items-center justify-center transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                 style={{ background: 'var(--accent)', color: 'var(--accent-contrast)' }}
                 aria-label="Generate video"
               >
-                {generating ? <Loader2 className="w-4 h-4 animate-spin" /> : <ArrowUp className="w-4 h-4" />}
+                {generating ? (
+                  <Loader2 className="w-4 h-4 animate-spin" strokeWidth={1.5} />
+                ) : (
+                  <ArrowUp className="w-4 h-4" strokeWidth={1.5} />
+                )}
               </button>
             </div>
           </div>
@@ -869,7 +872,7 @@ export function VideoStudio({
               onClick={() => setLightboxVideo(null)}
               className="absolute -top-10 right-0 p-1.5 rounded-full bg-black/60 text-white hover:bg-black/90 transition-colors"
             >
-              <X className="w-5 h-5" />
+              <X className="w-5 h-5" strokeWidth={1.5} />
             </button>
 
             <video
@@ -877,7 +880,7 @@ export function VideoStudio({
               controls
               autoPlay
               loop
-              className="max-w-full max-h-[80vh] rounded-2xl object-contain shadow-2xl border"
+              className="max-w-full max-h-[80vh] rounded-2xl object-contain border"
               style={{ borderColor: 'var(--border-color)' }}
             />
 
@@ -892,19 +895,18 @@ export function VideoStudio({
                 <button
                   type="button"
                   onClick={() => copyUrl(lightboxVideo)}
-                  className="px-2.5 py-1 rounded-lg border font-medium flex items-center gap-1"
+                  className="px-2.5 py-1 rounded-lg border font-medium flex items-center gap-1 transition-colors hover:border-[var(--accent)]"
                   style={{ borderColor: 'var(--border-color)', background: 'var(--bg-main)' }}
                 >
-                  <Copy className="w-3 h-3" />
+                  <Copy className="w-3 h-3" strokeWidth={1.5} />
                   <span>Copy</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => downloadVideo(lightboxVideo)}
-                  className="px-3 py-1 rounded-lg font-medium flex items-center gap-1.5"
-                  style={{ background: 'var(--accent)', color: 'var(--accent-contrast)' }}
+                  className="btn btn-accent btn-sm"
                 >
-                  <Download className="w-3 h-3" />
+                  <Download className="w-3 h-3" strokeWidth={1.5} />
                   <span>Download MP4</span>
                 </button>
               </div>

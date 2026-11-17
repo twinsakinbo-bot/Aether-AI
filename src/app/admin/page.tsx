@@ -60,7 +60,7 @@ export default async function AdminOverviewPage() {
   return (
     <div className="space-y-8">
       <div>
-        <h1 className="font-display text-2xl sm:text-3xl font-semibold tracking-tight">
+        <h1 className="font-display text-2xl sm:text-3xl font-medium tracking-[-0.02em]">
           Overview
         </h1>
         <p className="text-sm mt-1.5" style={{ color: 'var(--text-secondary)' }}>
@@ -71,24 +71,24 @@ export default async function AdminOverviewPage() {
       <div
         className="rounded-2xl border p-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4"
         style={{
-          background: 'linear-gradient(160deg, var(--accent-subtle), transparent 62%)',
-          borderColor: 'color-mix(in srgb, var(--accent) 22%, var(--border-color))',
+          background: 'var(--bg-surface)',
+          borderColor: 'var(--border-color)',
         }}
       >
         <div className="min-w-0">
-          <h2 className="font-display text-lg font-semibold tracking-tight">Connect a provider</h2>
+          <h2 className="font-display text-lg font-medium tracking-[-0.015em]">Connect a provider</h2>
           <p className="text-sm mt-1 leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
             Add a provider with its API key, then sync the live model list from it.
           </p>
         </div>
         <Link
           href="/admin/providers"
-          className="inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-medium transition-all duration-200 hover:brightness-110 shrink-0"
+          className="inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-medium transition-colors hover:opacity-90 shrink-0"
           style={{ background: 'var(--accent)', color: 'var(--accent-contrast)' }}
         >
-          <Plus className="w-4 h-4" aria-hidden="true" />
+          <Plus className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
           Add provider
-          <ArrowRight className="w-4 h-4" aria-hidden="true" />
+          <ArrowRight className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
         </Link>
       </div>
 
@@ -140,25 +140,25 @@ export default async function AdminOverviewPage() {
                   <thead>
                     <tr style={{ borderBottom: '1px solid var(--border-color)' }}>
                       <th
-                        className="text-left font-mono uppercase tracking-wider text-[10px] px-3 sm:px-4 py-3 whitespace-nowrap"
+                        className="text-left text-xs font-medium px-3 sm:px-4 py-3 whitespace-nowrap"
                         style={{ color: 'var(--text-muted)' }}
                       >
                         Provider
                       </th>
                       <th
-                        className="text-left font-mono uppercase tracking-wider text-[10px] px-3 sm:px-4 py-3 whitespace-nowrap"
+                        className="text-left text-xs font-medium px-3 sm:px-4 py-3 whitespace-nowrap"
                         style={{ color: 'var(--text-muted)' }}
                       >
                         Models
                       </th>
                       <th
-                        className="text-left font-mono uppercase tracking-wider text-[10px] px-3 sm:px-4 py-3 whitespace-nowrap hidden sm:table-cell"
+                        className="text-left text-xs font-medium px-3 sm:px-4 py-3 whitespace-nowrap hidden sm:table-cell"
                         style={{ color: 'var(--text-muted)' }}
                       >
                         Priority
                       </th>
                       <th
-                        className="text-right sm:text-left font-mono uppercase tracking-wider text-[10px] px-3 sm:px-4 py-3 whitespace-nowrap"
+                        className="text-right sm:text-left text-xs font-medium px-3 sm:px-4 py-3 whitespace-nowrap"
                         style={{ color: 'var(--text-muted)' }}
                       >
                         State

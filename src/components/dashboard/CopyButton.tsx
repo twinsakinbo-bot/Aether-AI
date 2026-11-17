@@ -57,18 +57,16 @@ export function CopyButton({
     <button
       type="button"
       onClick={handleCopy}
-      className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-all hover:brightness-110 ${className}`}
+      className={`btn btn-sm ${className}`}
       style={{
-        borderColor: 'var(--border-color)',
         color: state === 'copied' ? 'var(--accent)' : 'var(--text-primary)',
-        background: 'var(--bg-elevated)',
       }}
       aria-label={state === 'copied' ? 'Copied' : label}
     >
       {state === 'copied' ? (
-        <Check className="w-3.5 h-3.5" aria-hidden="true" />
+        <Check className="w-3.5 h-3.5" strokeWidth={1.5} aria-hidden="true" />
       ) : (
-        <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+        <Copy className="w-3.5 h-3.5" strokeWidth={1.5} aria-hidden="true" />
       )}
       {state === 'copied' ? 'Copied' : state === 'failed' ? 'Copy failed' : label}
     </button>

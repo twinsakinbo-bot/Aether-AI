@@ -107,38 +107,28 @@ print(completion.choices[0].message.content)`;
       <div className="py-10 sm:py-14">
         <Link
           href="/models"
-          className="inline-flex items-center gap-1.5 text-sm transition-colors hover:opacity-70 mb-8"
+          className="inline-flex items-center gap-1.5 text-sm nav-link mb-8"
           style={{ color: 'var(--text-secondary)' }}
         >
-          <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+          <ArrowLeft className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
           All models
         </Link>
 
-        <div className="grid lg:grid-cols-[1fr_320px] gap-10 lg:gap-14">
+        <div className="grid lg:grid-cols-[1fr_320px] gap-10 lg:gap-12">
           {/* ------------------------------------------------------ main */}
           <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2 mb-4">
-              <span
-                className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-mono"
-                style={{ background: 'var(--accent-subtle)', color: 'var(--accent)' }}
-              >
-                {TIER_LABEL[model.tier] || model.tier}
+            <div className="flex flex-wrap items-center gap-3 mb-4 text-xs font-mono">
+              <span style={{ color: 'var(--accent)' }}>
+                {TIER_LABEL[model.tier] || model.tier} tier
               </span>
               {model.isFree && (
-                <span
-                  className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-mono border"
-                  style={{
-                    color: 'var(--success)',
-                    background: 'var(--success-subtle)',
-                    borderColor: 'color-mix(in srgb, var(--success) 30%, transparent)',
-                  }}
-                >
-                  free
+                <span style={{ color: 'var(--success)' }}>
+                  Free tier
                 </span>
               )}
             </div>
 
-            <h1 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight mb-3">
+            <h1 className="font-display text-3xl sm:text-4xl font-medium tracking-[-0.02em] mb-3">
               {model.displayName}
             </h1>
 
@@ -155,7 +145,7 @@ print(completion.choices[0].message.content)`;
             {/* ------------------------------------------- capabilities */}
             {capabilities.length > 0 && (
               <section className="mb-10">
-                <h2 className="text-xs font-medium uppercase tracking-wider mb-4" style={{ color: 'var(--text-muted)' }}>
+                <h2 className="text-xs font-medium mb-4" style={{ color: 'var(--text-muted)' }}>
                   Capabilities
                 </h2>
                 <div className="flex flex-wrap gap-2">
@@ -164,10 +154,10 @@ print(completion.choices[0].message.content)`;
                     return (
                       <span
                         key={cap}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs"
+                        className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border text-xs"
                         style={{ borderColor: 'var(--border-color)', color: 'var(--text-secondary)' }}
                       >
-                        <Icon className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} aria-hidden="true" />
+                        <Icon className="w-4 h-4" strokeWidth={1.5} style={{ color: 'var(--text-muted)' }} aria-hidden="true" />
                         {cap}
                       </span>
                     );
@@ -178,28 +168,25 @@ print(completion.choices[0].message.content)`;
 
             {/* ------------------------------------------------ examples */}
             <section>
-              <h2 className="text-xs font-medium uppercase tracking-wider mb-4" style={{ color: 'var(--text-muted)' }}>
+              <h2 className="text-xs font-medium mb-4" style={{ color: 'var(--text-muted)' }}>
                 Call it
               </h2>
               <div className="space-y-4">
-                <CodeBlock code={curl} language="bash" label="curl" />
-                <CodeBlock code={node} language="javascript" label="Node" />
+                <CodeBlock code={curl} language="bash" label="cURL" />
+                <CodeBlock code={node} language="javascript" label="TypeScript" />
                 <CodeBlock code={python} language="python" label="Python" />
               </div>
               <p className="text-xs mt-4" style={{ color: 'var(--text-muted)' }}>
-                The endpoint takes OpenAI's chat completions format, so the official SDKs
-                work by changing the base URL and the key.
+                The endpoint accepts OpenAI chat completions payloads, so official SDKs
+                work by changing baseURL and apiKey.
               </p>
             </section>
           </div>
 
           {/* ----------------------------------------------------- aside */}
-          <aside className="lg:sticky lg:top-24 lg:self-start">
-            <div
-              className="rounded-2xl border p-5"
-              style={{ borderColor: 'var(--border-color)', background: 'var(--bg-surface)' }}
-            >
-              <h2 className="text-xs font-medium uppercase tracking-wider mb-4" style={{ color: 'var(--text-muted)' }}>
+          <aside className="lg:sticky lg:top-24 lg:self-start space-y-4">
+            <div className="aether-card p-5">
+              <h2 className="text-xs font-medium mb-4" style={{ color: 'var(--text-muted)' }}>
                 Specification
               </h2>
               <dl className="space-y-3 text-sm">
@@ -220,24 +207,14 @@ print(completion.choices[0].message.content)`;
               </dl>
             </div>
 
-            <div
-              className="mt-4 rounded-2xl border p-5"
-              style={{
-                borderColor: 'color-mix(in srgb, var(--accent) 22%, var(--border-color))',
-                background: 'var(--accent-subtle)',
-              }}
-            >
-              <h3 className="font-display text-[15px] font-semibold mb-2">Try it live</h3>
+            <div className="aether-card p-5">
+              <h3 className="font-display text-[15px] font-medium mb-2">Try in workspace</h3>
               <p className="text-[13px] leading-relaxed mb-4" style={{ color: 'var(--text-secondary)' }}>
-                Send a prompt to this model in the playground and read the raw response.
+                Send a prompt to this model in the playground and inspect the raw response.
               </p>
-              <Link
-                href={`/playground?model=${model.slug}`}
-                className="inline-flex items-center gap-1.5 text-sm font-medium transition-opacity hover:opacity-80"
-                style={{ color: 'var(--accent)' }}
-              >
-                Open the playground
-                <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+              <Link href={`/playground?model=${model.slug}`} className="btn btn-primary btn-sm w-full">
+                Open playground
+                <ArrowRight className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
               </Link>
             </div>
           </aside>

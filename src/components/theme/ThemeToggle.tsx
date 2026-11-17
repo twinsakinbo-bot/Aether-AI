@@ -12,14 +12,15 @@ export function ThemeToggle({ className = '' }: { className?: string }) {
     setTheme(resolvedTheme === 'dark' ? 'light' : 'dark');
   };
 
-  const label = `Switch to ${resolvedTheme === 'dark' ? 'Light' : 'Dark'} mode`;
+  const label = resolvedTheme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme';
 
   return (
-    <Tooltip content={label} side="top">
+    <Tooltip content={label} side="bottom">
       <button
+        type="button"
         onClick={toggleTheme}
         aria-label={label}
-        className={`p-2 rounded-xl border transition-colors ${className}`}
+        className={`w-8 h-8 rounded-lg border flex items-center justify-center transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] ${className}`}
         style={{
           background: 'var(--bg-surface)',
           borderColor: 'var(--border-color)',
@@ -27,9 +28,9 @@ export function ThemeToggle({ className = '' }: { className?: string }) {
         }}
       >
         {resolvedTheme === 'dark' ? (
-          <Sun className="w-4 h-4" style={{ color: 'var(--accent)' }} />
+          <Sun className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
         ) : (
-          <Moon className="w-4 h-4" style={{ color: 'var(--text-secondary)' }} />
+          <Moon className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
         )}
       </button>
     </Tooltip>

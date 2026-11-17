@@ -30,7 +30,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
         style={{ color: 'var(--text-muted)' }}
         role="status"
       >
-        <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+        <Loader2 className="w-4 h-4 animate-spin" strokeWidth={1.5} aria-hidden="true" />
         Checking your session
       </div>
     );

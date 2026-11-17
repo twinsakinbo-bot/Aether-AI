@@ -43,7 +43,7 @@ export default async function ChatPage() {
             className="flex-1 flex items-center justify-center text-sm"
             style={{ color: 'var(--text-muted)' }}
           >
-            Loading chat...
+            Loading chat
           </div>
         }
       >

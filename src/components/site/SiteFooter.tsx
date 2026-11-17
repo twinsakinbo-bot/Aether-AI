@@ -18,9 +18,9 @@ const COLUMNS = [
     links: [
       { label: 'Documentation', href: '/docs' },
       { label: 'API keys', href: '/dashboard/api-keys' },
-      { label: 'Usage', href: '/dashboard/usage' },
-      { label: 'Wallet & Top-Up', href: '/dashboard/wallet' },
-      { label: 'Free Rewards', href: '/dashboard/rewards' },
+      { label: 'Usage & logs', href: '/dashboard/usage' },
+      { label: 'Wallet & billing', href: '/dashboard/wallet' },
+      { label: 'Rewards', href: '/dashboard/rewards' },
     ],
   },
   {
@@ -36,43 +36,40 @@ const COLUMNS = [
     links: [
       { label: 'Sign in', href: '/login' },
       { label: 'Create account', href: '/login?mode=signup' },
-      { label: 'Referrals (+5M)', href: '/dashboard/referrals' },
+      { label: 'Referrals', href: '/dashboard/referrals' },
       { label: 'Billing', href: '/billing' },
-    ],
-  },
-  {
-    heading: 'Legal',
-    links: [
-      { label: 'Terms of Service', href: '/legal/terms' },
-      { label: 'Privacy Policy', href: '/legal/privacy' },
     ],
   },
 ];
 
 export function SiteFooter() {
   return (
-    <footer className="relative z-10 border-t border-[var(--border-color)] pb-10 sm:pb-12">
-      <div className="max-w-6xl mx-auto px-5 sm:px-6 py-12 grid grid-cols-2 sm:grid-cols-6 gap-8 text-xs">
+    <footer className="relative z-10 border-t border-[var(--border-color)] pb-12">
+      <div className="max-w-6xl mx-auto px-5 sm:px-8 py-12 grid grid-cols-2 sm:grid-cols-6 gap-8 text-[13px]">
         <div className="col-span-2 sm:col-span-2">
-          <Link href="/" className="inline-flex items-center gap-2.5 mb-3">
+          <Link href="/" className="inline-flex items-center gap-2 mb-3">
             <Logo size="sm" />
-            <span className="font-semibold text-sm">Aether</span>
+            <span className="font-medium text-[15px]">Aether</span>
           </Link>
-          <p className="leading-relaxed max-w-xs mb-4" style={{ color: 'var(--text-secondary)' }}>
-            One OpenAI-compatible API for every frontier model. Pooled multi-provider routing, automatic failover, and token-accurate billing.
+          <p className="leading-relaxed max-w-xs mb-4 text-xs" style={{ color: 'var(--text-secondary)' }}>
+            One OpenAI- and Anthropic-compatible API for frontier models. Multi-provider routing, canonical model slugs, and token-accurate metering.
           </p>
-          <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full border text-[11px] font-mono" style={{ borderColor: 'var(--border-color)', background: 'var(--bg-surface)', color: 'var(--text-secondary)' }}>
-            <span className="w-1.5 h-1.5 rounded-full bg-[var(--success)]" />
+          <Link
+            href="/status"
+            className="inline-flex items-center gap-2 text-xs font-mono transition-colors hover:text-[var(--text-primary)]"
+            style={{ color: 'var(--text-muted)' }}
+          >
+            <span className="w-1.5 h-1.5 rounded-full bg-[var(--success)]" aria-hidden="true" />
             All gateway regions operational
-          </div>
+          </Link>
         </div>
 
-        {COLUMNS.slice(0, 4).map((col) => (
+        {COLUMNS.map((col) => (
           <nav key={col.heading} aria-label={col.heading}>
-            <h2 className="font-mono uppercase tracking-wider text-[10px] mb-3" style={{ color: 'var(--text-muted)' }}>
+            <h2 className="text-xs font-medium mb-3" style={{ color: 'var(--text-primary)' }}>
               {col.heading}
             </h2>
-            <ul className="space-y-2.5" style={{ color: 'var(--text-secondary)' }}>
+            <ul className="space-y-2.5 text-xs" style={{ color: 'var(--text-secondary)' }}>
               {col.links.map((link) => (
                 <li key={link.href}>
                   <Link
@@ -89,11 +86,11 @@ export function SiteFooter() {
       </div>
 
       <div
-        className="max-w-6xl mx-auto px-5 sm:px-6 pt-6 border-t border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-4 text-[11px]"
+        className="max-w-6xl mx-auto px-5 sm:px-8 pt-6 border-t border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-4 text-xs"
         style={{ color: 'var(--text-muted)' }}
       >
-        <span>© {new Date().getFullYear()} Aether AI Gateway. All rights reserved.</span>
-        <div className="flex items-center gap-4">
+        <span>© {new Date().getFullYear()} Aether</span>
+        <div className="flex items-center gap-5">
           <Link href="/legal/terms" className="hover:text-[var(--text-primary)] transition-colors">
             Terms
           </Link>

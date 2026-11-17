@@ -126,40 +126,35 @@ export function DailyTokenChart({
 
   const columnWidth = count > 1 ? PLOT_WIDTH / count : 24;
   const activePoint = hoverIdx !== null && data[hoverIdx] ? data[hoverIdx] : null;
-  const strokeColor =
-    metric === 'errors'
-      ? 'var(--danger)'
-      : metric === 'requests'
-      ? '#0ea5e9'
-      : 'var(--accent)';
+  const strokeColor = metric === 'errors' ? 'var(--danger)' : 'var(--accent)';
   const gradId = compact ? 'aetherChartGradCompact' : 'aetherChartGrad';
 
   return (
     <div className="space-y-4">
       {/* Top Controls & Summary Strip */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-4 sm:gap-6">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="flex flex-wrap items-center gap-6">
           <div>
-            <span className="text-[10px] font-mono uppercase tracking-wider block" style={{ color: 'var(--text-muted)' }}>
+            <span className="text-xs block" style={{ color: 'var(--text-muted)' }}>
               Total ({range}d)
             </span>
-            <span className="text-sm sm:text-base font-semibold tabular-nums">
+            <span className="text-sm sm:text-base font-medium tabular-nums">
               {formatNumber(totalTokens)} tokens
             </span>
           </div>
           <div>
-            <span className="text-[10px] font-mono uppercase tracking-wider block" style={{ color: 'var(--text-muted)' }}>
-              Daily Average
+            <span className="text-xs block" style={{ color: 'var(--text-muted)' }}>
+              Daily average
             </span>
-            <span className="text-sm sm:text-base font-semibold tabular-nums">
+            <span className="text-sm sm:text-base font-medium tabular-nums">
               {formatNumber(count > 0 ? Math.round(totalTokens / count) : 0)} tokens
             </span>
           </div>
           <div>
-            <span className="text-[10px] font-mono uppercase tracking-wider block" style={{ color: 'var(--text-muted)' }}>
-              Requests / Errors
+            <span className="text-xs block" style={{ color: 'var(--text-muted)' }}>
+              Requests / errors
             </span>
-            <span className="text-sm sm:text-base font-semibold tabular-nums">
+            <span className="text-sm sm:text-base font-medium tabular-nums">
               {formatNumber(totalRequests)} {totalRequests === 1 ? 'call' : 'calls'} ·{' '}
               <span style={{ color: totalErrors > 0 ? 'var(--danger)' : 'var(--success)' }}>
                 {formatNumber(totalErrors)} {totalErrors === 1 ? 'error' : 'errors'}
@@ -168,10 +163,10 @@ export function DailyTokenChart({
           </div>
           {!compact && (
             <div className="hidden xl:block">
-              <span className="text-[10px] font-mono uppercase tracking-wider block" style={{ color: 'var(--text-muted)' }}>
-                Peak Day
+              <span className="text-xs block" style={{ color: 'var(--text-muted)' }}>
+                Peak day
               </span>
-              <span className="text-sm font-semibold tabular-nums">
+              <span className="text-sm font-medium tabular-nums">
                 {peak.date && peak.tokens > 0
                   ? `${formatCompact(peak.tokens)} on ${formatShortDay(peak.date)}`
                   : 'No traffic yet'}
@@ -181,9 +176,9 @@ export function DailyTokenChart({
         </div>
 
         {/* Metric, Mode & Range Switchers */}
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-2">
           <div
-            className="inline-flex rounded-lg border p-0.5 text-[11px]"
+            className="inline-flex rounded-lg border p-0.5 text-xs"
             style={{ borderColor: 'var(--border-color)', background: 'var(--bg-main)' }}
           >
             {(['tokens', 'requests', 'errors'] as ChartMetric[]).map((m) => (
@@ -191,11 +186,10 @@ export function DailyTokenChart({
                 key={m}
                 type="button"
                 onClick={() => setMetric(m)}
-                className="px-2.5 py-1 rounded-md capitalize font-medium transition-colors"
+                className="px-2.5 h-7 rounded-md capitalize font-medium transition-colors"
                 style={{
-                  background: metric === m ? 'var(--accent-subtle)' : 'transparent',
+                  background: metric === m ? 'var(--surface-raised)' : 'transparent',
                   color: metric === m ? 'var(--accent)' : 'var(--text-muted)',
-                  fontWeight: metric === m ? 600 : 500,
                 }}
               >
                 {m}
@@ -204,7 +198,7 @@ export function DailyTokenChart({
           </div>
 
           <div
-            className="inline-flex rounded-lg border p-0.5 text-[11px]"
+            className="inline-flex rounded-lg border p-0.5 text-xs"
             style={{ borderColor: 'var(--border-color)', background: 'var(--bg-main)' }}
           >
             {(['area', 'bars'] as ChartMode[]).map((cm) => (
@@ -212,7 +206,7 @@ export function DailyTokenChart({
                 key={cm}
                 type="button"
                 onClick={() => setMode(cm)}
-                className="px-2 py-1 rounded-md capitalize font-medium transition-colors"
+                className="px-2.5 h-7 rounded-md capitalize font-medium transition-colors"
                 style={{
                   background: mode === cm ? 'var(--bg-surface)' : 'transparent',
                   color: mode === cm ? 'var(--text-primary)' : 'var(--text-muted)',
@@ -224,7 +218,7 @@ export function DailyTokenChart({
           </div>
 
           <div
-            className="inline-flex rounded-lg border p-0.5 text-[11px] font-mono"
+            className="inline-flex rounded-lg border p-0.5 text-xs font-mono"
             style={{ borderColor: 'var(--border-color)', background: 'var(--bg-main)' }}
           >
             {([7, 14, 30] as ChartRange[]).map((r) => (
@@ -232,13 +226,13 @@ export function DailyTokenChart({
                 key={r}
                 type="button"
                 onClick={() => setRange(r)}
-                className="px-2 py-1 rounded-md font-medium transition-colors"
+                className="px-2 h-7 rounded-md font-medium transition-colors"
                 style={{
                   background: range === r ? 'var(--bg-surface)' : 'transparent',
                   color: range === r ? 'var(--text-primary)' : 'var(--text-muted)',
                 }}
               >
-                {r}D
+                {r}d
               </button>
             ))}
           </div>
@@ -248,31 +242,31 @@ export function DailyTokenChart({
       {/* Live Hover / Focus Readout Banner */}
       <div
         aria-live="polite"
-        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3.5 py-2 text-xs min-h-[38px]"
+        className="flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3.5 py-2 text-xs min-h-[36px]"
         style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-main)' }}
       >
         {activePoint ? (
           <>
-            <span className="font-mono font-semibold" style={{ color: strokeColor }}>
+            <span className="font-mono font-medium" style={{ color: strokeColor }}>
               {formatShortDay(activePoint.date)} ({activePoint.date})
             </span>
             <div className="flex flex-wrap items-center gap-4 tabular-nums">
               <span>
-                <strong style={{ color: 'var(--text-primary)' }}>{formatNumber(activePoint.tokens)}</strong> tokens
+                <span className="font-medium" style={{ color: 'var(--text-primary)' }}>{formatNumber(activePoint.tokens)}</span> tokens
               </span>
               <span>
-                <strong style={{ color: 'var(--text-primary)' }}>{formatNumber(activePoint.requests)}</strong>{' '}
+                <span className="font-medium" style={{ color: 'var(--text-primary)' }}>{formatNumber(activePoint.requests)}</span>{' '}
                 {activePoint.requests === 1 ? 'request' : 'requests'}
               </span>
               <span style={{ color: activePoint.errors > 0 ? 'var(--danger)' : 'var(--text-muted)' }}>
-                <strong>{formatNumber(activePoint.errors)}</strong>{' '}
+                <span className="font-medium">{formatNumber(activePoint.errors)}</span>{' '}
                 {activePoint.errors === 1 ? 'error' : 'errors'}
               </span>
             </div>
           </>
         ) : (
           <span style={{ color: 'var(--text-muted)' }}>
-            Hover, tap, or use arrow keys on the chart to inspect exact token, request, and error counts.
+            Hover, tap, or use arrow keys on the chart to inspect daily counts
           </span>
         )}
       </div>

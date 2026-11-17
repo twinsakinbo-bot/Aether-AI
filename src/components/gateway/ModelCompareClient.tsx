@@ -2,7 +2,7 @@
 
 import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
-import { ArrowRight, Calculator, Plus, X } from 'lucide-react';
+import { Calculator, Plus, X } from 'lucide-react';
 import { VendorMark } from './VendorMark';
 
 export interface CompareModelOption {
@@ -40,8 +40,7 @@ export function ModelCompareClient({
 }) {
   const [selectedSlugs, setSelectedSlugs] = useState<string[]>(() => {
     if (initialSlugs.length > 0) return initialSlugs.slice(0, 3);
-    const defaults = allModels.slice(0, 2).map((m) => m.slug);
-    return defaults;
+    return allModels.slice(0, 2).map((m) => m.slug);
   });
 
   const [inputTokens, setInputTokens] = useState<number>(50000);
@@ -74,15 +73,19 @@ export function ModelCompareClient({
   };
 
   return (
-    <div className="space-y-10">
+    <div className="space-y-8">
       {/* Selector row */}
       <div className="flex flex-wrap items-center gap-3">
         {selectedSlugs.map((slug, i) => (
-          <div key={i} className="flex items-center gap-1.5 p-1 rounded-xl border" style={{ borderColor: 'var(--border-color)', background: 'var(--bg-surface)' }}>
+          <div
+            key={i}
+            className="h-9 flex items-center gap-1.5 px-2 rounded-lg border"
+            style={{ borderColor: 'var(--border-color)', background: 'var(--bg-surface)' }}
+          >
             <select
               value={slug}
               onChange={(e) => changeModel(i, e.target.value)}
-              className="bg-transparent text-xs font-medium px-2 py-1 outline-none cursor-pointer"
+              className="bg-transparent text-xs font-medium px-1.5 py-1 outline-none cursor-pointer"
               style={{ color: 'var(--text-primary)' }}
             >
               {allModels.map((m) => (
@@ -95,11 +98,11 @@ export function ModelCompareClient({
               <button
                 type="button"
                 onClick={() => removeSlot(i)}
-                className="p-1 rounded hover:bg-[var(--accent-subtle)] transition-colors"
+                className="p-1 rounded-md hover:bg-[var(--surface-raised)] transition-colors duration-150"
                 style={{ color: 'var(--text-muted)' }}
                 aria-label="Remove model"
               >
-                <X className="w-3.5 h-3.5" />
+                <X className="w-4 h-4" strokeWidth={1.5} />
               </button>
             )}
           </div>
@@ -109,10 +112,9 @@ export function ModelCompareClient({
           <button
             type="button"
             onClick={addSlot}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-dashed text-xs font-medium transition-colors hover:bg-[var(--accent-subtle)]"
-            style={{ borderColor: 'var(--border-color)', color: 'var(--text-secondary)' }}
+            className="btn btn-sm"
           >
-            <Plus className="w-3.5 h-3.5" />
+            <Plus className="w-4 h-4" strokeWidth={1.5} />
             Add model to compare
           </button>
         )}
@@ -126,48 +128,48 @@ export function ModelCompareClient({
           const totalCost = costInput + costOutput;
 
           return (
-            <div
-              key={model.slug}
-              className="rounded-2xl border p-5 flex flex-col justify-between"
-              style={{ borderColor: 'var(--border-color)', background: 'var(--bg-surface)' }}
-            >
+            <div key={model.slug} className="aether-card p-5 flex flex-col justify-between">
               <div>
                 <div className="flex items-start gap-3 mb-4">
                   <VendorMark vendor={model.vendor} size={32} />
                   <div className="min-w-0 flex-1">
-                    <h3 className="font-semibold text-base truncate">{model.name}</h3>
-                    <div className="font-mono text-[11px] truncate mt-0.5" style={{ color: 'var(--text-muted)' }}>
+                    <h3 className="font-medium text-base truncate">{model.name}</h3>
+                    <div className="font-mono text-xs truncate mt-0.5" style={{ color: 'var(--text-muted)' }}>
                       {model.vendor} · {model.group}
                     </div>
                   </div>
                 </div>
 
-                <dl className="space-y-3 text-xs divide-y" style={{ borderColor: 'var(--border-subtle)' }}>
+                <dl className="space-y-2 text-xs divide-y" style={{ borderColor: 'var(--border-subtle)' }}>
                   <div className="flex justify-between py-2">
-                    <dt style={{ color: 'var(--text-muted)' }}>Context Window</dt>
+                    <dt style={{ color: 'var(--text-muted)' }}>Context window</dt>
                     <dd className="font-mono tabular-nums">{formatContext(model.contextWindow)}</dd>
                   </div>
                   <div className="flex justify-between py-2">
-                    <dt style={{ color: 'var(--text-muted)' }}>Max Output</dt>
+                    <dt style={{ color: 'var(--text-muted)' }}>Max output</dt>
                     <dd className="font-mono tabular-nums">{formatContext(model.maxOutputTokens)}</dd>
                   </div>
                   <div className="flex justify-between py-2">
-                    <dt style={{ color: 'var(--text-muted)' }}>Input Price / M</dt>
+                    <dt style={{ color: 'var(--text-muted)' }}>Input price / 1M</dt>
                     <dd className="font-mono tabular-nums">{formatPrice(model.inputPricePerMillion)}</dd>
                   </div>
                   <div className="flex justify-between py-2">
-                    <dt style={{ color: 'var(--text-muted)' }}>Output Price / M</dt>
+                    <dt style={{ color: 'var(--text-muted)' }}>Output price / 1M</dt>
                     <dd className="font-mono tabular-nums">{formatPrice(model.outputPricePerMillion)}</dd>
                   </div>
                   <div className="flex justify-between py-2">
-                    <dt style={{ color: 'var(--text-muted)' }}>Speed / Tier</dt>
-                    <dd className="font-mono uppercase">{model.tier}</dd>
+                    <dt style={{ color: 'var(--text-muted)' }}>Speed tier</dt>
+                    <dd className="font-mono capitalize">{model.tier}</dd>
                   </div>
                   <div className="py-2">
                     <dt className="mb-1.5" style={{ color: 'var(--text-muted)' }}>Capabilities</dt>
                     <dd className="flex flex-wrap gap-1">
                       {model.capabilities.map((cap) => (
-                        <span key={cap} className="px-1.5 py-0.5 rounded border text-[10px] font-mono" style={{ borderColor: 'var(--border-color)', color: 'var(--text-secondary)' }}>
+                        <span
+                          key={cap}
+                          className="px-2 py-0.5 rounded-md border text-[11px] font-mono"
+                          style={{ borderColor: 'var(--border-color)', color: 'var(--text-secondary)' }}
+                        >
                           {cap}
                         </span>
                       ))}
@@ -178,25 +180,20 @@ export function ModelCompareClient({
 
               {/* Calculator output per model */}
               <div className="mt-6 pt-4 border-t" style={{ borderColor: 'var(--border-subtle)' }}>
-                <div className="text-[11px] font-mono uppercase tracking-wider mb-1" style={{ color: 'var(--text-muted)' }}>
+                <div className="text-xs font-mono mb-1" style={{ color: 'var(--text-muted)' }}>
                   Estimated query cost
                 </div>
-                <div className="text-xl font-bold font-mono" style={{ color: model.isFree ? 'var(--accent)' : 'var(--text-primary)' }}>
+                <div
+                  className="text-xl font-medium font-mono tabular-nums"
+                  style={{ color: model.isFree ? 'var(--accent)' : 'var(--text-primary)' }}
+                >
                   {model.isFree ? 'Free' : `$${totalCost.toFixed(5)}`}
                 </div>
                 <div className="mt-4 flex gap-2">
-                  <Link
-                    href={`/playground?model=${model.slug}`}
-                    className="flex-1 text-center py-2 rounded-xl text-xs font-medium transition-colors hover:brightness-110"
-                    style={{ background: 'var(--accent)', color: 'var(--accent-contrast)' }}
-                  >
-                    Open in Playground
+                  <Link href={`/playground?model=${model.slug}`} className="btn btn-primary btn-sm flex-1">
+                    Open in playground
                   </Link>
-                  <Link
-                    href={`/models/${model.slug}`}
-                    className="px-3 py-2 rounded-xl border text-xs font-medium transition-colors hover:bg-[var(--accent-subtle)]"
-                    style={{ borderColor: 'var(--border-color)', color: 'var(--text-secondary)' }}
-                  >
+                  <Link href={`/models/${model.slug}`} className="btn btn-sm">
                     Details
                   </Link>
                 </div>
@@ -207,16 +204,13 @@ export function ModelCompareClient({
       </div>
 
       {/* Cost Simulator */}
-      <section
-        className="rounded-2xl border p-6"
-        style={{ borderColor: 'var(--border-color)', background: 'var(--bg-surface)' }}
-      >
-        <div className="flex items-center gap-2 mb-4">
-          <Calculator className="w-4 h-4" style={{ color: 'var(--accent)' }} />
-          <h2 className="font-display font-semibold text-base">Cost Simulator</h2>
+      <section className="aether-card p-6">
+        <div className="flex items-center gap-2 mb-3">
+          <Calculator className="w-4 h-4" strokeWidth={1.5} style={{ color: 'var(--text-muted)' }} aria-hidden="true" />
+          <h2 className="font-display font-medium text-base">Cost simulator</h2>
         </div>
         <p className="text-xs mb-6" style={{ color: 'var(--text-secondary)' }}>
-          Enter prompt and completion token sizes to calculate costs across chosen models.
+          Adjust prompt and completion token counts to estimate costs across chosen models.
         </p>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">

@@ -22,14 +22,14 @@ export default function LegalLayout({ children }: { children: React.ReactNode })
       >
         <Link href="/" className="flex items-center gap-2.5 rounded-lg py-1.5 px-2">
           <Logo size="sm" />
-          <span className="text-sm font-semibold tracking-tight">Aether</span>
+          <span className="text-sm font-medium tracking-[-0.015em]">Aether</span>
         </Link>
         <Link
           href="/"
           className="inline-flex items-center gap-2 text-sm transition-opacity hover:opacity-70"
           style={{ color: 'var(--text-secondary)' }}
         >
-          <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+          <ArrowLeft className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
           Home
         </Link>
       </header>

@@ -101,12 +101,12 @@ export default function AboutPage() {
         {/* ------------------------------------------------------- heading */}
         <header className="mb-14">
           <p
-            className="text-[11px] font-mono uppercase tracking-wider mb-3"
+            className="text-xs font-medium mb-3"
             style={{ color: 'var(--accent)' }}
           >
             About
           </p>
-          <h1 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight mb-5">
+          <h1 className="font-display text-3xl sm:text-4xl font-medium tracking-[-0.02em] mb-5">
             A gateway in front of every model
           </h1>
           <p
@@ -122,7 +122,7 @@ export default function AboutPage() {
 
         {/* -------------------------------------------------- what it does */}
         <section className="mb-16">
-          <h2 className="font-display text-xl sm:text-2xl font-semibold tracking-tight mb-4">
+          <h2 className="font-display text-xl sm:text-2xl font-medium tracking-[-0.015em] mb-4">
             What the gateway does
           </h2>
           <div
@@ -151,7 +151,7 @@ export default function AboutPage() {
 
         {/* ---------------------------------------------------- the pipeline */}
         <section className="mb-16">
-          <h2 className="font-display text-xl sm:text-2xl font-semibold tracking-tight mb-2">
+          <h2 className="font-display text-xl sm:text-2xl font-medium tracking-[-0.015em] mb-2">
             What happens to a request
           </h2>
           <p
@@ -171,7 +171,8 @@ export default function AboutPage() {
                 >
                   <div className="shrink-0">
                     <Icon
-                      className="w-5 h-5"
+                      className="w-4 h-4 mt-0.5"
+                      strokeWidth={1.5}
                       style={{ color: 'var(--accent)' }}
                       aria-hidden="true"
                     />
@@ -184,7 +185,7 @@ export default function AboutPage() {
                       >
                         {item.step}
                       </span>
-                      <h3 className="font-display text-[15px] font-semibold">
+                      <h3 className="font-display text-[15px] font-medium">
                         {item.title}
                       </h3>
                     </div>
@@ -203,7 +204,7 @@ export default function AboutPage() {
 
         {/* ------------------------------------------------------- failover */}
         <section className="mb-16">
-          <h2 className="font-display text-xl sm:text-2xl font-semibold tracking-tight mb-4">
+          <h2 className="font-display text-xl sm:text-2xl font-medium tracking-[-0.015em] mb-4">
             When a backend fails
           </h2>
           <p
@@ -218,6 +219,7 @@ export default function AboutPage() {
               <li key={item} className="flex items-start gap-3">
                 <Radar
                   className="w-4 h-4 mt-1 shrink-0"
+                  strokeWidth={1.5}
                   style={{ color: 'var(--accent)' }}
                   aria-hidden="true"
                 />
@@ -234,13 +236,13 @@ export default function AboutPage() {
 
         {/* ------------------------------------------------------ principles */}
         <section className="mb-16">
-          <h2 className="font-display text-xl sm:text-2xl font-semibold tracking-tight mb-6">
+          <h2 className="font-display text-xl sm:text-2xl font-medium tracking-[-0.015em] mb-6">
             How we build it
           </h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {PRINCIPLES.map((item) => (
               <div key={item.title} className="aether-card p-5">
-                <h3 className="font-display text-[14.5px] font-semibold mb-1.5">
+                <h3 className="font-display text-[14.5px] font-medium mb-1.5">
                   {item.title}
                 </h3>
                 <p
@@ -258,12 +260,12 @@ export default function AboutPage() {
         <div
           className="rounded-2xl border p-7 sm:p-9 flex flex-col sm:flex-row sm:items-center gap-6"
           style={{
-            borderColor: 'color-mix(in srgb, var(--accent) 22%, var(--border-color))',
-            background: 'linear-gradient(160deg, var(--accent-subtle), transparent 62%)',
+            borderColor: 'var(--border-color)',
+            background: 'var(--bg-surface)',
           }}
         >
           <div className="flex-1">
-            <h2 className="font-display text-lg font-semibold tracking-tight mb-2">
+            <h2 className="font-display text-lg font-medium tracking-[-0.015em] mb-2">
               Send one request and see it work
             </h2>
             <p
@@ -277,20 +279,14 @@ export default function AboutPage() {
           <div className="flex flex-wrap gap-3">
             <Link
               href="/playground"
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 hover:brightness-110"
-              style={{
-                background: 'var(--accent)',
-                color: 'var(--accent-contrast)',
-                boxShadow: '0 8px 24px -8px rgba(0, 102, 255, 0.7)',
-              }}
+              className="btn btn-primary"
             >
               Open the playground
-              <ArrowRight className="w-4 h-4" aria-hidden="true" />
+              <ArrowRight className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
             </Link>
             <Link
               href="/contact"
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border text-sm font-medium transition-all duration-200"
-              style={{ borderColor: 'var(--border-color)', color: 'var(--text-primary)' }}
+              className="btn btn-ghost"
             >
               Contact us
             </Link>

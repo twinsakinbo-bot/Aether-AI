@@ -1,17 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import {
-  ArrowRight,
-  Check,
-  CircleAlert,
-  ShieldCheck,
-  Activity,
-  Zap,
-  Cpu,
-  Radio,
-  Layers,
-  Sparkles,
-} from 'lucide-react';
+import { ArrowRight, CircleAlert } from 'lucide-react';
 import { GatewayShell } from '@/components/site/GatewayShell';
 import { readStatus } from '@/lib/gateway/status';
 
@@ -59,16 +48,16 @@ export default async function StatusPage() {
   const down = !status.healthy;
 
   const headline = down
-    ? 'Gateway Service Interruption'
+    ? 'Gateway service interruption'
     : degraded
-      ? 'Partial Failover Active'
-      : 'All Gateway Systems Operational';
+      ? 'Partial failover active'
+      : 'All gateway systems operational';
 
   const detail = down
-    ? 'The gateway cannot read its own catalogue right now. Requests are refused rather than sent to a backend that might not answer.'
+    ? 'The gateway cannot read its catalogue right now. Requests are refused rather than sent to a backend that might not answer.'
     : degraded
-      ? 'Most requests are going through, and our automatic failover router is actively steering around elevated error rates.'
-      : 'Every endpoint, failover ladder, and multimodal pipeline is online and routing live traffic at full speed.';
+      ? 'Most requests are succeeding, and the failover router is actively steering around elevated error rates.'
+      : 'Every endpoint, failover ladder, and multimodal pipeline is online and routing live traffic.';
 
   const reliabilityValue = down ? 'Offline' : `${(status.successRate * 100).toFixed(2)}%`;
   const formattedSuccessRate = down ? '—' : `${(status.successRate * 100).toFixed(1)}%`;
@@ -85,106 +74,70 @@ export default async function StatusPage() {
       label: 'Models live',
       value: down ? '—' : formatNumber(status.modelsPublished),
       hint: down
-        ? 'catalogue read unavailable'
-        : `${formatNumber(status.freeModels)} free tier models active`,
-      icon: Cpu,
+        ? 'Catalogue read unavailable'
+        : `${formatNumber(status.freeModels)} free-tier models active`,
     },
     {
-      label: 'Requests, 24 hours',
+      label: 'Requests (24h)',
       value: down ? '—' : formatCompact(status.requests24h),
       hint: down
-        ? 'telemetry unavailable offline'
+        ? 'Telemetry unavailable offline'
         : status.tokens24h > 0
           ? `${formatCompact(status.tokens24h)} tokens processed`
-          : 'metered across all routes',
-      icon: Activity,
+          : 'Metered across all routes',
     },
     {
       label: 'Success rate',
       value: formattedSuccessRate,
       hint: down
-        ? 'paused during interruption'
+        ? 'Paused during interruption'
         : status.failovers24h > 0
           ? `${status.failovers24h} failover recoveries`
-          : 'rolling 24-hour window',
-      icon: ShieldCheck,
+          : 'Rolling 24-hour window',
     },
     {
       label: 'Median latency',
       value: formatLatency(status.p50LatencyMs),
       hint: `95th percentile at ${formatLatency(status.p95LatencyMs)}`,
-      icon: Zap,
     },
   ];
 
   const peak = status.daily.reduce((max, day) => Math.max(max, day.requests), 0);
+  const dotColor = down ? 'var(--danger)' : degraded ? 'var(--warning)' : 'var(--success)';
 
   return (
     <GatewayShell width="wide">
-      <div className="pt-12 sm:pt-20 pb-24 sm:pb-32">
-        {/* Status Hero Banner */}
+      <div className="pt-12 sm:pt-16 pb-24 sm:pb-32">
+        {/* Status Header Card */}
         <div
-          className="rounded-3xl border p-6 sm:p-10 mb-10 relative overflow-hidden"
+          className="aether-card p-6 sm:p-8 mb-10"
           style={{
             borderColor: down
               ? 'color-mix(in srgb, var(--danger) 40%, var(--border-color))'
               : degraded
                 ? 'color-mix(in srgb, var(--warning) 40%, var(--border-color))'
-                : 'color-mix(in srgb, var(--success) 35%, var(--border-color))',
-            background: down
-              ? 'radial-gradient(800px circle at 10% 0%, var(--danger-subtle), transparent 65%), var(--bg-surface)'
-              : degraded
-                ? 'radial-gradient(800px circle at 10% 0%, var(--warning-subtle), transparent 65%), var(--bg-surface)'
-                : 'radial-gradient(800px circle at 10% 0%, var(--accent-subtle), transparent 65%), var(--bg-surface)',
+                : 'var(--border-color)',
           }}
         >
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
-            <div className="flex items-start gap-4">
-              <div
-                className="w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 border"
-                style={{
-                  borderColor: down
-                    ? 'color-mix(in srgb, var(--danger) 40%, transparent)'
-                    : degraded
-                      ? 'color-mix(in srgb, var(--warning) 40%, transparent)'
-                      : 'color-mix(in srgb, var(--success) 40%, var(--border-color))',
-                  background: down
-                    ? 'var(--danger-subtle)'
-                    : degraded
-                      ? 'var(--warning-subtle)'
-                      : 'var(--success-subtle)',
-                }}
+            <div>
+              <div className="inline-flex items-center gap-2 text-xs font-mono mb-3" style={{ color: 'var(--text-secondary)' }}>
+                <span className="w-2 h-2 rounded-full" style={{ background: dotColor }} aria-hidden="true" />
+                <span>{down ? 'Outage' : degraded ? 'Degraded' : 'Operational'} · Live gateway telemetry</span>
+              </div>
+              <h1 className="font-display text-2xl sm:text-4xl font-medium tracking-[-0.02em] leading-tight">
+                {headline}
+              </h1>
+              <p
+                className="text-sm sm:text-[15px] leading-relaxed max-w-[60ch] mt-2.5"
+                style={{ color: 'var(--text-secondary)' }}
               >
-                {down || degraded ? (
-                  <CircleAlert
-                    className="w-6 h-6"
-                    style={{ color: degraded ? 'var(--warning)' : 'var(--danger)' }}
-                    aria-hidden="true"
-                  />
-                ) : (
-                  <Check className="w-6 h-6" style={{ color: 'var(--success)' }} aria-hidden="true" />
-                )}
-              </div>
-
-              <div>
-                <div className="inline-flex items-center gap-2 text-[11px] font-mono uppercase tracking-wider mb-1.5" style={{ color: 'var(--accent)' }}>
-                  <Radio className="w-3.5 h-3.5 animate-pulse" aria-hidden="true" />
-                  Live Gateway Telemetry
-                </div>
-                <h1 className="font-display text-2xl sm:text-4xl font-semibold tracking-tight leading-tight">
-                  {headline}
-                </h1>
-                <p
-                  className="text-sm sm:text-[15px] leading-relaxed max-w-[60ch] mt-2"
-                  style={{ color: 'var(--text-secondary)' }}
-                >
-                  {detail}
-                </p>
-              </div>
+                {detail}
+              </p>
             </div>
 
             <div
-              className="rounded-2xl border px-4 py-3 self-start md:self-center shrink-0"
+              className="rounded-xl border px-4 py-3 self-start md:self-center shrink-0"
               style={{
                 borderColor: down
                   ? 'color-mix(in srgb, var(--danger) 35%, var(--border-color))'
@@ -192,11 +145,11 @@ export default async function StatusPage() {
                 background: 'var(--bg-main)',
               }}
             >
-              <div className="text-[10px] font-mono uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
-                {down ? 'Telemetry status' : '24H Reliability'}
+              <div className="text-xs font-mono" style={{ color: 'var(--text-muted)' }}>
+                {down ? 'Telemetry status' : '24h reliability'}
               </div>
               <div
-                className="font-mono text-xl font-semibold tabular-nums mt-0.5"
+                className="font-mono text-2xl font-medium tabular-nums mt-0.5"
                 style={{
                   color: down
                     ? 'var(--danger)'
@@ -211,63 +164,47 @@ export default async function StatusPage() {
           </div>
         </div>
 
-        {/* 4 Telemetry Metric Cards */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-10">
-          {stats.map((stat) => {
-            const Icon = stat.icon;
-            return (
-              <div
-                key={stat.label}
-                className="rounded-2xl border p-5"
-                style={{ borderColor: 'var(--border-color)', background: 'var(--bg-surface)' }}
-              >
-                <div className="flex items-center justify-between">
-                  <p
-                    className="text-[11px] font-mono uppercase tracking-wider"
-                    style={{ color: 'var(--text-muted)' }}
-                  >
-                    {stat.label}
-                  </p>
-                  <Icon className="w-4 h-4" style={{ color: 'var(--accent)' }} aria-hidden="true" />
-                </div>
-                <p className="font-display text-2xl sm:text-3xl font-semibold tabular-nums mt-2.5">
-                  {stat.value}
-                </p>
-                <p className="text-xs mt-1.5" style={{ color: 'var(--text-muted)' }}>
-                  {stat.hint}
-                </p>
-              </div>
-            );
-          })}
-        </div>
+        {/* 4 Pure Numeric Telemetry Stat Cards */}
+        <dl className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-10">
+          {stats.map((stat) => (
+            <div key={stat.label} className="aether-card p-5">
+              <dt className="text-xs font-mono" style={{ color: 'var(--text-muted)' }}>
+                {stat.label}
+              </dt>
+              <dd className="font-display text-2xl sm:text-3xl font-medium tabular-nums mt-2">
+                {stat.value}
+              </dd>
+              <dd className="text-xs mt-1.5" style={{ color: 'var(--text-muted)' }}>
+                {stat.hint}
+              </dd>
+            </div>
+          ))}
+        </dl>
 
-        {/* Subsystem Uptime Matrix (with Real 24h Hourly Bars) */}
+        {/* Subsystem Uptime Matrix (24h Hourly Bars) */}
         <section aria-labelledby="subsystems-heading" className="mb-10">
           <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
             <div>
               <h2
                 id="subsystems-heading"
-                className="font-display text-lg font-semibold tracking-tight"
+                className="font-display text-lg font-medium tracking-[-0.015em]"
               >
-                Gateway Subsystems
+                Gateway subsystems
               </h2>
               <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>
                 Live latency and hourly health distribution over the past 24 hours
               </p>
             </div>
             <span className="text-xs font-mono" style={{ color: 'var(--text-muted)' }}>
-              24-hour hourly health strip
+              24-hour hourly strip
             </span>
           </div>
 
-          <div
-            className="rounded-2xl border divide-y overflow-hidden"
-            style={{ borderColor: 'var(--border-color)', background: 'var(--bg-surface)' }}
-          >
+          <div className="aether-card divide-y overflow-hidden">
             {status.subsystems.length === 0 ? (
               <>
-                <div className="p-4 sm:px-6 sm:py-4 flex items-center gap-3" style={{ background: 'var(--danger-subtle)' }}>
-                  <CircleAlert className="w-4 h-4 shrink-0" style={{ color: 'var(--danger)' }} aria-hidden="true" />
+                <div className="p-4 sm:px-6 flex items-center gap-3" style={{ background: 'var(--danger-subtle)' }}>
+                  <CircleAlert className="w-4 h-4 shrink-0" strokeWidth={1.5} style={{ color: 'var(--danger)' }} aria-hidden="true" />
                   <p className="text-xs sm:text-sm" style={{ color: 'var(--text-primary)' }}>
                     Subsystem telemetry could not be loaded because the primary catalogue store is currently unreachable.
                   </p>
@@ -275,7 +212,7 @@ export default async function StatusPage() {
                 {fallbackSubsystems.map((sub) => (
                   <div
                     key={sub.name}
-                    className="p-4 sm:px-6 sm:py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                    className="p-4 sm:px-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                     style={{ borderColor: 'var(--border-subtle)' }}
                   >
                     <div className="min-w-0">
@@ -294,13 +231,7 @@ export default async function StatusPage() {
                       <span className="font-mono text-xs tabular-nums" style={{ color: 'var(--text-muted)' }}>
                         —
                       </span>
-                      <span
-                        className="text-[11px] font-mono font-medium px-2.5 py-1 rounded-full"
-                        style={{
-                          background: 'var(--danger-subtle)',
-                          color: 'var(--danger)',
-                        }}
-                      >
+                      <span className="text-xs font-mono" style={{ color: 'var(--danger)' }}>
                         Unavailable
                       </span>
                     </div>
@@ -308,93 +239,75 @@ export default async function StatusPage() {
                 ))}
               </>
             ) : (
-              status.subsystems.map((sub) => (
-                <div
-                  key={sub.name}
-                  className="p-4 sm:px-6 sm:py-4 flex flex-col md:flex-row md:items-center justify-between gap-4"
-                  style={{ borderColor: 'var(--border-subtle)' }}
-                >
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2.5">
-                      <span
-                        className="w-2 h-2 rounded-full shrink-0"
-                        style={{
-                          background:
-                            sub.state === 'Outage'
-                              ? 'var(--danger)'
-                              : sub.state === 'Degraded'
-                              ? 'var(--warning)'
-                              : 'var(--success)',
-                        }}
-                      />
-                      <p className="font-medium text-sm">{sub.name}</p>
-                    </div>
-                    <p className="font-mono text-xs mt-1" style={{ color: 'var(--text-muted)' }}>
-                      {sub.route}
-                    </p>
-                  </div>
+              status.subsystems.map((sub) => {
+                const subColor =
+                  sub.state === 'Outage'
+                    ? 'var(--danger)'
+                    : sub.state === 'Degraded'
+                      ? 'var(--warning)'
+                      : 'var(--success)';
 
-                  <div className="flex items-center justify-between md:justify-end gap-4">
-                    {/* Real 24-hour visual uptime strip */}
-                    <div className="hidden sm:flex items-center gap-1" aria-label="Hourly uptime strip">
-                      {sub.hourlyUptime.map((bucket, idx) => {
-                        const isIdle = bucket.status === 'idle';
-                        const isOk = bucket.status === 'ok';
-                        const isDegraded = bucket.status === 'degraded';
-                        const isError = bucket.status === 'error';
-
-                        const barBg = isError
-                          ? 'var(--danger)'
-                          : isDegraded
-                          ? 'var(--warning)'
-                          : isOk
-                          ? 'var(--success)'
-                          : 'color-mix(in srgb, var(--accent) 26%, transparent)';
-
-                        const tooltipText = isIdle
-                          ? `Hour ${bucket.hour}:00 UTC · System idle (0 req)`
-                          : `Hour ${bucket.hour}:00 UTC · ${bucket.requests} requests · ${bucket.errors} errors (${((1 - bucket.errors / bucket.requests) * 100).toFixed(0)}% ok)`;
-
-                        return (
-                          <span
-                            key={idx}
-                            title={tooltipText}
-                            className="w-1.5 h-5 rounded-sm cursor-help transition-all hover:scale-110"
-                            style={{
-                              background: barBg,
-                              opacity: isIdle ? 0.35 : isError ? 1 : 0.9,
-                            }}
-                          />
-                        );
-                      })}
+                return (
+                  <div
+                    key={sub.name}
+                    className="p-4 sm:px-6 flex flex-col md:flex-row md:items-center justify-between gap-4"
+                    style={{ borderColor: 'var(--border-subtle)' }}
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2.5">
+                        <span className="w-2 h-2 rounded-full shrink-0" style={{ background: subColor }} />
+                        <p className="font-medium text-sm">{sub.name}</p>
+                      </div>
+                      <p className="font-mono text-xs mt-1" style={{ color: 'var(--text-muted)' }}>
+                        {sub.route}
+                      </p>
                     </div>
 
-                    <span className="font-mono text-xs tabular-nums" style={{ color: 'var(--text-muted)' }}>
-                      {formatLatency(sub.p50LatencyMs)}
-                    </span>
+                    <div className="flex items-center justify-between md:justify-end gap-4">
+                      <div className="hidden sm:flex items-center gap-1" aria-label="Hourly uptime strip">
+                        {sub.hourlyUptime.map((bucket, idx) => {
+                          const isIdle = bucket.status === 'idle';
+                          const isOk = bucket.status === 'ok';
+                          const isDegraded = bucket.status === 'degraded';
+                          const isError = bucket.status === 'error';
 
-                    <span
-                      className="text-[11px] font-mono font-medium px-2.5 py-1 rounded-full"
-                      style={{
-                        background:
-                          sub.state === 'Outage'
-                            ? 'var(--danger-subtle)'
-                            : sub.state === 'Degraded'
-                            ? 'var(--warning-subtle)'
-                            : 'var(--success-subtle)',
-                        color:
-                          sub.state === 'Outage'
+                          const barBg = isError
                             ? 'var(--danger)'
-                            : sub.state === 'Degraded'
+                            : isDegraded
                             ? 'var(--warning)'
-                            : 'var(--success)',
-                      }}
-                    >
-                      {sub.state}
-                    </span>
+                            : isOk
+                            ? 'var(--success)'
+                            : 'var(--border-strong)';
+
+                          const tooltipText = isIdle
+                            ? `Hour ${bucket.hour}:00 UTC · Idle (0 req)`
+                            : `Hour ${bucket.hour}:00 UTC · ${bucket.requests} requests · ${bucket.errors} errors (${((1 - bucket.errors / bucket.requests) * 100).toFixed(0)}% ok)`;
+
+                          return (
+                            <span
+                              key={idx}
+                              title={tooltipText}
+                              className="w-1.5 h-5 rounded-sm"
+                              style={{
+                                background: barBg,
+                                opacity: isIdle ? 0.35 : 0.9,
+                              }}
+                            />
+                          );
+                        })}
+                      </div>
+
+                      <span className="font-mono text-xs tabular-nums" style={{ color: 'var(--text-muted)' }}>
+                        {formatLatency(sub.p50LatencyMs)}
+                      </span>
+
+                      <span className="text-xs font-mono" style={{ color: subColor }}>
+                        {sub.state}
+                      </span>
+                    </div>
                   </div>
-                </div>
-              ))
+                );
+              })
             )}
           </div>
         </section>
@@ -404,22 +317,19 @@ export default async function StatusPage() {
           <div className="flex items-center justify-between mb-4">
             <h2
               id="traffic-heading"
-              className="font-display text-lg font-semibold tracking-tight"
+              className="font-display text-lg font-medium tracking-[-0.015em]"
             >
-              Traffic &amp; Reliability · Last 7 Days
+              Traffic &amp; reliability · Last 7 days
             </h2>
             <span className="text-xs font-mono" style={{ color: 'var(--text-muted)' }}>
               UTC daily rollup
             </span>
           </div>
 
-          <div
-            className="rounded-2xl border p-5 sm:p-6"
-            style={{ borderColor: 'var(--border-color)', background: 'var(--bg-surface)' }}
-          >
+          <div className="aether-card p-6">
             {status.daily.length === 0 ? (
               <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
-                No traffic recorded yet.
+                No traffic recorded yet
               </p>
             ) : (
               <div className="space-y-3.5">
@@ -442,7 +352,7 @@ export default async function StatusPage() {
                         title={`${day.requests} requests, ${day.errors} errors, ${formatNumber(day.tokens)} tokens`}
                       >
                         <span
-                          className="block h-full rounded-md transition-all"
+                          className="block h-full rounded-md"
                           style={{
                             width: `${height}%`,
                             background: errorShare > 0.05 ? 'var(--warning)' : 'var(--accent)',
@@ -451,7 +361,7 @@ export default async function StatusPage() {
                         />
                       </span>
                       <span
-                        className="hidden sm:inline-block text-[11px] font-mono tabular-nums w-20 text-right shrink-0"
+                        className="hidden sm:inline-block text-xs font-mono tabular-nums w-20 text-right shrink-0"
                         style={{ color: errorShare > 0.05 ? 'var(--warning)' : 'var(--success)' }}
                       >
                         {daySuccess}% ok
@@ -468,43 +378,32 @@ export default async function StatusPage() {
               </div>
             )}
 
-            <p className="text-xs mt-5 pt-4 leading-relaxed" style={{ borderTop: '1px solid var(--border-subtle)', color: 'var(--text-muted)' }}>
-              Requests counted at the gateway across every account and published model. Routing and automatic failover happen transparently behind a single unified contract.
+            <p
+              className="text-xs mt-5 pt-4 leading-relaxed"
+              style={{ borderTop: '1px solid var(--border-subtle)', color: 'var(--text-muted)' }}
+            >
+              Requests counted at the gateway across every account and published model. Routing and automatic failover happen behind a single unified contract.
             </p>
           </div>
         </section>
 
         {/* Incident / Support Callout */}
-        <div
-          className="rounded-2xl border p-6 sm:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-6"
-          style={{
-            borderColor: 'color-mix(in srgb, var(--accent) 25%, var(--border-color))',
-            background: 'linear-gradient(160deg, var(--accent-subtle), transparent 65%)',
-          }}
-        >
+        <div className="aether-card p-6 sm:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-6">
           <div>
-            <h2 className="font-display text-lg font-semibold tracking-tight mb-1.5">
+            <h2 className="font-display text-lg font-medium tracking-[-0.015em] mb-1.5">
               Seeing unexpected latency or model errors?
             </h2>
             <p className="text-sm leading-relaxed max-w-[56ch]" style={{ color: 'var(--text-secondary)' }}>
-              Share the model slug and timestamp with us. Every gateway call is logged with full failover diagnostics so we can inspect and resolve issues immediately.
+              Share the model slug and timestamp with us. Every gateway call is logged with failover diagnostics so we can inspect and resolve issues promptly.
             </p>
           </div>
           <div className="flex items-center gap-3 shrink-0">
-            <Link
-              href="/rankings"
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border text-xs font-semibold transition-colors hover:bg-[var(--bg-surface)]"
-              style={{ borderColor: 'var(--border-color)', color: 'var(--text-primary)' }}
-            >
-              View Rankings
+            <Link href="/rankings" className="btn btn-sm">
+              View rankings
             </Link>
-            <Link
-              href="/contact"
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-semibold transition-opacity hover:opacity-85"
-              style={{ background: 'var(--accent)', color: 'var(--accent-contrast)' }}
-            >
-              Report an Issue
-              <ArrowRight className="w-4 h-4" aria-hidden="true" />
+            <Link href="/contact" className="btn btn-primary btn-sm">
+              Report an issue
+              <ArrowRight className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
             </Link>
           </div>
         </div>

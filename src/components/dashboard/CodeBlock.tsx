@@ -9,20 +9,20 @@ export function CodeBlock({ code, label }: { code: string; label?: string }) {
   return (
     <div
       className="rounded-xl border overflow-hidden"
-      style={{ borderColor: 'var(--border-color)', background: 'var(--bg-elevated)' }}
+      style={{ borderColor: 'var(--border-color)', background: 'var(--bg-code)' }}
     >
       <div
         className="flex items-center justify-between gap-3 px-3 py-2 border-b"
-        style={{ borderColor: 'var(--border-subtle)' }}
+        style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-code-header)' }}
       >
-        <span className="text-[11px] font-mono uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
+        <span className="text-xs font-mono" style={{ color: 'var(--text-muted)' }}>
           {label ?? 'Terminal'}
         </span>
         <CopyButton value={code} />
       </div>
 
       <pre
-        className="px-3 py-3 overflow-x-auto text-[12px] leading-relaxed font-mono"
+        className="px-3.5 py-3 overflow-x-auto text-xs leading-relaxed font-mono"
         style={{ color: 'var(--text-primary)' }}
       >
         <code>{code}</code>
@@ -45,6 +45,7 @@ export function WarningNote({ children }: { children: ReactNode }) {
     >
       <AlertTriangle
         className="w-4 h-4 shrink-0 mt-0.5"
+        strokeWidth={1.5}
         style={{ color: 'var(--warning)' }}
         aria-hidden="true"
       />

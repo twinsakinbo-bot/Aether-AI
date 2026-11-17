@@ -208,10 +208,10 @@ export function ModelsManager({
           <button
             type="button"
             onClick={openCreate}
-            className="inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition-all duration-200 hover:brightness-110"
+            className="inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition-colors hover:opacity-90"
             style={{ background: 'var(--accent)', color: 'var(--accent-contrast)' }}
           >
-            <Plus className="w-4 h-4" aria-hidden="true" />
+            <Plus className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
             Add model
           </button>
           <CatalogSyncButton />
@@ -223,6 +223,7 @@ export function ModelsManager({
           <Search
             className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
             style={{ color: 'var(--text-muted)' }}
+            strokeWidth={1.5}
             aria-hidden="true"
           />
           <input
@@ -276,10 +277,10 @@ export function ModelsManager({
             <button
               type="button"
               onClick={openCreate}
-              className="inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition-all duration-200 hover:brightness-110"
+              className="inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition-colors hover:opacity-90"
               style={{ background: 'var(--accent)', color: 'var(--accent-contrast)' }}
             >
-              <Plus className="w-4 h-4" aria-hidden="true" />
+              <Plus className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
               Add model
             </button>
           }
@@ -313,61 +314,61 @@ export function ModelsManager({
               <thead>
                 <tr style={{ borderBottom: '1px solid var(--border-color)' }}>
                   <th
-                    className="text-left font-mono uppercase tracking-wider text-[10px] px-3 sm:px-4 py-3 whitespace-nowrap"
+                    className="text-left text-xs font-medium px-3 sm:px-4 py-3 whitespace-nowrap"
                     style={{ color: 'var(--text-muted)' }}
                   >
                     Model
                   </th>
                   <th
-                    className="text-left font-mono uppercase tracking-wider text-[10px] px-4 py-3 whitespace-nowrap hidden lg:table-cell"
+                    className="text-left text-xs font-medium px-4 py-3 whitespace-nowrap hidden lg:table-cell"
                     style={{ color: 'var(--text-muted)' }}
                   >
                     Provider
                   </th>
                   <th
-                    className="text-left font-mono uppercase tracking-wider text-[10px] px-4 py-3 whitespace-nowrap hidden xl:table-cell"
+                    className="text-left text-xs font-medium px-4 py-3 whitespace-nowrap hidden xl:table-cell"
                     style={{ color: 'var(--text-muted)' }}
                   >
                     Upstream
                   </th>
                   <th
-                    className="text-left font-mono uppercase tracking-wider text-[10px] px-4 py-3 whitespace-nowrap hidden sm:table-cell"
+                    className="text-left text-xs font-medium px-4 py-3 whitespace-nowrap hidden sm:table-cell"
                     style={{ color: 'var(--text-muted)' }}
                   >
                     Tier
                   </th>
                   <th
-                    className="text-left font-mono uppercase tracking-wider text-[10px] px-4 py-3 whitespace-nowrap hidden xl:table-cell"
+                    className="text-left text-xs font-medium px-4 py-3 whitespace-nowrap hidden xl:table-cell"
                     style={{ color: 'var(--text-muted)' }}
                   >
                     Capabilities
                   </th>
                   <th
-                    className="text-left font-mono uppercase tracking-wider text-[10px] px-4 py-3 whitespace-nowrap hidden lg:table-cell"
+                    className="text-left text-xs font-medium px-4 py-3 whitespace-nowrap hidden lg:table-cell"
                     style={{ color: 'var(--text-muted)' }}
                   >
                     Context
                   </th>
                   <th
-                    className="text-left font-mono uppercase tracking-wider text-[10px] px-4 py-3 whitespace-nowrap hidden xl:table-cell"
+                    className="text-left text-xs font-medium px-4 py-3 whitespace-nowrap hidden xl:table-cell"
                     style={{ color: 'var(--text-muted)' }}
                   >
                     Price / M
                   </th>
                   <th
-                    className="text-left font-mono uppercase tracking-wider text-[10px] px-3 sm:px-4 py-3 whitespace-nowrap"
+                    className="text-left text-xs font-medium px-3 sm:px-4 py-3 whitespace-nowrap"
                     style={{ color: 'var(--text-muted)' }}
                   >
                     Enabled
                   </th>
                   <th
-                    className="text-left font-mono uppercase tracking-wider text-[10px] px-4 py-3 whitespace-nowrap hidden sm:table-cell"
+                    className="text-left text-xs font-medium px-4 py-3 whitespace-nowrap hidden sm:table-cell"
                     style={{ color: 'var(--text-muted)' }}
                   >
                     Auto
                   </th>
                   <th
-                    className="text-right font-mono uppercase tracking-wider text-[10px] px-3 sm:px-4 py-3 whitespace-nowrap"
+                    className="text-right text-xs font-medium px-3 sm:px-4 py-3 whitespace-nowrap"
                     style={{ color: 'var(--text-muted)' }}
                   >
                     Actions
@@ -495,7 +496,7 @@ export function ModelsManager({
                             className="rounded-lg p-2 transition-colors hover:bg-[var(--accent-subtle)]"
                             style={{ color: 'var(--text-secondary)' }}
                           >
-                            <Pencil className="w-4 h-4" aria-hidden="true" />
+                            <Pencil className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
                           </button>
                           <button
                             type="button"
@@ -504,7 +505,7 @@ export function ModelsManager({
                             className="rounded-lg p-2 transition-colors hover:bg-[var(--accent-subtle)]"
                             style={{ color: 'var(--text-muted)' }}
                           >
-                            <Trash2 className="w-4 h-4" aria-hidden="true" />
+                            <Trash2 className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
                           </button>
                         </div>
                       </td>
@@ -516,7 +517,7 @@ export function ModelsManager({
           </div>
 
           <div
-            className="px-4 py-2.5 border-t flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono"
+            className="px-4 py-2.5 border-t flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono tabular-nums"
             style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-muted)' }}
           >
             <span>
@@ -568,10 +569,10 @@ export function ModelsManager({
               type="button"
               onClick={removeModel}
               disabled={deleteBusy}
-              className="rounded-lg px-4 py-2 text-sm font-medium transition-all duration-200 hover:brightness-110 disabled:opacity-60"
+              className="rounded-lg px-4 py-2 text-sm font-medium transition-colors hover:opacity-90 disabled:opacity-60"
               style={{ background: 'var(--accent)', color: 'var(--accent-contrast)' }}
             >
-              {deleteBusy ? 'Deleting...' : 'Delete model'}
+              {deleteBusy ? 'Deleting' : 'Delete model'}
             </button>
           </>
         }

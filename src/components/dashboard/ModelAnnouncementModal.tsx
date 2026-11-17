@@ -3,7 +3,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Sparkles, X, ArrowRight, ShieldCheck } from 'lucide-react';
+import { X, ArrowRight, ShieldCheck } from 'lucide-react';
 
 /**
  * One model the announcement features.
@@ -150,40 +150,30 @@ export function ModelAnnouncementModal() {
         {...{ closedby: 'any' }}
         aria-labelledby="announcement-modal-title"
         onClick={handleBackdropClick}
-        className="fixed inset-0 z-50 m-auto max-w-2xl w-[92vw] rounded-3xl border border-[var(--border-strong)] bg-[var(--bg-elevated)] p-0 text-[var(--fg)] shadow-2xl backdrop:bg-black/75 focus:outline-none"
+        className="fixed inset-0 z-50 m-auto max-w-2xl w-[92vw] rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-elevated)] p-0 text-[var(--fg)] shadow-2xl backdrop:bg-black/75 focus:outline-none"
       >
-        <div className="relative overflow-hidden rounded-3xl">
-          <div
-            className="relative overflow-hidden p-6 sm:p-8 border-b border-[var(--border)]"
-            style={{ background: 'linear-gradient(145deg, var(--accent-subtle) 0%, var(--bg-surface) 80%)' }}
-          >
-            <div
-              aria-hidden
-              className="pointer-events-none absolute -right-12 -top-12 h-48 w-48 rounded-full bg-[var(--accent)]/20 blur-3xl"
-            />
-            <div
-              aria-hidden
-              className="pointer-events-none absolute left-1/3 -bottom-10 h-36 w-36 rounded-full bg-cyan-500/15 blur-2xl"
-            />
-
+        <div className="relative overflow-hidden rounded-2xl">
+          <div className="relative p-6 border-b border-[var(--border)] bg-[var(--surface)]">
             <button
               type="button"
               onClick={closeModal}
               aria-label="Close announcement modal"
-              className="absolute top-4 right-4 rounded-xl p-1.5 text-[var(--fg-muted)] hover:text-[var(--fg)] hover:bg-[var(--surface-raised)] transition-colors"
+              className="absolute top-4 right-4 rounded-lg p-1.5 text-[var(--fg-muted)] hover:text-[var(--fg)] hover:bg-[var(--surface-raised)] transition-colors"
             >
-              <X className="h-5 w-5" />
+              <X className="h-4 w-4" strokeWidth={1.5} />
             </button>
 
-            <div className="relative">
-              <div className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-strong)] bg-[var(--accent-subtle)] px-3 py-1 text-xs font-semibold text-[var(--accent)]">
-                <Sparkles className="h-3.5 w-3.5" />
-                <span>{totalModels > 0 ? `${totalModels} live on the gateway` : 'Catalogue syncing'}</span>
+            <div className="relative pr-8">
+              <div className="inline-flex items-center gap-2 text-xs text-[var(--fg-muted)]">
+                <span className="h-1.5 w-1.5 rounded-full bg-[var(--success)]" aria-hidden="true" />
+                <span className="font-mono tabular-nums">
+                  {totalModels > 0 ? `${totalModels} live on the gateway` : 'Catalogue syncing'}
+                </span>
               </div>
 
               <h2
                 id="announcement-modal-title"
-                className="mt-3 text-2xl sm:text-3xl font-extrabold tracking-tight text-[var(--fg)]"
+                className="font-display mt-2 text-xl sm:text-2xl font-medium tracking-[-0.02em] text-[var(--fg)]"
               >
                 {title}
               </h2>
@@ -194,18 +184,18 @@ export function ModelAnnouncementModal() {
             </div>
           </div>
 
-          <div className="p-6 sm:p-7 space-y-5 max-h-[60vh] overflow-y-auto">
+          <div className="p-6 space-y-5 max-h-[60vh] overflow-y-auto">
             <div className="flex items-center justify-between flex-wrap gap-2">
-              <span className="text-[11px] font-mono uppercase tracking-wider text-[var(--fg-subtle)]">
+              <span className="text-xs text-[var(--fg-subtle)]">
                 Straight from the live catalogue
               </span>
-              <div className="flex items-center gap-1 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-1 text-xs">
+              <div className="flex items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-1 text-xs">
                 <button
                   type="button"
                   onClick={() => setFilter('all')}
-                  className={`rounded-lg px-2.5 py-1 font-medium transition-all ${
+                  className={`h-7 rounded-md px-2.5 font-medium transition-colors tabular-nums ${
                     filter === 'all'
-                      ? 'bg-[var(--accent)] text-[var(--accent-contrast)] font-semibold'
+                      ? 'bg-[var(--accent)] text-[var(--accent-contrast)]'
                       : 'text-[var(--fg-muted)] hover:text-[var(--fg)]'
                   }`}
                 >
@@ -214,9 +204,9 @@ export function ModelAnnouncementModal() {
                 <button
                   type="button"
                   onClick={() => setFilter('free')}
-                  className={`rounded-lg px-2.5 py-1 font-medium transition-all ${
+                  className={`h-7 rounded-md px-2.5 font-medium transition-colors tabular-nums ${
                     filter === 'free'
-                      ? 'bg-[var(--success)] text-[var(--bg-main)] font-semibold'
+                      ? 'bg-[var(--accent)] text-[var(--accent-contrast)]'
                       : 'text-[var(--fg-muted)] hover:text-[var(--fg)]'
                   }`}
                 >
@@ -225,9 +215,9 @@ export function ModelAnnouncementModal() {
                 <button
                   type="button"
                   onClick={() => setFilter('paid')}
-                  className={`rounded-lg px-2.5 py-1 font-medium transition-all ${
+                  className={`h-7 rounded-md px-2.5 font-medium transition-colors tabular-nums ${
                     filter === 'paid'
-                      ? 'bg-[var(--accent)] text-[var(--accent-contrast)] font-semibold'
+                      ? 'bg-[var(--accent)] text-[var(--accent-contrast)]'
                       : 'text-[var(--fg-muted)] hover:text-[var(--fg)]'
                   }`}
                 >
@@ -253,11 +243,11 @@ export function ModelAnnouncementModal() {
                   >
                     <div>
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-semibold text-xs text-[var(--fg)] truncate">
+                        <span className="font-medium text-xs text-[var(--fg)] truncate">
                           {m.name}
                         </span>
                         <span
-                          className="rounded px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider shrink-0 border"
+                          className="rounded-md px-1.5 py-0.5 text-[10px] font-mono shrink-0 border"
                           style={
                             m.tier === 'free'
                               ? {
@@ -281,9 +271,9 @@ export function ModelAnnouncementModal() {
                       </p>
                     </div>
 
-                    <div className="mt-3 pt-2 border-t border-[var(--border-subtle)] flex items-center justify-between text-[10px] text-[var(--fg-subtle)]">
+                    <div className="mt-3 pt-2 border-t border-[var(--border-subtle)] flex items-center justify-between text-[11px] text-[var(--fg-subtle)]">
                       <span className="font-mono">{m.vendor || 'Aether'}</span>
-                      <span className="font-mono">{m.context}</span>
+                      <span className="font-mono tabular-nums">{m.context}</span>
                     </div>
                   </Link>
                 ))}
@@ -291,8 +281,8 @@ export function ModelAnnouncementModal() {
             )}
 
             <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3.5 text-xs space-y-1.5">
-              <div className="flex items-center gap-1.5 font-semibold text-[var(--fg)]">
-                <ShieldCheck className="h-4 w-4 text-[var(--accent)]" />
+              <div className="flex items-center gap-1.5 font-medium text-[var(--fg)]">
+                <ShieldCheck className="h-4 w-4 text-[var(--fg-muted)]" strokeWidth={1.5} />
                 How the pricing works
               </div>
               <p className="text-[11.5px] text-[var(--fg-muted)] leading-relaxed">
@@ -302,11 +292,11 @@ export function ModelAnnouncementModal() {
             </div>
           </div>
 
-          <div className="flex items-center justify-end gap-3 p-5 sm:px-7 border-t border-[var(--border)] bg-[var(--surface)]">
+          <div className="flex items-center justify-end gap-2 px-6 py-4 border-t border-[var(--border)] bg-[var(--surface)]">
             <button
               type="button"
               onClick={closeModal}
-              className="rounded-xl px-4 py-2 text-xs font-semibold text-[var(--fg-muted)] hover:text-[var(--fg)] hover:bg-[var(--surface-raised)] transition-colors"
+              className="btn btn-ghost btn-sm"
             >
               Maybe later
             </button>
@@ -317,9 +307,9 @@ export function ModelAnnouncementModal() {
                 closeModal();
                 router.push('/playground');
               }}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-[var(--accent-contrast)] hover:opacity-90 shadow-sm transition-opacity"
+              className="btn btn-primary btn-sm inline-flex items-center gap-1.5"
             >
-              Try one now <ArrowRight className="h-3.5 w-3.5" />
+              Try one now <ArrowRight className="h-3.5 w-3.5" strokeWidth={1.5} />
             </button>
           </div>
         </div>

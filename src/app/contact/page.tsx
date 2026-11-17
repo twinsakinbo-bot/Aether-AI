@@ -65,12 +65,12 @@ export default function ContactPage() {
       <div className="py-14 sm:py-20">
         <header className="max-w-2xl mb-12">
           <p
-            className="text-[11px] font-mono uppercase tracking-wider mb-3"
+            className="text-xs font-medium mb-3"
             style={{ color: 'var(--accent)' }}
           >
             Contact
           </p>
-          <h1 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight mb-4">
+          <h1 className="font-display text-3xl sm:text-4xl font-medium tracking-[-0.02em] mb-4">
             Tell us what broke
           </h1>
           <p
@@ -89,7 +89,7 @@ export default function ContactPage() {
             <div>
               <label
                 htmlFor="name"
-                className="block text-[11px] font-mono uppercase tracking-wider mb-2"
+                className="block text-xs font-medium mb-2"
                 style={{ color: 'var(--text-muted)' }}
               >
                 Name
@@ -106,7 +106,7 @@ export default function ContactPage() {
             <div>
               <label
                 htmlFor="email"
-                className="block text-[11px] font-mono uppercase tracking-wider mb-2"
+                className="block text-xs font-medium mb-2"
                 style={{ color: 'var(--text-muted)' }}
               >
                 Email
@@ -124,7 +124,7 @@ export default function ContactPage() {
             <div>
               <label
                 htmlFor="message"
-                className="block text-[11px] font-mono uppercase tracking-wider mb-2"
+                className="block text-xs font-medium mb-2"
                 style={{ color: 'var(--text-muted)' }}
               >
                 Message
@@ -141,15 +141,10 @@ export default function ContactPage() {
             </div>
             <button
               type="submit"
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 hover:brightness-110"
-              style={{
-                background: 'var(--accent)',
-                color: 'var(--accent-contrast)',
-                boxShadow: '0 8px 24px -8px rgba(0, 102, 255, 0.7)',
-              }}
+              className="btn btn-primary"
             >
               Send message
-              <ArrowRight className="w-4 h-4" aria-hidden="true" />
+              <ArrowRight className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
             </button>
             {sent && (
               <p className="text-xs" role="status" style={{ color: 'var(--text-muted)' }}>
@@ -162,7 +157,7 @@ export default function ContactPage() {
           <div className="space-y-8">
             <section>
               <h2
-                className="text-[11px] font-mono uppercase tracking-wider mb-4"
+                className="text-xs font-medium mb-4"
                 style={{ color: 'var(--text-muted)' }}
               >
                 Direct channels
@@ -175,6 +170,7 @@ export default function ContactPage() {
                   >
                     <Mail
                       className="w-4 h-4 mt-0.5 shrink-0"
+                      strokeWidth={1.5}
                       style={{ color: 'var(--text-muted)' }}
                       aria-hidden="true"
                     />
@@ -211,10 +207,11 @@ export default function ContactPage() {
               <div className="flex items-center gap-2.5 mb-3">
                 <Radio
                   className="w-4 h-4"
+                  strokeWidth={1.5}
                   style={{ color: 'var(--accent)' }}
                   aria-hidden="true"
                 />
-                <h2 className="font-display text-[15px] font-semibold">
+                <h2 className="font-display text-[15px] font-medium">
                   Checking the status yourself
                 </h2>
               </div>
@@ -230,6 +227,7 @@ export default function ContactPage() {
                 <li className="flex items-start gap-2.5">
                   <Activity
                     className="w-3.5 h-3.5 mt-1 shrink-0"
+                    strokeWidth={1.5}
                     style={{ color: 'var(--text-muted)' }}
                     aria-hidden="true"
                   />
@@ -247,6 +245,7 @@ export default function ContactPage() {
                 <li className="flex items-start gap-2.5">
                   <Activity
                     className="w-3.5 h-3.5 mt-1 shrink-0"
+                    strokeWidth={1.5}
                     style={{ color: 'var(--text-muted)' }}
                     aria-hidden="true"
                   />

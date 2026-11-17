@@ -43,9 +43,6 @@ export default async function AdminLayout({ children }: { children: React.ReactN
       className="relative min-h-screen flex flex-col"
       style={{ background: 'var(--bg-main)', color: 'var(--text-primary)' }}
     >
-      <div className="aether-glow absolute inset-0 overflow-hidden pointer-events-none" aria-hidden="true" />
-      <div className="aether-grid absolute inset-0 pointer-events-none" aria-hidden="true" />
-
       <header
         className="sticky top-0 z-30 h-14 px-4 sm:px-6 flex items-center justify-between border-b aether-glass"
         style={{ borderColor: 'var(--border-color)' }}
@@ -53,13 +50,13 @@ export default async function AdminLayout({ children }: { children: React.ReactN
         <div className="flex items-center gap-2.5 min-w-0">
           <Link href="/" className="flex items-center gap-2.5 rounded-lg">
             <Logo size="sm" />
-            <span className="text-sm font-semibold tracking-tight">Aether</span>
+            <span className="text-sm font-medium tracking-[-0.015em]">Aether</span>
           </Link>
           <span
-            className="text-[10px] font-mono uppercase tracking-wider px-1.5 py-0.5 rounded border"
+            className="text-[11px] font-mono px-1.5 py-0.5 rounded border"
             style={{ color: 'var(--accent)', borderColor: 'var(--border-color)' }}
           >
-            admin
+            Admin
           </span>
         </div>
 
@@ -77,7 +74,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
             className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors hover:bg-[var(--accent-subtle)] lg:hidden"
             style={{ borderColor: 'var(--border-color)', color: 'var(--text-secondary)' }}
           >
-            <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+            <ExternalLink className="w-3.5 h-3.5" strokeWidth={1.5} aria-hidden="true" />
             View site
           </Link>
         </div>

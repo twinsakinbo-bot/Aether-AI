@@ -55,7 +55,7 @@ export default async function AdminUsagePage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="font-display text-2xl sm:text-3xl font-semibold tracking-tight">
+        <h1 className="font-display text-2xl sm:text-3xl font-medium tracking-[-0.02em]">
           Usage
         </h1>
         <p className="text-sm mt-1.5" style={{ color: 'var(--text-secondary)' }}>

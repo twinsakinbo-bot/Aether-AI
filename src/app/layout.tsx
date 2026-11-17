@@ -1,54 +1,55 @@
 import type { Metadata, Viewport } from 'next';
-import { Inter, Sora } from 'next/font/google';
+import { Geist, Geist_Mono } from 'next/font/google';
 import './globals.css';
 import { ThemeProvider } from '@/components/theme/ThemeProvider';
 import { SITE_URL } from '@/lib/config/site';
 
-const inter = Inter({
+const geistSans = Geist({
   subsets: ['latin'],
-  variable: '--font-inter',
+  weight: ['400', '500', '600'],
+  variable: '--font-geist-sans',
   display: 'swap',
 });
 
-const sora = Sora({
+const geistMono = Geist_Mono({
   subsets: ['latin'],
-  weight: ['500', '600', '700'],
-  variable: '--font-display',
+  weight: ['400', '500'],
+  variable: '--font-geist-mono',
   display: 'swap',
 });
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   title: {
-    default: 'Aether, an AI gateway',
+    default: 'Aether · Unified AI Gateway',
     template: '%s · Aether',
   },
   description:
-    'Aether is an AI gateway: one OpenAI-compatible endpoint in front of every model, with live catalogue discovery, automatic model routing, and failover between providers.',
+    'One OpenAI- and Anthropic-compatible endpoint that collapses multi-provider listings onto canonical model slugs with automatic failover.',
   applicationName: 'Aether',
   keywords: [
-    'AI',
     'AI gateway',
     'LLM gateway',
     'OpenAI compatible',
-    'inference',
+    'Anthropic compatible',
     'model routing',
+    'failover',
     'Aether',
   ],
   authors: [{ name: 'Aether' }],
   openGraph: {
     type: 'website',
     siteName: 'Aether',
-    title: 'Aether, one API for every model',
+    title: 'Aether · One API for every frontier model',
     description:
-      'One OpenAI-compatible endpoint in front of every model, with automatic routing and failover between providers.',
+      'One OpenAI- and Anthropic-compatible endpoint with canonical model slugs and automatic failover.',
     url: '/',
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'Aether, one API for every model',
+    title: 'Aether · One API for every frontier model',
     description:
-      'One OpenAI-compatible endpoint in front of every model, with automatic routing and failover between providers.',
+      'One OpenAI- and Anthropic-compatible endpoint with canonical model slugs and automatic failover.',
   },
   icons: {
     icon: [{ url: '/icon.svg', type: 'image/svg+xml' }],
@@ -61,8 +62,8 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = {
   themeColor: [
-    { media: '(prefers-color-scheme: dark)', color: '#07080c' },
-    { media: '(prefers-color-scheme: light)', color: '#f7f8fa' },
+    { media: '(prefers-color-scheme: dark)', color: '#0b0d14' },
+    { media: '(prefers-color-scheme: light)', color: '#f5f7fa' },
   ],
   width: 'device-width',
   initialScale: 1,
@@ -90,7 +91,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" suppressHydrationWarning className={`${inter.variable} ${sora.variable}`}>
+    <html lang="en" suppressHydrationWarning className={`${geistSans.variable} ${geistMono.variable}`}>
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeInit }} />
       </head>

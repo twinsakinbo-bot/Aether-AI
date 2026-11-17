@@ -59,7 +59,7 @@ export function Modal({
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="relative w-full sm:max-w-lg max-h-[92vh] overflow-y-auto rounded-t-2xl sm:rounded-2xl border shadow-2xl"
+        className="relative w-full sm:max-w-lg max-h-[92vh] overflow-y-auto rounded-t-2xl sm:rounded-2xl border"
         style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-color)' }}
       >
         <div
@@ -67,7 +67,7 @@ export function Modal({
           style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-color)' }}
         >
           <div className="min-w-0">
-            <h2 className="font-display text-base font-semibold tracking-tight">{title}</h2>
+            <h2 className="font-display text-base font-medium tracking-[-0.015em]">{title}</h2>
             {description ? (
               <p className="text-xs mt-1 leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
                 {description}
@@ -81,7 +81,7 @@ export function Modal({
             className="shrink-0 rounded-lg p-1.5 transition-colors hover:bg-[var(--accent-subtle)]"
             style={{ color: 'var(--text-muted)' }}
           >
-            <X className="w-4 h-4" />
+            <X className="w-4 h-4" strokeWidth={1.5} />
           </button>
         </div>
 

@@ -17,7 +17,6 @@ import {
   Pencil,
   RotateCcw,
   Sliders,
-  Sparkles,
   Square,
   Trash2,
   Video,
@@ -172,8 +171,8 @@ export function PlaygroundClient({
       : activeModelObj?.displayName || model;
   const activeVendorBadge =
     model === 'auto'
-      ? 'AETHER'
-      : (activeModelObj?.vendor || 'MODEL').toUpperCase();
+      ? 'Aether'
+      : activeModelObj?.vendor || 'Model';
 
   const fetchConversations = useCallback(async () => {
     const session = await getSession();
@@ -668,12 +667,12 @@ export function PlaygroundClient({
               <button
                 type="button"
                 onClick={() => setSidebarOpen(true)}
-                className="p-2 rounded-xl border transition-colors hover:bg-[var(--bg-surface)]"
+                className="p-2 rounded-lg border transition-colors hover:bg-[var(--bg-surface)]"
                 style={{ borderColor: 'var(--border-color)', color: 'var(--text-muted)' }}
                 title="Open conversations"
                 aria-label="Open conversations"
               >
-                <PanelLeftOpen className="w-4 h-4" />
+                <PanelLeftOpen className="w-4 h-4" strokeWidth={1.5} />
               </button>
             )}
 
@@ -682,7 +681,7 @@ export function PlaygroundClient({
               <button
                 type="button"
                 onClick={() => setModelModalOpen(true)}
-                className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-medium transition-colors hover:border-[var(--accent)] max-w-[230px] sm:max-w-[320px]"
+                className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border text-xs font-medium transition-colors hover:border-[var(--accent)] max-w-[230px] sm:max-w-[320px]"
                 style={{
                   borderColor: 'var(--border-color)',
                   background: 'var(--bg-surface)',
@@ -690,7 +689,7 @@ export function PlaygroundClient({
                 }}
               >
                 <span
-                  className="px-1.5 py-0.5 rounded text-[9px] font-mono uppercase tracking-wider font-semibold shrink-0"
+                  className="px-1.5 py-0.5 rounded text-[10px] font-mono shrink-0"
                   style={{
                     background: 'var(--accent-subtle)',
                     color: 'var(--accent)',
@@ -698,23 +697,23 @@ export function PlaygroundClient({
                 >
                   {activeVendorBadge}
                 </span>
-                <span className="truncate font-semibold">{activeModelDisplayName}</span>
-                <ChevronDown className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--text-muted)' }} />
+                <span className="truncate font-medium">{activeModelDisplayName}</span>
+                <ChevronDown className="w-3.5 h-3.5 shrink-0" strokeWidth={1.5} style={{ color: 'var(--text-muted)' }} />
               </button>
             ) : modality === 'audio' ? (
               <div className="flex items-center gap-2 px-1 py-1">
-                <Volume2 className="w-5 h-5" style={{ color: 'var(--accent)' }} aria-hidden="true" />
-                <span className="font-semibold text-sm sm:text-base">Speech Studio</span>
+                <Volume2 className="w-4 h-4" strokeWidth={1.5} style={{ color: 'var(--accent)' }} aria-hidden="true" />
+                <span className="font-display font-medium text-sm">Speech studio</span>
               </div>
             ) : modality === 'image' ? (
               <div className="flex items-center gap-2 px-1 py-1">
-                <ImageIcon className="w-5 h-5" style={{ color: 'var(--accent)' }} aria-hidden="true" />
-                <span className="font-semibold text-sm sm:text-base">Image Studio</span>
+                <ImageIcon className="w-4 h-4" strokeWidth={1.5} style={{ color: 'var(--accent)' }} aria-hidden="true" />
+                <span className="font-display font-medium text-sm">Image studio</span>
               </div>
             ) : (
               <div className="flex items-center gap-2 px-1 py-1">
-                <Video className="w-5 h-5" style={{ color: 'var(--accent)' }} aria-hidden="true" />
-                <span className="font-semibold text-sm sm:text-base">Video Studio</span>
+                <Video className="w-4 h-4" strokeWidth={1.5} style={{ color: 'var(--accent)' }} aria-hidden="true" />
+                <span className="font-display font-medium text-sm">Video studio</span>
               </div>
             )}
           </div>
@@ -725,7 +724,7 @@ export function PlaygroundClient({
               <div
                 role="tablist"
                 aria-label="Modality"
-                className="inline-flex items-center rounded-xl border p-0.5"
+                className="inline-flex items-center rounded-lg border p-0.5"
                 style={{ borderColor: 'var(--border-color)', background: 'var(--bg-main)' }}
               >
                 {TABS.map((tab) => {
@@ -738,13 +737,13 @@ export function PlaygroundClient({
                       type="button"
                       aria-selected={active}
                       onClick={() => switchModality(tab.id)}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors"
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors"
                       style={{
                         background: active ? 'var(--bg-surface)' : 'transparent',
                         color: active ? 'var(--accent)' : 'var(--text-muted)',
                       }}
                     >
-                      <Icon className="w-3.5 h-3.5" aria-hidden="true" />
+                      <Icon className="w-3.5 h-3.5" strokeWidth={1.5} aria-hidden="true" />
                       <span className="hidden sm:inline">{tab.label}</span>
                     </button>
                   );
@@ -756,17 +755,17 @@ export function PlaygroundClient({
               <button
                 type="button"
                 onClick={() => setShowSystemDrawer((v) => !v)}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-medium transition-colors"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors"
                 style={{
                   borderColor: showSystemDrawer ? 'var(--accent)' : 'var(--border-color)',
                   background: showSystemDrawer ? 'var(--accent-subtle)' : 'var(--bg-surface)',
                   color: showSystemDrawer ? 'var(--accent)' : 'var(--text-secondary)',
                 }}
               >
-                <Sliders className="w-3.5 h-3.5" aria-hidden="true" />
-                <span className="hidden sm:inline">Parameters &amp; System</span>
+                <Sliders className="w-3.5 h-3.5" strokeWidth={1.5} aria-hidden="true" />
+                <span className="hidden sm:inline">Parameters &amp; system</span>
                 <span
-                  className="font-mono text-[10px] px-1.5 py-0.5 rounded border"
+                  className="font-mono text-[10px] tabular-nums px-1.5 py-0.5 rounded border"
                   style={{
                     borderColor: 'var(--border-color)',
                     background: 'var(--bg-main)',
@@ -781,7 +780,7 @@ export function PlaygroundClient({
             {isChatMode ? (
               <Link
                 href="/playground"
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-medium transition-colors hover:border-[var(--accent)]"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors hover:border-[var(--accent)]"
                 style={{
                   borderColor: 'var(--border-color)',
                   background: 'var(--bg-surface)',
@@ -789,14 +788,14 @@ export function PlaygroundClient({
                 }}
                 title="Open API Playground & Multimodal Studios"
               >
-                <Layers className="w-3.5 h-3.5" aria-hidden="true" />
-                <span className="hidden sm:inline">API Studio</span>
+                <Layers className="w-3.5 h-3.5" strokeWidth={1.5} aria-hidden="true" />
+                <span className="hidden sm:inline">API studio</span>
               </Link>
             ) : (
               <button
                 type="button"
                 onClick={() => setShowEndpoints((v) => !v)}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-medium transition-colors"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors"
                 style={{
                   borderColor: showEndpoints ? 'var(--accent)' : 'var(--border-color)',
                   background: showEndpoints ? 'var(--accent-subtle)' : 'var(--bg-surface)',
@@ -804,7 +803,7 @@ export function PlaygroundClient({
                 }}
                 title="API Endpoints & cURL"
               >
-                <Code2 className="w-3.5 h-3.5" aria-hidden="true" />
+                <Code2 className="w-3.5 h-3.5" strokeWidth={1.5} aria-hidden="true" />
                 <span className="hidden md:inline">Endpoints</span>
               </button>
             )}
@@ -819,15 +818,15 @@ export function PlaygroundClient({
           >
             <div className="grid grid-cols-1 lg:grid-cols-[1fr_280px] gap-4">
               <div>
-                <label className="block text-[10px] font-mono uppercase tracking-wider mb-1.5" style={{ color: 'var(--text-muted)' }}>
-                  System Prompt Instructions
+                <label className="block text-xs font-medium mb-1.5" style={{ color: 'var(--text-muted)' }}>
+                  System prompt instructions
                 </label>
                 <textarea
                   value={systemPrompt}
                   onChange={(e) => setSystemPrompt(e.target.value)}
                   rows={2}
-                  placeholder="You are a concise senior systems engineer..."
-                  className="w-full rounded-xl border px-3 py-2 text-xs resize-none focus:outline-none"
+                  placeholder="You are a concise senior systems engineer"
+                  className="w-full rounded-lg border px-3 py-2 text-xs resize-none focus:outline-none"
                   style={{
                     borderColor: 'var(--border-color)',
                     background: 'var(--bg-main)',
@@ -841,9 +840,9 @@ export function PlaygroundClient({
                   className="rounded-xl border p-2.5"
                   style={{ borderColor: 'var(--border-color)', background: 'var(--bg-main)' }}
                 >
-                  <div className="flex items-center justify-between text-[10px] font-mono uppercase mb-1">
+                  <div className="flex items-center justify-between text-xs mb-1">
                     <span style={{ color: 'var(--text-muted)' }}>Temperature</span>
-                    <span>{temperature.toFixed(1)}</span>
+                    <span className="font-mono tabular-nums">{temperature.toFixed(1)}</span>
                   </div>
                   <input
                     type="range"
@@ -860,9 +859,9 @@ export function PlaygroundClient({
                   className="rounded-xl border p-2.5"
                   style={{ borderColor: 'var(--border-color)', background: 'var(--bg-main)' }}
                 >
-                  <div className="flex items-center justify-between text-[10px] font-mono uppercase mb-1">
-                    <span style={{ color: 'var(--text-muted)' }}>Max Tokens</span>
-                    <span className="font-mono font-semibold">{maxTokens.toLocaleString()}</span>
+                  <div className="flex items-center justify-between text-xs mb-1">
+                    <span style={{ color: 'var(--text-muted)' }}>Max tokens</span>
+                    <span className="font-mono font-medium tabular-nums">{maxTokens.toLocaleString()}</span>
                   </div>
                   <input
                     type="range"
@@ -890,7 +889,7 @@ export function PlaygroundClient({
                             localStorage.setItem('aether.pref.maxTokens', String(t));
                           } catch {}
                         }}
-                        className="px-2 py-0.5 text-[10px] font-mono rounded border transition-colors"
+                        className="px-2 py-0.5 text-[10px] font-mono tabular-nums rounded border transition-colors"
                         style={
                           maxTokens === t
                             ? {
@@ -908,8 +907,8 @@ export function PlaygroundClient({
                       </button>
                     ))}
                   </div>
-                  <p className="text-[10px] mt-1.5 leading-snug" style={{ color: 'var(--text-muted)' }}>
-                    Reasoning models (GLM, DeepSeek R1) reserve tokens for internal thinking. 16k+ is recommended to prevent response truncation.
+                  <p className="text-[11px] mt-1.5 leading-snug" style={{ color: 'var(--text-muted)' }}>
+                    Reasoning models reserve tokens for internal thinking. 16k+ prevents truncation.
                   </p>
                 </div>
               </div>
@@ -924,22 +923,21 @@ export function PlaygroundClient({
             style={{ borderColor: 'var(--border-color)', background: 'var(--bg-surface)' }}
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="text-xs font-mono uppercase tracking-wider" style={{ color: 'var(--accent)' }}>
-                Gateway Endpoints &amp; cURL Snippet ({model})
+              <div className="text-xs font-medium" style={{ color: 'var(--accent)' }}>
+                Gateway endpoints &amp; cURL snippet ({model})
               </div>
               <button
                 type="button"
                 onClick={() => {
                   const origin = typeof window !== 'undefined' ? window.location.origin : 'https://obasi-ai.vercel.app';
-                  const snippet = `curl ${origin}/api/v1/chat/completions \\\n  -H "Authorization: Bearer aether_live_YOUR_KEY" \\\n  -H "Content-Type: application/json" \\\n  -d '${JSON.stringify({ model, temperature, max_tokens: maxTokens, messages: [{ role: 'user', content: prompt.trim() || 'Hello!' }] })}'`;
+                  const snippet = `curl ${origin}/api/v1/chat/completions \\\n  -H "Authorization: Bearer aether_live_YOUR_KEY" \\\n  -H "Content-Type: application/json" \\\n  -d '${JSON.stringify({ model, temperature, max_tokens: maxTokens, messages: [{ role: 'user', content: prompt.trim() || 'Hello' }] })}'`;
                   navigator.clipboard.writeText(snippet);
                   setCopiedSnippet(true);
                   setTimeout(() => setCopiedSnippet(false), 1800);
                 }}
-                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border text-xs font-medium transition-colors hover:border-[var(--accent)]"
-                style={{ borderColor: 'var(--border-color)', color: 'var(--text-primary)' }}
+                className="btn btn-sm inline-flex items-center gap-1.5"
               >
-                {copiedSnippet ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                {copiedSnippet ? <Check className="w-3.5 h-3.5" strokeWidth={1.5} /> : <Copy className="w-3.5 h-3.5" strokeWidth={1.5} />}
                 {copiedSnippet ? 'Copied cURL' : `Copy cURL for ${model}`}
               </button>
             </div>
@@ -953,7 +951,7 @@ export function PlaygroundClient({
                 >
                   <div className="flex items-center gap-1.5 font-mono">
                     <span
-                      className="px-1.5 py-0.5 rounded text-[9px] font-semibold"
+                      className="px-1.5 py-0.5 rounded text-[10px] font-medium"
                       style={{
                         background: ep.method === 'GET' ? 'var(--success-subtle)' : 'var(--accent-subtle)',
                         color: ep.method === 'GET' ? 'var(--success)' : 'var(--accent)',
@@ -961,9 +959,9 @@ export function PlaygroundClient({
                     >
                       {ep.method}
                     </span>
-                    <span className="truncate font-semibold">{ep.path}</span>
+                    <span className="truncate font-medium">{ep.path}</span>
                   </div>
-                  <p className="mt-1 text-[10.5px] truncate" style={{ color: 'var(--text-muted)' }}>
+                  <p className="mt-1 text-[11px] truncate" style={{ color: 'var(--text-muted)' }}>
                     {ep.label}
                   </p>
                 </div>
@@ -999,19 +997,19 @@ export function PlaygroundClient({
                 {thread.length === 0 && !streaming && !error ? (
                   <div className="min-h-[42vh] flex flex-col items-center justify-center text-center px-4">
                     <div
-                      className="w-12 h-12 rounded-2xl border flex items-center justify-center mb-4"
+                      className="w-11 h-11 rounded-xl border flex items-center justify-center mb-4"
                       style={{
-                        borderColor: 'var(--border-strong)',
-                        background: 'var(--accent-subtle)',
+                        borderColor: 'var(--border-color)',
+                        background: 'var(--bg-surface)',
                       }}
                     >
                       {model === 'auto' ? (
-                        <Sparkles className="w-5 h-5" style={{ color: 'var(--accent)' }} />
+                        <Zap className="w-4 h-4" strokeWidth={1.5} style={{ color: 'var(--accent)' }} />
                       ) : (
-                        <VendorMark vendor={activeModelObj?.vendor || 'Other'} size={24} />
+                        <VendorMark vendor={activeModelObj?.vendor || 'Other'} size={22} />
                       )}
                     </div>
-                    <h2 className="font-display text-lg sm:text-xl font-semibold">
+                    <h2 className="font-display text-lg sm:text-xl font-medium tracking-[-0.015em]">
                       Chat with {activeModelDisplayName}
                     </h2>
                     <p className="text-xs sm:text-sm mt-1.5 max-w-md" style={{ color: 'var(--text-muted)' }}>
@@ -1029,7 +1027,7 @@ export function PlaygroundClient({
                           key={starter}
                           type="button"
                           onClick={() => void run(starter)}
-                          className="px-3 py-2 rounded-xl border text-xs transition-colors hover:border-[var(--accent)] hover:text-[var(--text-primary)]"
+                          className="px-3 py-2 rounded-lg border text-xs transition-colors hover:border-[var(--accent)] hover:text-[var(--text-primary)]"
                           style={{
                             borderColor: 'var(--border-color)',
                             background: 'var(--bg-surface)',
@@ -1067,7 +1065,11 @@ export function PlaygroundClient({
                               className="p-1 rounded-md hover:bg-[var(--bg-surface)] transition-colors"
                               title="Copy message"
                             >
-                              {copiedTurnIdx === idx ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                              {copiedTurnIdx === idx ? (
+                                <Check className="w-3.5 h-3.5" strokeWidth={1.5} />
+                              ) : (
+                                <Copy className="w-3.5 h-3.5" strokeWidth={1.5} />
+                              )}
                             </button>
                             <button
                               type="button"
@@ -1075,7 +1077,7 @@ export function PlaygroundClient({
                               className="p-1 rounded-md hover:bg-[var(--bg-surface)] transition-colors"
                               title="Edit message"
                             >
-                              <Pencil className="w-3.5 h-3.5" />
+                              <Pencil className="w-3.5 h-3.5" strokeWidth={1.5} />
                             </button>
                             <button
                               type="button"
@@ -1087,7 +1089,7 @@ export function PlaygroundClient({
                               className="p-1 rounded-md hover:bg-[var(--bg-surface)] transition-colors"
                               title="Remove turn"
                             >
-                              <Trash2 className="w-3.5 h-3.5" />
+                              <Trash2 className="w-3.5 h-3.5" strokeWidth={1.5} />
                             </button>
                           </div>
                         </div>
@@ -1097,21 +1099,21 @@ export function PlaygroundClient({
                     return (
                       <div key={idx} className="flex items-start gap-3">
                         <div
-                          className="w-8 h-8 rounded-xl border flex items-center justify-center shrink-0 mt-0.5"
+                          className="w-8 h-8 rounded-lg border flex items-center justify-center shrink-0 mt-0.5"
                           style={{
                             borderColor: 'var(--border-color)',
                             background: 'var(--bg-surface)',
                           }}
                         >
                           {model === 'auto' ? (
-                            <Zap className="w-4 h-4" style={{ color: 'var(--accent)' }} />
+                            <Zap className="w-4 h-4" strokeWidth={1.5} style={{ color: 'var(--accent)' }} />
                           ) : (
                             <VendorMark vendor={activeModelObj?.vendor || 'Other'} size={18} />
                           )}
                         </div>
                         <div className="min-w-0 flex-1 space-y-2">
                           <div className="flex items-center gap-2 text-xs">
-                            <span className="font-semibold">{meta.model || activeModelDisplayName}</span>
+                            <span className="font-medium">{meta.model || activeModelDisplayName}</span>
                             <button
                               type="button"
                               onClick={() => {
@@ -1122,7 +1124,11 @@ export function PlaygroundClient({
                               className="ml-auto inline-flex items-center gap-1 text-[11px]"
                               style={{ color: 'var(--text-muted)' }}
                             >
-                              {copiedTurnIdx === idx ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                              {copiedTurnIdx === idx ? (
+                                <Check className="w-3 h-3" strokeWidth={1.5} />
+                              ) : (
+                                <Copy className="w-3 h-3" strokeWidth={1.5} />
+                              )}
                               {copiedTurnIdx === idx ? 'Copied' : 'Copy'}
                             </button>
                           </div>
@@ -1150,10 +1156,10 @@ export function PlaygroundClient({
                       className="w-8 h-8 rounded-full flex items-center justify-center shrink-0"
                       style={{ background: 'var(--danger-subtle)', color: 'var(--danger)' }}
                     >
-                      <AlertTriangle className="w-4 h-4" aria-hidden="true" />
+                      <AlertTriangle className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
                     </span>
                     <div className="min-w-0">
-                      <div className="text-xs font-semibold" style={{ color: 'var(--danger)' }}>
+                      <div className="text-xs font-medium" style={{ color: 'var(--danger)' }}>
                         Response failed
                       </div>
                       <p className="text-sm mt-0.5" style={{ color: 'var(--text-primary)' }}>
@@ -1187,7 +1193,7 @@ export function PlaygroundClient({
                       }
                     }}
                     rows={2}
-                    placeholder="Message (Shift+Enter for new line)..."
+                    placeholder="Message Aether (Shift+Enter for new line)"
                     className="w-full bg-transparent text-sm resize-none focus:outline-none px-1"
                     style={{ color: 'var(--text-primary)' }}
                   />
@@ -1201,7 +1207,7 @@ export function PlaygroundClient({
                         style={{ color: 'var(--text-muted)' }}
                         title="Clear conversation"
                       >
-                        <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                        <RotateCcw className="w-3.5 h-3.5" strokeWidth={1.5} aria-hidden="true" />
                         <span className="hidden sm:inline">Clear</span>
                       </button>
                     </div>
@@ -1211,14 +1217,14 @@ export function PlaygroundClient({
                       <button
                         type="button"
                         onClick={() => setShowSystemDrawer((v) => !v)}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-mono transition-colors hover:bg-[var(--bg-main)]"
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-mono tabular-nums transition-colors hover:bg-[var(--bg-main)]"
                         style={{
                           color: showSystemDrawer ? 'var(--accent)' : 'var(--text-muted)',
                         }}
                         aria-label="Toggle generation parameters"
                         title="Toggle generation parameters & system prompt"
                       >
-                        <Sliders className="w-3 h-3 shrink-0" aria-hidden="true" />
+                        <Sliders className="w-3 h-3 shrink-0" strokeWidth={1.5} aria-hidden="true" />
                         <span>temp {temperature.toFixed(1)}</span>
                         <span aria-hidden="true">·</span>
                         <span>{maxTokens >= 1024 ? `${Math.round(maxTokens / 1024)}k` : maxTokens}</span>
@@ -1232,21 +1238,21 @@ export function PlaygroundClient({
                           style={{ background: 'var(--danger)', color: '#ffffff' }}
                           aria-label="Stop generation"
                         >
-                          <Square className="w-3.5 h-3.5" />
+                          <Square className="w-3.5 h-3.5" strokeWidth={1.5} />
                         </button>
                       ) : (
                         <button
                           type="button"
                           onClick={() => void run()}
                           disabled={!prompt.trim()}
-                          className="w-8 h-8 rounded-full flex items-center justify-center transition-all disabled:opacity-35"
+                          className="w-8 h-8 rounded-full flex items-center justify-center transition-colors disabled:opacity-35"
                           style={{
                             background: prompt.trim() ? 'var(--accent)' : 'var(--bg-main)',
                             color: prompt.trim() ? 'var(--accent-contrast)' : 'var(--text-muted)',
                           }}
                           aria-label="Send message"
                         >
-                          <ArrowUp className="w-4 h-4" />
+                          <ArrowUp className="w-4 h-4" strokeWidth={1.5} />
                         </button>
                       )}
                     </div>
@@ -1317,8 +1323,9 @@ function MediaStage({
       <div className="min-h-[320px] p-5 sm:p-6 flex flex-col justify-center">
         {images.length === 0 && !audioUrl && transcript === null && !videoJob && !busy && !error ? (
           <div className="text-center py-12">
-            <Sparkles
-              className="w-7 h-7 mb-3 mx-auto"
+            <Zap
+              className="w-5 h-5 mb-3 mx-auto"
+              strokeWidth={1.5}
               style={{ color: 'var(--text-muted)' }}
               aria-hidden="true"
             />
@@ -1336,7 +1343,7 @@ function MediaStage({
 
         {busy && (
           <p className="text-sm text-center py-12" style={{ color: 'var(--text-secondary)' }}>
-            Generating with {model?.displayName}…
+            Generating with {model?.displayName}
           </p>
         )}
 
@@ -1403,7 +1410,7 @@ function MediaStage({
               color: 'var(--text-primary)',
             }}
           >
-            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" style={{ color: 'var(--danger)' }} />
+            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" strokeWidth={1.5} style={{ color: 'var(--danger)' }} />
             <span>{error}</span>
           </div>
         )}
@@ -1431,7 +1438,7 @@ function MediaStage({
                 ? 'The text to speak aloud.'
                 : `Describe the ${modality} you want.`
             }
-            className="w-full bg-transparent border rounded-xl px-3 py-2.5 text-sm resize-none focus:outline-none"
+            className="w-full bg-transparent border rounded-lg px-3 py-2.5 text-sm resize-none focus:outline-none"
             style={{ borderColor: 'var(--composer-border)', color: 'var(--text-primary)' }}
           />
         )}
@@ -1441,13 +1448,9 @@ function MediaStage({
             type="button"
             onClick={onRun}
             disabled={!canRun || busy || !model || signedIn === false}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition-all disabled:opacity-40"
-            style={{
-              background: 'var(--accent)',
-              color: 'var(--accent-contrast)',
-            }}
+            className="btn btn-accent btn-sm inline-flex items-center gap-2"
           >
-            <ArrowUp className="w-3.5 h-3.5" aria-hidden="true" />
+            <ArrowUp className="w-3.5 h-3.5" strokeWidth={1.5} aria-hidden="true" />
             {transcribes ? 'Transcribe' : modality === 'audio' ? 'Speak' : 'Generate'}
           </button>
 

@@ -151,7 +151,7 @@ export function RequestDetail({
             style={{ color: 'var(--text-muted)' }}
             aria-label="Close"
           >
-            <X className="w-4 h-4" aria-hidden="true" />
+            <X className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
           </button>
         </div>
 
@@ -171,7 +171,7 @@ export function RequestDetail({
         {request.errorMessage ? (
           <div className="px-5 pb-5">
             <p
-              className="text-[10px] font-mono uppercase tracking-wider mb-1.5"
+              className="text-xs font-medium mb-1.5"
               style={{ color: 'var(--text-muted)' }}
             >
               What went wrong

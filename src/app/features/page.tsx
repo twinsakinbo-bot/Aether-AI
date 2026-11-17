@@ -68,10 +68,10 @@ export default function FeaturesPage() {
             className="reveal grid sm:grid-cols-12 gap-4 sm:gap-8 py-12 border-b"
             style={{ borderColor: 'var(--border-color)' }}
           >
-            <span className="sm:col-span-2 font-mono text-sm" style={{ color: 'var(--text-muted)' }}>
+            <span className="sm:col-span-2 font-mono text-sm tabular-nums" style={{ color: 'var(--text-muted)' }}>
               {c.n}
             </span>
-            <h2 className="sm:col-span-4 font-display text-2xl sm:text-3xl font-semibold tracking-tight">
+            <h2 className="sm:col-span-4 font-display text-2xl sm:text-3xl font-medium tracking-[-0.015em]">
               {c.title}
             </h2>
             <p className="sm:col-span-6 text-[15px] leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
@@ -87,7 +87,7 @@ export default function FeaturesPage() {
         </h2>
         <div className="flex gap-3">
           <Link href="/login?mode=signup" className="btn btn-primary btn-lg">
-            Create account <ArrowRight className="w-4 h-4" aria-hidden="true" />
+            Create account <ArrowRight className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
           </Link>
           <Link href="/docs" className="btn btn-ghost btn-lg">
             Docs

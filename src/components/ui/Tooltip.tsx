@@ -95,8 +95,16 @@ export function Tooltip({
         ? createPortal(
             <span
               role="tooltip"
-              style={{ top: coords.top, left: coords.left, transform }}
-              className="fixed z-[9999] pointer-events-none px-2.5 py-1 text-[11px] font-medium leading-none text-white bg-[#0d0d0d] dark:bg-[#18181b] border border-white/10 rounded-lg shadow-xl whitespace-nowrap"
+              style={{
+                top: coords.top,
+                left: coords.left,
+                transform,
+                background: 'var(--bg-elevated)',
+                color: 'var(--text-primary)',
+                borderColor: 'var(--border-color)',
+                boxShadow: '0 8px 24px rgba(0, 0, 0, 0.14)',
+              }}
+              className="fixed z-[9999] pointer-events-none px-2.5 py-1.5 text-xs font-medium leading-none border rounded-lg whitespace-nowrap"
             >
               {content}
             </span>,

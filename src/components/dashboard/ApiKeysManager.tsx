@@ -139,43 +139,42 @@ export function ApiKeysManager() {
       {/* ------------------------------------------------- the new key panel */}
       {created && (
         <section
-          className="rounded-2xl border p-5 sm:p-6"
+          className="aether-card p-5 sm:p-6"
           style={{
-            borderColor: 'color-mix(in srgb, var(--accent) 45%, var(--border-color))',
-            background: 'var(--accent-subtle)',
+            borderColor: 'var(--accent)',
           }}
           aria-labelledby="new-key-heading"
         >
           <div className="flex items-start justify-between gap-3">
             <div>
-              <h2 id="new-key-heading" className="font-display text-base font-semibold">
+              <h2 id="new-key-heading" className="font-display text-base font-medium">
                 Copy your new key
               </h2>
               <p className="text-sm mt-1" style={{ color: 'var(--text-secondary)' }}>
-                The full secret key for <span className="font-mono font-medium">{created.name}</span>.
+                Secret credential for <span className="font-mono font-medium">{created.name}</span>
               </p>
             </div>
             <button
               type="button"
               onClick={dismissCreated}
-              className="p-1.5 rounded-lg transition-colors hover:opacity-70"
+              className="p-1.5 rounded-lg transition-colors hover:bg-[var(--surface-raised)]"
               style={{ color: 'var(--text-muted)' }}
               aria-label="Close"
             >
-              <X className="w-4 h-4" aria-hidden="true" />
+              <X className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
             </button>
           </div>
 
           <div className="mt-3">
             <WarningNote>
               This is the only time the full key is shown. Aether stores a hash of it, so the key
-              cannot be retrieved later. Save it somewhere safe before you close this panel.
+              cannot be retrieved later. Save it before closing this panel.
             </WarningNote>
           </div>
 
           <div
             className="mt-4 rounded-xl border p-3 flex flex-col sm:flex-row sm:items-center gap-3"
-            style={{ borderColor: 'var(--border-color)', background: 'var(--bg-surface)' }}
+            style={{ borderColor: 'var(--border-color)', background: 'var(--bg-main)' }}
           >
             <code className="font-mono text-[13px] break-all flex-1" style={{ color: 'var(--text-primary)' }}>
               {created.key}
@@ -208,9 +207,9 @@ export function ApiKeysManager() {
                       role="tab"
                       aria-selected={selected}
                       onClick={() => setQuickLang(item.id)}
-                      className="px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors"
+                      className="px-2.5 h-7 rounded-md text-xs font-medium transition-colors"
                       style={{
-                        background: selected ? 'var(--accent-subtle)' : 'transparent',
+                        background: selected ? 'var(--bg-surface)' : 'transparent',
                         color: selected ? 'var(--accent)' : 'var(--text-muted)',
                       }}
                     >
@@ -222,7 +221,7 @@ export function ApiKeysManager() {
               <CopyButton value={quickSnippet} />
             </div>
             <pre
-              className="px-3.5 py-3 text-[11.5px] leading-relaxed font-mono overflow-x-auto"
+              className="px-3.5 py-3 text-xs leading-relaxed font-mono overflow-x-auto"
               style={{ color: 'var(--text-primary)' }}
             >
               <code>{quickSnippet}</code>
@@ -233,14 +232,13 @@ export function ApiKeysManager() {
             <button
               type="button"
               onClick={dismissCreated}
-              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold transition-all hover:brightness-110"
-              style={{ background: 'var(--accent)', color: 'var(--accent-contrast)' }}
+              className="btn btn-primary btn-sm"
             >
-              <Check className="w-3.5 h-3.5" aria-hidden="true" />
-              I&apos;ve saved it
+              <Check className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
+              Done saving key
             </button>
             <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
-              Test immediately against any model in the catalog.
+              Test immediately against any model in the catalog
             </span>
           </div>
         </section>
@@ -249,33 +247,32 @@ export function ApiKeysManager() {
       {/* --------------------------------------------------------- create key */}
       <section
         className="aether-card p-5 sm:p-6"
-        style={{ background: 'var(--bg-surface)' }}
         aria-labelledby="create-key-heading"
       >
         <div className="flex items-center gap-2 mb-1">
-          <KeyRound className="w-4 h-4" style={{ color: 'var(--accent)' }} aria-hidden="true" />
-          <h2 id="create-key-heading" className="font-display text-[15px] font-semibold">
+          <KeyRound className="w-4 h-4" strokeWidth={1.5} style={{ color: 'var(--text-muted)' }} aria-hidden="true" />
+          <h2 id="create-key-heading" className="font-display text-base font-medium">
             Create a key
           </h2>
         </div>
-        <p className="text-sm leading-relaxed mb-3" style={{ color: 'var(--text-secondary)' }}>
-          A key is the credential your app sends to the gateway. One key is enough to start: the
-          free plan includes ten million tokens at sign-up plus one million a day.
+        <p className="text-sm leading-relaxed mb-4" style={{ color: 'var(--text-secondary)' }}>
+          One bearer key authorizes gateway requests across endpoints. The free tier includes
+          ten million sign-up tokens plus one million daily tokens.
         </p>
 
         <div className="flex flex-wrap items-center gap-1.5 mb-3">
-          <span className="text-[11px] font-medium mr-1" style={{ color: 'var(--text-muted)' }}>
-            Quick labels:
+          <span className="text-xs mr-1" style={{ color: 'var(--text-muted)' }}>
+            Presets
           </span>
           {KEY_NAME_PRESETS.map((preset) => (
             <button
               key={preset}
               type="button"
               onClick={() => setName(preset)}
-              className="px-2.5 py-1 rounded-lg border text-[11px] font-medium transition-colors hover:border-[var(--border-strong)]"
+              className="px-2.5 h-7 rounded-lg border text-xs font-medium transition-colors hover:border-[var(--border-strong)]"
               style={{
                 borderColor: name === preset ? 'var(--accent)' : 'var(--border-color)',
-                background: name === preset ? 'var(--accent-subtle)' : 'var(--bg-elevated)',
+                background: name === preset ? 'var(--accent-subtle)' : 'var(--bg-main)',
                 color: name === preset ? 'var(--accent)' : 'var(--text-secondary)',
               }}
             >
@@ -294,11 +291,11 @@ export function ApiKeysManager() {
             value={name}
             onChange={(event) => setName(event.target.value)}
             maxLength={80}
-            placeholder="e.g. Production backend"
-            className="flex-1 rounded-xl border px-3.5 py-2.5 text-sm outline-none transition-colors focus:border-[var(--accent)]"
+            placeholder="Production backend"
+            className="flex-1 h-10 rounded-lg border px-3 text-sm outline-none transition-colors focus:border-[var(--accent)]"
             style={{
               borderColor: 'var(--border-color)',
-              background: 'var(--bg-elevated)',
+              background: 'var(--bg-main)',
               color: 'var(--text-primary)',
             }}
           />
@@ -311,10 +308,10 @@ export function ApiKeysManager() {
               value={budgetOption}
               onChange={(e) => setBudgetOption(e.target.value)}
               title="Optional per-key monthly spending cap"
-              className="rounded-xl border px-3 py-2.5 text-xs outline-none transition-colors cursor-pointer"
+              className="h-10 rounded-lg border px-3 text-xs outline-none transition-colors cursor-pointer"
               style={{
                 borderColor: 'var(--border-color)',
-                background: 'var(--bg-elevated)',
+                background: 'var(--bg-main)',
                 color: 'var(--text-primary)',
               }}
             >
@@ -327,13 +324,12 @@ export function ApiKeysManager() {
             <button
               type="submit"
               disabled={creating}
-              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold transition-all hover:brightness-110 disabled:opacity-60 whitespace-nowrap"
-              style={{ background: 'var(--accent)', color: 'var(--accent-contrast)' }}
+              className="btn btn-primary btn-lg whitespace-nowrap"
             >
               {creating ? (
-                <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                <Loader2 className="w-4 h-4 animate-spin" strokeWidth={1.5} aria-hidden="true" />
               ) : (
-                <Plus className="w-4 h-4" aria-hidden="true" />
+                <Plus className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
               )}
               Create key
             </button>
@@ -343,10 +339,10 @@ export function ApiKeysManager() {
         {createError && (
           <p
             className="mt-3 flex items-start gap-2 text-xs"
-            style={{ color: 'var(--text-secondary)' }}
+            style={{ color: 'var(--danger)' }}
             role="alert"
           >
-            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" style={{ color: 'var(--danger)' }} aria-hidden="true" />
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" strokeWidth={1.5} style={{ color: 'var(--danger)' }} aria-hidden="true" />
             {createError}
           </p>
         )}
@@ -355,18 +351,17 @@ export function ApiKeysManager() {
       {/* --------------------------------------------------------- key list */}
       <section
         className="aether-card p-5 sm:p-6"
-        style={{ background: 'var(--bg-surface)' }}
         aria-labelledby="keys-heading"
       >
         <div className="flex items-center justify-between gap-3 mb-4">
-          <div className="flex items-center gap-2.5">
-            <h2 id="keys-heading" className="font-display text-[15px] font-semibold">
+          <div className="flex items-center gap-3">
+            <h2 id="keys-heading" className="font-display text-base font-medium">
               Your keys
             </h2>
             {!loading && keys.length > 0 && (
               <span
-                className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-mono font-medium"
-                style={{ background: 'var(--accent-subtle)', color: 'var(--accent)' }}
+                className="text-xs font-mono tabular-nums"
+                style={{ color: 'var(--text-muted)' }}
               >
                 {activeCount} active
               </span>
@@ -375,18 +370,17 @@ export function ApiKeysManager() {
           <button
             type="button"
             onClick={() => void load()}
-            className="inline-flex items-center gap-1.5 text-[11px] font-medium transition-colors hover:opacity-70"
-            style={{ color: 'var(--text-muted)' }}
+            className="btn btn-sm"
             aria-label="Refresh keys"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
+            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} strokeWidth={1.5} style={{ color: 'var(--text-muted)' }} aria-hidden="true" />
             Refresh
           </button>
         </div>
 
         {error && (
           <p
-            className="mb-4 flex items-start gap-2 rounded-xl border px-3 py-2.5 text-xs"
+            className="mb-4 flex items-start gap-2 rounded-lg border px-3 py-2.5 text-xs"
             style={{
               borderColor: 'color-mix(in srgb, var(--danger) 35%, transparent)',
               background: 'var(--danger-subtle)',
@@ -394,26 +388,26 @@ export function ApiKeysManager() {
             }}
             role="alert"
           >
-            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" style={{ color: 'var(--danger)' }} aria-hidden="true" />
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" strokeWidth={1.5} style={{ color: 'var(--danger)' }} aria-hidden="true" />
             {error}
           </p>
         )}
 
         {loading && keys.length === 0 ? (
           <div className="flex items-center justify-center gap-2 py-12 text-sm" style={{ color: 'var(--text-muted)' }}>
-            <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-            Loading your keys
+            <Loader2 className="w-4 h-4 animate-spin" strokeWidth={1.5} aria-hidden="true" />
+            Loading keys
           </div>
         ) : keys.length === 0 ? (
           <div
             className="rounded-xl border border-dashed px-6 py-12 text-center"
             style={{ borderColor: 'var(--border-color)' }}
           >
-            <KeyRound className="w-7 h-7 mx-auto mb-3" style={{ color: 'var(--text-muted)' }} aria-hidden="true" />
-            <h3 className="font-display text-base font-semibold mb-1.5">No API keys yet</h3>
+            <KeyRound className="w-5 h-5 mx-auto mb-3" strokeWidth={1.5} style={{ color: 'var(--text-muted)' }} aria-hidden="true" />
+            <h3 className="font-display text-base font-medium mb-1">No API keys yet</h3>
             <p className="text-sm max-w-sm mx-auto leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-              Create a key above to start sending requests. The free plan includes 10,000,000 tokens
-              at sign-up plus a 1,000,000 daily ceiling.
+              Create a key above to send requests. Free tier accounts start with ten million
+              sign-up tokens plus one million daily tokens.
             </p>
           </div>
         ) : (
@@ -423,14 +417,14 @@ export function ApiKeysManager() {
               <table className="w-full min-w-[840px] text-sm">
                 <thead>
                   <tr style={{ color: 'var(--text-muted)' }}>
-                    <th className="text-left text-[10px] font-mono uppercase tracking-wider pb-3 pr-4">Name</th>
-                    <th className="text-left text-[10px] font-mono uppercase tracking-wider pb-3 pr-4">Prefix</th>
-                    <th className="text-left text-[10px] font-mono uppercase tracking-wider pb-3 pr-4">Budget cap</th>
-                    <th className="text-left text-[10px] font-mono uppercase tracking-wider pb-3 pr-4">Created</th>
-                    <th className="text-left text-[10px] font-mono uppercase tracking-wider pb-3 pr-4">Last used</th>
-                    <th className="text-right text-[10px] font-mono uppercase tracking-wider pb-3 pr-4">Requests</th>
-                    <th className="text-left text-[10px] font-mono uppercase tracking-wider pb-3 pr-4">Status</th>
-                    <th className="text-right text-[10px] font-mono uppercase tracking-wider pb-3">Action</th>
+                    <th className="text-left text-xs font-medium pb-3 pr-4">Name</th>
+                    <th className="text-left text-xs font-medium pb-3 pr-4">Prefix</th>
+                    <th className="text-left text-xs font-medium pb-3 pr-4">Budget cap</th>
+                    <th className="text-left text-xs font-medium pb-3 pr-4">Created</th>
+                    <th className="text-left text-xs font-medium pb-3 pr-4">Last used</th>
+                    <th className="text-right text-xs font-medium pb-3 pr-4">Requests</th>
+                    <th className="text-left text-xs font-medium pb-3 pr-4">Status</th>
+                    <th className="text-right text-xs font-medium pb-3">Action</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -445,10 +439,10 @@ export function ApiKeysManager() {
                         <td className="py-3 pr-4 text-xs">
                           {budget ? (
                             <span
-                              className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-mono border"
+                              className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-mono border"
                               style={{
                                 borderColor: 'var(--border-color)',
-                                background: 'var(--bg-elevated)',
+                                background: 'var(--bg-main)',
                                 color: 'var(--accent)',
                               }}
                             >
@@ -472,7 +466,7 @@ export function ApiKeysManager() {
                         </td>
                         <td className="py-3 text-right">
                           {key.revokedAt ? (
-                            <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                            <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
                               Revoked
                             </span>
                           ) : confirmRevokeId === key.id ? (
@@ -480,8 +474,7 @@ export function ApiKeysManager() {
                               <button
                                 type="button"
                                 onClick={() => setConfirmRevokeId(null)}
-                                className="px-2.5 py-1 rounded-lg border text-[11px] font-medium transition-colors"
-                                style={{ borderColor: 'var(--border-color)', color: 'var(--text-secondary)' }}
+                                className="btn btn-sm"
                               >
                                 Cancel
                               </button>
@@ -489,19 +482,18 @@ export function ApiKeysManager() {
                                 type="button"
                                 onClick={() => void handleRevoke(key.id)}
                                 disabled={revokingId === key.id}
-                                className="px-2.5 py-1 rounded-lg text-[11px] font-medium text-white bg-[var(--danger)] hover:opacity-90 disabled:opacity-60"
+                                className="px-3 h-8 rounded-lg text-xs font-medium text-white bg-[var(--danger)] transition-opacity hover:opacity-90 disabled:opacity-60"
                               >
-                                {revokingId === key.id ? 'Revoking' : 'Revoke key'}
+                                {revokingId === key.id ? 'Revoking' : 'Confirm revoke'}
                               </button>
                             </span>
                           ) : (
                             <button
                               type="button"
                               onClick={() => setConfirmRevokeId(key.id)}
-                              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-medium transition-colors hover:opacity-80"
-                              style={{ borderColor: 'var(--border-color)', color: 'var(--text-secondary)' }}
+                              className="btn btn-sm"
                             >
-                              <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                              <Trash2 className="w-4 h-4" strokeWidth={1.5} style={{ color: 'var(--text-muted)' }} aria-hidden="true" />
                               Revoke key
                             </button>
                           )}
@@ -529,10 +521,10 @@ export function ApiKeysManager() {
                           <p className="font-medium truncate">{key.name}</p>
                           {budget && (
                             <span
-                              className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-mono border"
+                              className="inline-flex items-center px-1.5 py-0.5 rounded text-xs font-mono border"
                               style={{
                                 borderColor: 'var(--border-color)',
-                                background: 'var(--bg-elevated)',
+                                background: 'var(--bg-main)',
                                 color: 'var(--accent)',
                               }}
                             >
@@ -547,66 +539,64 @@ export function ApiKeysManager() {
                       <KeyStateBadge revoked={Boolean(key.revokedAt)} />
                     </div>
 
-                  <dl className="grid grid-cols-3 gap-2 mt-3 text-xs">
-                    <div>
-                      <dt className="text-[10px] font-mono uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
-                        Created
-                      </dt>
-                      <dd className="mt-0.5">{formatDay(key.createdAt.slice(0, 10))}</dd>
-                    </div>
-                    <div>
-                      <dt className="text-[10px] font-mono uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
-                        Last used
-                      </dt>
-                      <dd className="mt-0.5">{formatRelativeTime(key.lastUsedAt)}</dd>
-                    </div>
-                    <div>
-                      <dt className="text-[10px] font-mono uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
-                        Requests
-                      </dt>
-                      <dd className="mt-0.5 tabular-nums">{formatNumber(key._count.requests)}</dd>
-                    </div>
-                  </dl>
-
-                  <div className="mt-3">
-                    {key.revokedAt ? (
-                      <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                        Revoked
-                      </span>
-                    ) : confirmRevokeId === key.id ? (
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => setConfirmRevokeId(null)}
-                          className="px-3 py-1.5 rounded-lg border text-xs font-medium"
-                          style={{ borderColor: 'var(--border-color)', color: 'var(--text-secondary)' }}
-                        >
-                          Cancel
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void handleRevoke(key.id)}
-                          disabled={revokingId === key.id}
-                          className="px-3 py-1.5 rounded-lg text-xs font-medium text-white bg-[var(--danger)] hover:opacity-90 disabled:opacity-60"
-                        >
-                          {revokingId === key.id ? 'Revoking' : 'Revoke key'}
-                        </button>
+                    <dl className="grid grid-cols-3 gap-2 mt-3 text-xs">
+                      <div>
+                        <dt className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                          Created
+                        </dt>
+                        <dd className="mt-0.5 tabular-nums">{formatDay(key.createdAt.slice(0, 10))}</dd>
                       </div>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => setConfirmRevokeId(key.id)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-medium"
-                        style={{ borderColor: 'var(--border-color)', color: 'var(--text-secondary)' }}
-                      >
-                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                        Revoke key
-                      </button>
-                    )}
-                  </div>
-                </li>
-              );
-            })}
+                      <div>
+                        <dt className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                          Last used
+                        </dt>
+                        <dd className="mt-0.5">{formatRelativeTime(key.lastUsedAt)}</dd>
+                      </div>
+                      <div>
+                        <dt className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                          Requests
+                        </dt>
+                        <dd className="mt-0.5 tabular-nums">{formatNumber(key._count.requests)}</dd>
+                      </div>
+                    </dl>
+
+                    <div className="mt-3">
+                      {key.revokedAt ? (
+                        <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                          Revoked
+                        </span>
+                      ) : confirmRevokeId === key.id ? (
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setConfirmRevokeId(null)}
+                            className="btn btn-sm"
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleRevoke(key.id)}
+                            disabled={revokingId === key.id}
+                            className="px-3 h-8 rounded-lg text-xs font-medium text-white bg-[var(--danger)] transition-opacity hover:opacity-90 disabled:opacity-60"
+                          >
+                            {revokingId === key.id ? 'Revoking' : 'Confirm revoke'}
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmRevokeId(key.id)}
+                          className="btn btn-sm"
+                        >
+                          <Trash2 className="w-4 h-4" strokeWidth={1.5} style={{ color: 'var(--text-muted)' }} aria-hidden="true" />
+                          Revoke key
+                        </button>
+                      )}
+                    </div>
+                  </li>
+                );
+              })}
             </ul>
           </>
         )}
@@ -615,35 +605,32 @@ export function ApiKeysManager() {
       {/* ---------------------------------------------------------- explainer */}
       <section
         className="aether-card p-5 sm:p-6"
-        style={{ background: 'var(--bg-surface)' }}
         aria-labelledby="key-facts-heading"
       >
-        <h2 id="key-facts-heading" className="font-display text-[15px] font-semibold mb-3">
+        <h2 id="key-facts-heading" className="font-display text-base font-medium mb-3">
           About your keys
         </h2>
         <ul className="space-y-2.5 text-sm leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
           <li>
-            A key authorises requests to <code className="font-mono text-[13px]">POST /api/v1/chat/completions</code>.
-            It carries no credit of its own.
+            Each key authorizes requests to <code className="font-mono text-xs">POST /api/v1/chat/completions</code> and carries no credit on its own.
           </li>
           <li>
-            Every request is billed against your plan, not against the key. The free plan includes
-            ten million tokens at sign-up.
+            Usage meters against your account allowance rather than per key. Free plans begin with ten million sign-up tokens.
           </li>
           <li>
-            Aether stores a hash of each key. The full key is shown once, at creation.
+            Aether stores a hash of each key so the full secret is revealed once at creation.
           </li>
           <li>
-            Revoking a key takes effect immediately. Requests using it start failing with a 401.
+            Revoking a key takes effect immediately and rejects further requests with HTTP 401.
           </li>
         </ul>
         <Link
           href="/docs"
-          className="inline-flex items-center gap-2 mt-4 text-sm font-medium transition-colors hover:opacity-70"
+          className="inline-flex items-center gap-2 mt-4 text-sm font-medium transition-colors hover:opacity-80"
           style={{ color: 'var(--accent)' }}
         >
-          <BookOpen className="w-4 h-4" aria-hidden="true" />
-          Read the API docs
+          <BookOpen className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
+          Read API docs
         </Link>
       </section>
     </div>

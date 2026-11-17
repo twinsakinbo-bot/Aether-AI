@@ -5,10 +5,8 @@ import { SearchableModel } from './ModelSearch';
 /**
  * The shell the application pages render inside.
  *
- * It is not the marketing header. Somebody inside the application is working,
- * so the chrome is a compact bar, a sidebar, and the page itself. The
- * playground lives here, along with the account pages and the links a
- * developer needs while building.
+ * Scopes surface, border, and text tokens via `aether-app` to pure neutral
+ * Graphite so telemetry, charts, and active conversations carry the color.
  */
 export function AppShell({
   children,
@@ -28,11 +26,9 @@ export function AppShell({
 }) {
   return (
     <div
-      className={`relative flex ${fill ? 'h-dvh overflow-hidden' : 'min-h-screen'}`}
+      className={`aether-app relative flex ${fill ? 'h-dvh overflow-hidden' : 'min-h-screen'}`}
       style={{ background: 'var(--bg-main)', color: 'var(--text-primary)' }}
     >
-      <div className="aether-glow absolute inset-0 overflow-hidden pointer-events-none" aria-hidden="true" />
-
       <AppSidebar />
 
       <div className="relative z-10 flex-1 flex flex-col min-w-0">
