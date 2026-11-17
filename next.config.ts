@@ -16,7 +16,7 @@ import path from 'path';
  */
 const isDev = process.env.NODE_ENV !== 'production';
 
-const csp = [
+const baseDirectives = [
   "default-src 'self'",
   // Next injects inline bootstrap/hydration scripts.
   `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ''}`,
@@ -30,7 +30,17 @@ const csp = [
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self'",
+];
+
+const csp = [
+  ...baseDirectives,
   "frame-ancestors 'none'",
+  ...(isDev ? [] : ['upgrade-insecure-requests']),
+].join('; ');
+
+const hyperframesCsp = [
+  ...baseDirectives,
+  "frame-ancestors 'self'",
   ...(isDev ? [] : ['upgrade-insecure-requests']),
 ].join('; ');
 
@@ -71,6 +81,13 @@ const nextConfig: NextConfig = {
       {
         source: '/:path*',
         headers: securityHeaders,
+      },
+      {
+        source: '/video/hyperframes/:path*',
+        headers: [
+          { key: 'Content-Security-Policy', value: hyperframesCsp },
+          { key: 'X-Frame-Options', value: 'SAMEORIGIN' },
+        ],
       },
     ];
   },

@@ -74,15 +74,40 @@ describe('the account routes are guarded', () => {
     expect(source).toContain('status: 401');
   });
 
-  it('requires a session to manage keys', () => {
+  it('requires a session to manage and edit key budgets', () => {
     const source = read('src', 'app', 'api', 'keys', 'route.ts');
     expect(source).toContain('resolveSession');
+    expect(source).toContain('export async function PATCH');
     expect(source).toContain('status: 401');
   });
 
   it('requires auth for checkout so a plan can never attach to a guest', () => {
     const source = read('src', 'app', 'api', 'billing', 'checkout', 'route.ts');
     expect(source).toContain('requireAuth: true');
+  });
+});
+
+describe('scheduled cron sync is fail-closed and non-leaking', () => {
+  const cronRoute = read('src', 'app', 'api', 'cron', 'sync', 'route.ts');
+
+  it('requires CRON_SECRET and uses timingSafeEqual', () => {
+    expect(cronRoute).toContain('CRON_SECRET');
+    expect(cronRoute).toContain('timingSafeEqual');
+    expect(cronRoute).toContain('status: 503');
+    expect(cronRoute).toContain('status: 401');
+  });
+
+  it('emits aggregate summary counts rather than raw perProvider details', () => {
+    expect(cronRoute).not.toMatch(/perProvider,/);
+    expect(cronRoute).not.toMatch(/error\.message/);
+  });
+});
+
+describe('docs API explorer never persists user secrets', () => {
+  it('never writes entered API keys to browser storage', () => {
+    const explorer = read('src', 'components', 'gateway', 'DocsTryIt.tsx');
+    expect(explorer).not.toMatch(/localStorage/);
+    expect(explorer).not.toMatch(/sessionStorage/);
   });
 });
 

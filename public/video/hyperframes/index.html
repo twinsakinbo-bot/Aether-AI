@@ -3,22 +3,25 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Aether AI Gateway — Cinematic Launch Film</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>
+  <title>Aether AI Gateway Launch Overview</title>
   <style>
     :root {
-      --canvas: #060709;
-      --surface: #0e1117;
-      --surface-border: #1c2230;
-      --accent: #38bdf8;
-      --accent-glow: rgba(56, 189, 248, 0.25);
-      --ink: #f8fafc;
-      --ink-muted: #94a3b8;
-      --font-display: 'Plus Jakarta Sans', system-ui, sans-serif;
-      --font-mono: 'JetBrains Mono', monospace;
+      --canvas: #0b0d14;
+      --surface: #11141c;
+      --surface-raised: #1a1e28;
+      --border: rgba(238, 240, 245, 0.1);
+      --border-strong: rgba(238, 240, 245, 0.18);
+      --accent: #2b8bff;
+      --accent-soft: rgba(43, 139, 255, 0.14);
+      --success: #4cc38a;
+      --success-soft: rgba(76, 195, 138, 0.14);
+      --danger: #ef5f63;
+      --danger-soft: rgba(239, 95, 99, 0.14);
+      --ink: #eef0f5;
+      --ink-secondary: #a3a9b8;
+      --ink-muted: #828b9f;
+      --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
     }
 
     * {
@@ -27,21 +30,60 @@
       padding: 0;
     }
 
-    body {
+    html, body {
+      width: 100%;
+      height: 100%;
       background: var(--canvas);
       color: var(--ink);
-      font-family: var(--font-display);
+      font-family: var(--font-sans);
       overflow: hidden;
-      width: 1920px;
-      height: 1080px;
+    }
+
+    body {
+      display: grid;
+      place-items: center;
+      position: relative;
+      user-select: none;
+    }
+
+    #stage-frame {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
     }
 
     #root {
-      position: relative;
+      position: absolute;
+      left: 50%;
+      top: 50%;
       width: 1920px;
       height: 1080px;
       overflow: hidden;
-      background: radial-gradient(circle at 50% 30%, #0f172a 0%, #060709 70%);
+      background:
+        radial-gradient(ellipse 75% 55% at 50% 0%, rgba(43, 139, 255, 0.08) 0%, transparent 70%),
+        #0b0d14;
+      transform-origin: center center;
+      transform: translate(-50%, -50%) scale(1);
+    }
+
+    /* Crisp optical ruler grid without blur filters */
+    .grid-lines {
+      position: absolute;
+      inset: 0;
+      background-size: 96px 96px;
+      background-image:
+        linear-gradient(to right, rgba(238, 240, 245, 0.03) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(238, 240, 245, 0.03) 1px, transparent 1px);
+      pointer-events: none;
+    }
+
+    .frame-hairline {
+      position: absolute;
+      inset: 44px;
+      border: 1px solid rgba(238, 240, 245, 0.06);
+      border-radius: 24px;
+      pointer-events: none;
     }
 
     .clip {
@@ -53,213 +95,543 @@
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      padding: 80px;
-    }
-
-    /* Ambient noise & grid lines */
-    .grid-lines {
-      position: absolute;
-      inset: 0;
-      background-size: 80px 80px;
-      background-image: 
-        linear-gradient(to right, rgba(255, 255, 255, 0.03) 1px, transparent 1px),
-        linear-gradient(to bottom, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
+      padding: 96px 120px;
       pointer-events: none;
     }
 
-    .glow-orb {
-      position: absolute;
-      border-radius: 50%;
-      filter: blur(120px);
-      pointer-events: none;
-      opacity: 0.4;
+    .anim-item {
+      opacity: 0;
+      will-change: transform, opacity;
     }
 
-    .pill {
+    .eyebrow {
       font-family: var(--font-mono);
-      font-size: 16px;
-      text-transform: uppercase;
-      letter-spacing: 0.15em;
+      font-size: 18px;
+      letter-spacing: -0.01em;
       padding: 8px 18px;
       border-radius: 9999px;
-      background: rgba(56, 189, 248, 0.1);
-      border: 1px solid rgba(56, 189, 248, 0.3);
+      background: var(--accent-soft);
+      border: 1px solid rgba(43, 139, 255, 0.28);
       color: var(--accent);
-      margin-bottom: 28px;
+      margin-bottom: 32px;
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
     }
 
     .headline {
-      font-size: 76px;
-      font-weight: 800;
-      line-height: 1.05;
+      font-size: 74px;
+      font-weight: 500;
+      line-height: 1.06;
       text-align: center;
       letter-spacing: -0.03em;
-      max-width: 1400px;
+      max-width: 1380px;
       margin-bottom: 24px;
+      color: var(--ink);
+    }
+
+    .headline .muted {
+      color: var(--ink-secondary);
+    }
+
+    .headline .accent {
+      color: var(--accent);
+    }
+
+    .headline .success {
+      color: var(--success);
     }
 
     .subhead {
       font-size: 28px;
-      color: var(--ink-muted);
+      font-weight: 400;
+      color: var(--ink-secondary);
       text-align: center;
-      max-width: 900px;
-      line-height: 1.4;
-      margin-bottom: 48px;
+      max-width: 920px;
+      line-height: 1.45;
+      margin-bottom: 44px;
     }
 
     .card {
-      background: rgba(14, 17, 23, 0.85);
-      border: 1px solid var(--surface-border);
-      border-radius: 24px;
-      box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.7);
-      backdrop-filter: blur(20px);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 20px;
     }
 
     .code-box {
       font-family: var(--font-mono);
-      font-size: 20px;
-      padding: 32px 40px;
-      line-height: 1.6;
-      color: #e2e8f0;
-      width: 960px;
+      font-size: 22px;
+      padding: 34px 42px;
+      line-height: 1.65;
+      color: var(--ink);
+      width: 1040px;
       text-align: left;
     }
 
-    .badge {
-      display: inline-block;
-      padding: 4px 10px;
-      border-radius: 6px;
-      font-size: 14px;
+    .code-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding-bottom: 18px;
+      margin-bottom: 22px;
+      border-bottom: 1px solid var(--border);
+      font-size: 16px;
+      color: var(--ink-muted);
+    }
+
+    .failover-stack {
+      padding: 36px 42px;
+      width: 1080px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    .route-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 20px 24px;
+      border-radius: 14px;
       font-family: var(--font-mono);
+      font-size: 20px;
+    }
+
+    .route-row-failed {
+      background: rgba(238, 240, 245, 0.03);
+      border: 1px solid var(--border);
+      color: var(--ink-secondary);
+    }
+
+    .route-row-ok {
+      background: var(--accent-soft);
+      border: 1px solid rgba(43, 139, 255, 0.35);
+      color: var(--ink);
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 6px 14px;
+      border-radius: 8px;
+      font-size: 16px;
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
     }
 
     .badge-success {
-      background: rgba(34, 197, 94, 0.15);
-      color: #4ade80;
-      border: 1px solid rgba(34, 197, 94, 0.3);
+      background: var(--success-soft);
+      color: var(--success);
+      border: 1px solid rgba(76, 195, 138, 0.3);
     }
 
     .badge-error {
-      background: rgba(239, 68, 68, 0.15);
-      color: #f87171;
-      border: 1px solid rgba(239, 68, 68, 0.3);
+      background: var(--danger-soft);
+      color: var(--danger);
+      border: 1px solid rgba(239, 95, 99, 0.3);
+    }
+
+    .spec-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 20px;
+      width: 1180px;
+    }
+
+    .spec-tile {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 28px;
+      text-align: left;
+    }
+
+    .spec-tile-label {
+      font-family: var(--font-mono);
+      font-size: 16px;
+      color: var(--accent);
+      margin-bottom: 10px;
+    }
+
+    .spec-tile-value {
+      font-size: 30px;
+      font-weight: 500;
+      letter-spacing: -0.02em;
+      color: var(--ink);
+      margin-bottom: 8px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .spec-tile-desc {
+      font-size: 18px;
+      line-height: 1.45;
+      color: var(--ink-muted);
+    }
+
+    /* Interactive browser HUD (automatically hidden during headless frame capture) */
+    .hud {
+      position: fixed;
+      left: 50%;
+      bottom: 16px;
+      transform: translateX(-50%);
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 8px 14px;
+      border-radius: 9999px;
+      background: rgba(17, 20, 28, 0.9);
+      border: 1px solid rgba(238, 240, 245, 0.14);
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--ink-secondary);
+      z-index: 20;
+    }
+
+    body[data-render-mode="capture"] .hud {
+      display: none;
+    }
+
+    .hud-btn {
+      appearance: none;
+      background: transparent;
+      border: 1px solid rgba(238, 240, 245, 0.16);
+      color: var(--ink);
+      border-radius: 9999px;
+      height: 26px;
+      padding: 0 11px;
+      font-family: var(--font-sans);
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .hud-btn:hover {
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+
+    .hud-chapters {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .hud-pip {
+      appearance: none;
+      width: 24px;
+      height: 6px;
+      border-radius: 9999px;
+      border: none;
+      background: rgba(238, 240, 245, 0.18);
+      cursor: pointer;
+      transition: background-color 150ms ease, width 150ms ease;
+    }
+
+    .hud-pip[data-active="true"] {
+      width: 34px;
+      background: var(--accent);
+    }
+
+    .hud-time {
+      font-variant-numeric: tabular-nums;
+      color: var(--ink-muted);
+      min-width: 78px;
+      text-align: right;
+    }
+
+    @media (max-width: 560px) {
+      .hud {
+        bottom: 8px;
+        gap: 6px;
+        padding: 4px 10px;
+      }
+      .hud-btn {
+        height: 22px;
+        padding: 0 8px;
+        font-size: 11px;
+      }
+      .hud-pip {
+        width: 14px;
+        height: 4px;
+      }
+      .hud-pip[data-active="true"] {
+        width: 22px;
+      }
+      .hud-time {
+        display: none;
+      }
     }
   </style>
 </head>
 <body>
-  <div id="root" class="root" data-duration="24" data-fps="30" data-width="1920" data-height="1080">
-    <div class="grid-lines"></div>
-    <div class="glow-orb" style="width: 700px; height: 700px; background: var(--accent); top: 10%; left: 30%;"></div>
+  <div id="stage-frame">
+    <div id="root" class="root" data-duration="24" data-fps="30" data-width="1920" data-height="1080">
+      <div class="grid-lines"></div>
+      <div class="frame-hairline"></div>
 
-    <!-- Scene 1: The Problem (0s to 5s) -->
-    <div id="scene-1" class="clip" data-start="0" data-duration="5">
-      <div class="pill s1-anim">The AI Inference Problem</div>
-      <h1 class="headline s1-anim">400 Models. 20 Providers.<br><span style="color: #94a3b8;">Fragile code and silent outages.</span></h1>
-      <p class="subhead s1-anim">Managing rate limits, custom APIs, and backend withdrawals wastes development cycles.</p>
-    </div>
-
-    <!-- Scene 2: The Gateway (5s to 11s) -->
-    <div id="scene-2" class="clip" data-start="5" data-duration="6">
-      <div class="pill s2-anim">One Unified Interface</div>
-      <h1 class="headline s2-anim">Aether AI Gateway.<br><span style="color: var(--accent);">One drop-in OpenAI endpoint.</span></h1>
-      <div class="card code-box s2-anim">
-        <div style="color: var(--ink-muted); margin-bottom: 12px;">// Switch with one line</div>
-        <div><span style="color: #38bdf8;">const</span> client = <span style="color: #38bdf8;">new</span> OpenAI({</div>
-        <div style="padding-left: 24px;">baseURL: <span style="color: #4ade80;">"https://obasi-ai.vercel.app/api/v1"</span>,</div>
-        <div style="padding-left: 24px;">apiKey: process.env.<span style="color: #f59e0b;">AETHER_API_KEY</span></div>
-        <div>});</div>
+      <!-- Scene 1: Fragmented stack (0s to 5s) -->
+      <div id="scene-1" class="clip" data-start="0" data-duration="5">
+        <div class="eyebrow anim-item">01 · Model sprawl</div>
+        <h1 class="headline anim-item">Hundreds of models.<br><span class="muted">One brittle glue layer.</span></h1>
+        <p class="subhead anim-item">Maintaining separate SDKs, billing keys, and failover scripts for every upstream provider slows shipping.</p>
       </div>
-    </div>
 
-    <!-- Scene 3: Instant Failover (11s to 17s) -->
-    <div id="scene-3" class="clip" data-start="11" data-duration="6">
-      <div class="pill s3-anim">Sub-Second Failover</div>
-      <h1 class="headline s3-anim">When one provider fails,<br><span style="color: #4ade80;">another answers in milliseconds.</span></h1>
-      
-      <div class="card s3-anim" style="padding: 36px 48px; width: 1040px; display: flex; flex-direction: column; gap: 20px;">
-        <div style="display: flex; justify-content: space-between; align-items: center; padding: 16px 20px; background: rgba(255,255,255,0.03); border-radius: 12px;">
-          <div style="font-family: var(--font-mono); font-size: 18px;">Provider Primary (Rate limit 429)</div>
-          <span class="badge badge-error">Refused (12ms)</span>
-        </div>
-        <div style="display: flex; justify-content: space-between; align-items: center; padding: 16px 20px; background: rgba(56,189,248,0.08); border: 1px solid rgba(56,189,248,0.25); border-radius: 12px;">
-          <div style="font-family: var(--font-mono); font-size: 18px; color: var(--accent); font-weight: 600;">Fallback Provider (Emtf / Vercel / Cerebras)</div>
-          <span class="badge badge-success">Completed (68ms)</span>
+      <!-- Scene 2: One Drop-in Endpoint (5s to 11s) -->
+      <div id="scene-2" class="clip" data-start="5" data-duration="6">
+        <div class="eyebrow anim-item">02 · Unified v1 interface</div>
+        <h1 class="headline anim-item">Aether AI Gateway.<br><span class="accent">Drop-in OpenAI and Anthropic wire formats.</span></h1>
+        <div class="card code-box anim-item">
+          <div class="code-header">
+            <span>gateway-client.ts</span>
+            <span>/api/v1</span>
+          </div>
+          <div><span style="color: var(--accent);">const</span> client = <span style="color: var(--accent);">new</span> OpenAI({</div>
+          <div style="padding-left: 28px;">baseURL: <span style="color: var(--success);">"https://obasi-ai.vercel.app/api/v1"</span>,</div>
+          <div style="padding-left: 28px;">apiKey: process.env.<span style="color: #eab308;">AETHER_API_KEY</span>,</div>
+          <div>});</div>
         </div>
       </div>
-    </div>
 
-    <!-- Scene 4: Usage & Transparency (17s to 21s) -->
-    <div id="scene-4" class="clip" data-start="17" data-duration="4">
-      <div class="pill s4-anim">Complete Control</div>
-      <h1 class="headline s4-anim">Live model catalog.<br>Full token accounting.</h1>
-      <p class="subhead s4-anim">Playground with persona presets, detailed user request logs, and zero backend vendor lock-in.</p>
-    </div>
+      <!-- Scene 3: Automatic Failover (11s to 17s) -->
+      <div id="scene-3" class="clip" data-start="11" data-duration="6">
+        <div class="eyebrow anim-item">03 · Automatic failover</div>
+        <h1 class="headline anim-item">When one upstream stalls,<br><span class="success">the next answers in milliseconds.</span></h1>
+        <div class="card failover-stack anim-item">
+          <div class="route-row route-row-failed">
+            <span>Primary upstream candidate (HTTP 429 rate limit)</span>
+            <span class="badge badge-error">Skipped · 12 ms</span>
+          </div>
+          <div class="route-row route-row-ok">
+            <span style="font-weight: 500;">Secondary failover route (Same model slug)</span>
+            <span class="badge badge-success">Completed · 68 ms</span>
+          </div>
+        </div>
+      </div>
 
-    <!-- Scene 5: Outro (21s to 24s) -->
-    <div id="scene-5" class="clip" data-start="21" data-duration="3">
-      <div class="pill s5-anim">10,000,000 Free Tokens Included</div>
-      <h1 class="headline s5-anim">Start building today.<br><span style="color: var(--accent);">obasi-ai.vercel.app</span></h1>
+      <!-- Scene 4: Full Token Control (17s to 21s) -->
+      <div id="scene-4" class="clip" data-start="17" data-duration="4">
+        <div class="eyebrow anim-item">04 · Complete telemetry</div>
+        <h1 class="headline anim-item">Live model catalog.<br>Per-key token ceilings.</h1>
+        <div class="spec-grid anim-item">
+          <div class="spec-tile">
+            <div class="spec-tile-label">Auth</div>
+            <div class="spec-tile-value">SHA-256 keys</div>
+            <div class="spec-tile-desc">Hashed at creation with optional per-key monthly token budgets.</div>
+          </div>
+          <div class="spec-tile">
+            <div class="spec-tile-label">Routing</div>
+            <div class="spec-tile-value">Auto &amp; manual</div>
+            <div class="spec-tile-desc">Deduplicated canonical slugs with zero supplier leakage.</div>
+          </div>
+          <div class="spec-tile">
+            <div class="spec-tile-label">Metering</div>
+            <div class="spec-tile-value">10M free tokens</div>
+            <div class="spec-tile-desc">Plus 1M daily free tokens and full latency logging.</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Scene 5: Launch CTA (21s to 24s) -->
+      <div id="scene-5" class="clip" data-start="21" data-duration="3">
+        <div class="eyebrow anim-item">05 · Ready to ship</div>
+        <h1 class="headline anim-item">One key. One base URL.<br><span class="accent">obasi-ai.vercel.app</span></h1>
+      </div>
     </div>
   </div>
 
+  <div class="hud" aria-label="Playback controls">
+    <button type="button" id="btn-toggle" class="hud-btn">Pause</button>
+    <div class="hud-chapters" id="chapters">
+      <button type="button" class="hud-pip" data-start="0.8" aria-label="Scene 1"></button>
+      <button type="button" class="hud-pip" data-start="6.0" aria-label="Scene 2"></button>
+      <button type="button" class="hud-pip" data-start="12.0" aria-label="Scene 3"></button>
+      <button type="button" class="hud-pip" data-start="18.0" aria-label="Scene 4"></button>
+      <button type="button" class="hud-pip" data-start="21.8" aria-label="Scene 5"></button>
+    </div>
+    <span class="hud-time" id="hud-time">00:00 / 00:24</span>
+    <button type="button" id="btn-replay" class="hud-btn">Replay</button>
+  </div>
+
   <script>
-    // GSAP Deterministic timeline
-    const tl = gsap.timeline({ paused: true });
+    (function () {
+      const DURATION = 24;
+      const rootEl = document.getElementById('root');
+      const scenes = [
+        { el: document.getElementById('scene-1'), start: 0, end: 5 },
+        { el: document.getElementById('scene-2'), start: 5, end: 11 },
+        { el: document.getElementById('scene-3'), start: 11, end: 17 },
+        { el: document.getElementById('scene-4'), start: 17, end: 21 },
+        { el: document.getElementById('scene-5'), start: 21, end: 24 },
+      ].map((scene) => ({
+        ...scene,
+        items: Array.from(scene.el.querySelectorAll('.anim-item')),
+      }));
 
-    // Scene 1 animations
-    tl.fromTo("#scene-1 .s1-anim", 
-      { y: 30, opacity: 0 }, 
-      { y: 0, opacity: 1, duration: 0.8, stagger: 0.15, ease: "power3.out" }, 
-      0.2
-    );
-    tl.to("#scene-1 .s1-anim", 
-      { y: -20, opacity: 0, duration: 0.5, stagger: 0.05, ease: "power2.in" }, 
-      4.3
-    );
+      const btnToggle = document.getElementById('btn-toggle');
+      const btnReplay = document.getElementById('btn-replay');
+      const hudTime = document.getElementById('hud-time');
+      const pips = Array.from(document.querySelectorAll('.hud-pip'));
 
-    // Scene 2 animations
-    tl.fromTo("#scene-2 .s2-anim", 
-      { y: 40, opacity: 0 }, 
-      { y: 0, opacity: 1, duration: 0.8, stagger: 0.15, ease: "power3.out" }, 
-      5.2
-    );
-    tl.to("#scene-2 .s2-anim", 
-      { y: -20, opacity: 0, duration: 0.5, stagger: 0.05, ease: "power2.in" }, 
-      10.3
-    );
+      function clamp(value, min, max) {
+        return Math.min(max, Math.max(min, value));
+      }
 
-    // Scene 3 animations
-    tl.fromTo("#scene-3 .s3-anim", 
-      { scale: 0.95, opacity: 0 }, 
-      { scale: 1, opacity: 1, duration: 0.8, stagger: 0.2, ease: "back.out(1.2)" }, 
-      11.2
-    );
-    tl.to("#scene-3 .s3-anim", 
-      { opacity: 0, y: -20, duration: 0.5, ease: "power2.in" }, 
-      16.4
-    );
+      function easeOutCubic(t) {
+        const inv = 1 - clamp(t, 0, 1);
+        return 1 - inv * inv * inv;
+      }
 
-    // Scene 4 animations
-    tl.fromTo("#scene-4 .s4-anim", 
-      { y: 30, opacity: 0 }, 
-      { y: 0, opacity: 1, duration: 0.8, stagger: 0.15, ease: "power3.out" }, 
-      17.2
-    );
-    tl.to("#scene-4 .s4-anim", 
-      { y: -20, opacity: 0, duration: 0.4, ease: "power2.in" }, 
-      20.4
-    );
+      function easeInCubic(t) {
+        const c = clamp(t, 0, 1);
+        return c * c * c;
+      }
 
-    // Scene 5 animations
-    tl.fromTo("#scene-5 .s5-anim", 
-      { scale: 0.9, opacity: 0 }, 
-      { scale: 1, opacity: 1, duration: 0.9, stagger: 0.2, ease: "power3.out" }, 
-      21.2
-    );
+      function scaleStage() {
+        const w = window.innerWidth || 1920;
+        const h = window.innerHeight || 1080;
+        const scale = Math.min(w / 1920, h / 1080);
+        rootEl.style.transform = 'translate(-50%, -50%) scale(' + scale.toFixed(5) + ')';
+      }
 
-    // Register with HyperFrames contract
-    window.__timelines = window.__timelines || {};
-    window.__timelines["root"] = tl;
+      window.addEventListener('resize', scaleStage);
+      if (typeof ResizeObserver !== 'undefined') {
+        new ResizeObserver(scaleStage).observe(document.documentElement);
+      }
+      scaleStage();
+
+      let currentTime = 0.6;
+      let playing = true;
+      let lastRafTs = null;
+      let externalCapture = false;
+
+      function renderAt(tSec) {
+        currentTime = clamp(tSec, 0, DURATION);
+
+        for (let s = 0; s < scenes.length; s++) {
+          const scene = scenes[s];
+          const isFinal = s === scenes.length - 1;
+          const active = currentTime >= scene.start && (isFinal ? currentTime <= scene.end : currentTime < scene.end);
+          scene.el.style.visibility = active ? 'visible' : 'hidden';
+
+          const enterStart = scene.start + 0.15;
+          const exitStart = scene.end - 0.55;
+
+          for (let i = 0; i < scene.items.length; i++) {
+            const item = scene.items[i];
+            if (!active) {
+              item.style.opacity = '0';
+              continue;
+            }
+            const itemInStart = enterStart + i * 0.12;
+            const inProgress = easeOutCubic((currentTime - itemInStart) / 0.55);
+
+            let outProgress = 0;
+            if (!isFinal && currentTime > exitStart) {
+              outProgress = easeInCubic((currentTime - exitStart) / 0.45);
+            }
+
+            const opacity = clamp(inProgress * (1 - outProgress), 0, 1);
+            const translateY = (1 - inProgress) * 24 - outProgress * 18;
+            item.style.opacity = opacity.toFixed(4);
+            item.style.transform = 'translate3d(0, ' + translateY.toFixed(2) + 'px, 0)';
+          }
+
+          if (pips[s]) {
+            pips[s].dataset.active = active ? 'true' : 'false';
+          }
+        }
+
+        const secs = Math.floor(currentTime);
+        hudTime.textContent = '00:' + String(secs).padStart(2, '0') + ' / 00:24';
+        btnToggle.textContent = playing ? 'Pause' : 'Play';
+      }
+
+      function tick(ts) {
+        if (playing && !externalCapture) {
+          if (lastRafTs !== null) {
+            const delta = (ts - lastRafTs) / 1000;
+            currentTime += delta;
+            if (currentTime >= DURATION) {
+              currentTime = 0;
+            }
+            renderAt(currentTime);
+          }
+          lastRafTs = ts;
+        } else {
+          lastRafTs = null;
+        }
+        window.requestAnimationFrame(tick);
+      }
+
+      const timeline = {
+        duration: function () { return DURATION; },
+        totalDuration: function () { return DURATION; },
+        pause: function () {
+          playing = false;
+          renderAt(currentTime);
+          return timeline;
+        },
+        play: function (fromTime) {
+          externalCapture = false;
+          delete document.body.dataset.renderMode;
+          if (typeof fromTime === 'number' && Number.isFinite(fromTime)) {
+            currentTime = fromTime;
+          }
+          playing = true;
+          lastRafTs = null;
+          renderAt(currentTime);
+          return timeline;
+        },
+        seek: function (timeSec) {
+          externalCapture = true;
+          playing = false;
+          document.body.dataset.renderMode = 'capture';
+          renderAt(timeSec);
+          return timeline;
+        },
+        time: function (timeSec) {
+          if (typeof timeSec === 'number' && Number.isFinite(timeSec)) {
+            return timeline.seek(timeSec);
+          }
+          return currentTime;
+        },
+        progress: function (p) {
+          if (typeof p === 'number' && Number.isFinite(p)) {
+            return timeline.seek(p * DURATION);
+          }
+          return currentTime / DURATION;
+        },
+      };
+
+      btnToggle.addEventListener('click', function () {
+        if (playing) timeline.pause();
+        else timeline.play();
+      });
+
+      btnReplay.addEventListener('click', function () {
+        timeline.play(0);
+      });
+
+      pips.forEach(function (pip) {
+        pip.addEventListener('click', function () {
+          const target = parseFloat(pip.dataset.start || '0');
+          currentTime = target;
+          playing = true;
+          lastRafTs = null;
+          renderAt(currentTime);
+        });
+      });
+
+      // Register deterministic HyperFrames contract
+      window.__timelines = window.__timelines || {};
+      window.__timelines['root'] = timeline;
+
+      renderAt(currentTime);
+      window.requestAnimationFrame(tick);
+    })();
   </script>
 </body>
 </html>

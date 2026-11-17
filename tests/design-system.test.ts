@@ -95,3 +95,44 @@ describe('the shared shell components exist and are used', () => {
     expect(read('src', 'app', 'playground', 'page.tsx')).toMatch(/AppShell/);
   });
 });
+
+const UNSLOP_FORBIDDEN_TSX: Array<{ label: string; pattern: RegExp }> = [
+  { label: 'transition-all', pattern: /\btransition-all\b/ },
+  { label: 'animate-pulse', pattern: /\banimate-pulse\b/ },
+  { label: 'animate-bounce', pattern: /\banimate-bounce\b/ },
+  { label: 'hover:scale', pattern: /\bhover:scale(?:-[\w.[\]]+)?\b/ },
+  { label: 'blur-3xl', pattern: /\bblur-3xl\b/ },
+  { label: 'Sparkles icon', pattern: /\bSparkles\b/ },
+  { label: 'font-bold', pattern: /\bfont-bold\b/ },
+  { label: 'font-extrabold', pattern: /\bfont-extrabold\b/ },
+  { label: 'uppercase utility', pattern: /\buppercase\b/ },
+  { label: 'tracking-wider', pattern: /\btracking-wider\b/ },
+  { label: 'tracking-widest', pattern: /\btracking-widest\b/ },
+];
+
+describe('editorial unslop conformance', () => {
+  const tsxFiles = files.filter((f) => f.endsWith('.tsx'));
+
+  it('keeps TSX components free of AI-slop classes and heavy display weights', () => {
+    const violations: string[] = [];
+    for (const file of tsxFiles) {
+      const relative = path.relative(repoRoot, file);
+      const source = readFileSync(file, 'utf8');
+      for (const rule of UNSLOP_FORBIDDEN_TSX) {
+        if (rule.pattern.test(source)) {
+          violations.push(`${relative}: ${rule.label}`);
+        }
+      }
+    }
+    expect(violations).toEqual([]);
+  });
+
+  it('keeps the HyperFrames launch embed self-contained and aligned to Ink/Cobalt tokens', () => {
+    const html = read('public', 'video', 'hyperframes', 'index.html');
+    expect(html).not.toMatch(/fonts\.googleapis\.com/);
+    expect(html).not.toMatch(/cdnjs\.cloudflare\.com/);
+    expect(html).not.toMatch(/glow-orb|blur\(120px\)/);
+    expect(html).not.toMatch(/font-weight:\s*(700|800)/);
+    expect(html).toContain('window.__timelines');
+  });
+});

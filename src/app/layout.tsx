@@ -1,19 +1,21 @@
 import type { Metadata, Viewport } from 'next';
-import { Geist, Geist_Mono } from 'next/font/google';
+import localFont from 'next/font/local';
 import './globals.css';
 import { ThemeProvider } from '@/components/theme/ThemeProvider';
 import { SITE_URL } from '@/lib/config/site';
 
-const geistSans = Geist({
-  subsets: ['latin'],
-  weight: ['400', '500', '600'],
+const geistSans = localFont({
+  src: './fonts/Geist-latin.woff2',
+  weight: '400 600',
+  style: 'normal',
   variable: '--font-geist-sans',
   display: 'swap',
 });
 
-const geistMono = Geist_Mono({
-  subsets: ['latin'],
-  weight: ['400', '500'],
+const geistMono = localFont({
+  src: './fonts/GeistMono-latin.woff2',
+  weight: '400 500',
+  style: 'normal',
   variable: '--font-geist-mono',
   display: 'swap',
 });

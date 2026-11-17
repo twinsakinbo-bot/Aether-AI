@@ -14,6 +14,7 @@ export interface ApiKeyRecord {
   lastUsedAt: string | null;
   revokedAt: string | null;
   createdAt: string;
+  monthlyTokensUsed: number;
   _count: { requests: number };
 }
 

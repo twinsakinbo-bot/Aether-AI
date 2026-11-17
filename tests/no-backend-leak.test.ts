@@ -44,8 +44,11 @@ const PUBLIC_PAGES = [
   ['src', 'app', 'login', 'page.tsx'],
   ['src', 'app', 'legal', 'terms', 'page.tsx'],
   ['src', 'app', 'legal', 'privacy', 'page.tsx'],
+  ['src', 'app', 'showcase', 'page.tsx'],
+  ['public', 'video', 'hyperframes', 'index.html'],
   ['src', 'components', 'gateway', 'ModelSquare.tsx'],
   ['src', 'components', 'gateway', 'PlaygroundClient.tsx'],
+  ['src', 'components', 'gateway', 'DocsTryIt.tsx'],
   ['src', 'components', 'dashboard', 'DashboardOverview.tsx'],
   ['src', 'components', 'dashboard', 'UsageExplorer.tsx'],
   ['src', 'components', 'dashboard', 'ApiKeysManager.tsx'],
@@ -59,6 +62,7 @@ const PUBLIC_ROUTES = [
   ['src', 'app', 'api', 'usage', 'route.ts'],
   ['src', 'app', 'api', 'keys', 'route.ts'],
   ['src', 'app', 'api', 'status', 'route.ts'],
+  ['src', 'app', 'api', 'cron', 'sync', 'route.ts'],
 ];
 
 describe('no public page names a backend', () => {
@@ -81,6 +85,12 @@ describe('no public route names a backend', () => {
       expect(found).toEqual([]);
     });
   }
+});
+
+describe('legacy unused assets remain cleaned up', () => {
+  it('has removed unused public/scrollcraft bundle', () => {
+    expect(existsSync(path.join(repoRoot, 'public', 'scrollcraft'))).toBe(false);
+  });
 });
 
 describe('the response does not say which backend served the request', () => {

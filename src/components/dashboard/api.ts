@@ -133,6 +133,7 @@ function parseApiKey(value: unknown): ApiKeyRecord {
     lastUsedAt: readNullableString(raw.lastUsedAt),
     revokedAt: readNullableString(raw.revokedAt),
     createdAt: readString(raw.createdAt),
+    monthlyTokensUsed: readNumber(raw.monthlyTokensUsed),
     _count: { requests: readNumber(count.requests) },
   };
 }
@@ -208,6 +209,23 @@ export async function createApiKey(
     createdAt: readString(raw.createdAt),
     planOverride: readNullableString(raw.planOverride),
     key: readString(raw.key),
+  };
+}
+
+/** Updates an active key's monthly token budget cap. */
+export async function updateApiKeyBudget(
+  token: string,
+  id: string,
+  budgetTokens: number | null
+): Promise<{ id: string; planOverride: string | null }> {
+  const data = await apiRequest<unknown>('/api/keys', token, {
+    method: 'PATCH',
+    body: JSON.stringify({ id, budgetTokens }),
+  });
+  const raw = isRecord(data) ? data : {};
+  return {
+    id: readString(raw.id),
+    planOverride: readNullableString(raw.planOverride),
   };
 }
 

@@ -10,9 +10,11 @@ import {
   Code2,
   Cpu,
   CheckCircle2,
+  Play,
 } from 'lucide-react';
 import { GatewayShell } from '@/components/site/GatewayShell';
 import { CodeBlock } from '@/components/gateway/CodeBlock';
+import { DocsTryIt } from '@/components/gateway/DocsTryIt';
 import { SITE_URL } from '@/lib/config/site';
 
 export const metadata = {
@@ -28,6 +30,7 @@ const NAV_GROUPS = [
       { id: 'quickstart', label: 'Quickstart & SDKs', icon: Terminal },
       { id: 'authentication', label: 'Authentication', icon: KeyRound },
       { id: 'base-url', label: 'Base URL & wire formats', icon: Terminal },
+      { id: 'try-it', label: 'Live API explorer', icon: Play },
     ],
   },
   {
@@ -450,6 +453,8 @@ data: [DONE]`;
                 </div>
               </div>
             </Section>
+
+            <DocsTryIt siteUrl={siteUrl} />
 
             <Section
               id="chat"

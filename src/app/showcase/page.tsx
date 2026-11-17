@@ -43,23 +43,34 @@ export default function ShowcasePage() {
         {/* 16:9 Cinema Container */}
         <div
           className="relative w-full aspect-video rounded-2xl border overflow-hidden"
-          style={{ borderColor: 'var(--border-color)', background: '#060709' }}
+          style={{ borderColor: 'var(--border-color)', background: '#0b0d14' }}
         >
           <iframe
             src="/video/hyperframes/index.html"
-            title="Aether AI Gateway HyperFrames Video"
+            title="Aether AI Gateway launch video preview"
             className="w-full h-full border-0"
             allow="autoplay"
           />
         </div>
 
-        <div className="mt-8 flex flex-col sm:flex-row items-center justify-between gap-4 p-4 rounded-xl border text-xs" style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-surface)' }}>
+        <div
+          className="mt-8 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 p-4 rounded-xl border text-xs"
+          style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-surface)' }}
+        >
           <div style={{ color: 'var(--text-muted)' }}>
-            Programmatic video project located at <code className="font-mono text-[var(--text-primary)]">/public/video/hyperframes/index.html</code>. Ready for 1080p MP4 rendering via <code className="font-mono text-[var(--text-primary)]">npx hyperframes render</code>.
+            Programmatic timeline source at{' '}
+            <code className="font-mono" style={{ color: 'var(--text-primary)' }}>
+              /public/video/hyperframes/index.html
+            </code>
+            . Export 1080p MP4 via{' '}
+            <code className="font-mono" style={{ color: 'var(--text-primary)' }}>
+              npx hyperframes render
+            </code>
+            .
           </div>
           <Link
             href="/playground"
-            className="btn btn-primary btn-sm whitespace-nowrap"
+            className="btn btn-primary btn-sm whitespace-nowrap shrink-0"
           >
             Launch playground
           </Link>

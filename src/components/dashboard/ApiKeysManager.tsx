@@ -2,9 +2,20 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { AlertCircle, BookOpen, Check, KeyRound, Loader2, Plus, RefreshCw, Trash2, X } from 'lucide-react';
-import { createApiKey, fetchApiKeys, revokeApiKey } from './api';
-import { formatDay, formatNumber, formatRelativeTime } from './format';
+import {
+  AlertCircle,
+  BookOpen,
+  Check,
+  KeyRound,
+  Loader2,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { createApiKey, fetchApiKeys, revokeApiKey, updateApiKeyBudget } from './api';
+import { formatCompact, formatDay, formatNumber, formatRelativeTime } from './format';
 import { KeyStateBadge } from './StatusBadge';
 import { CopyButton } from './CopyButton';
 import { WarningNote } from './CodeBlock';
@@ -30,6 +41,15 @@ function formatBudgetText(budget: number | null): string {
   if (budget >= 1_000_000) return `${budget / 1_000_000}M / mo`;
   return `${budget.toLocaleString()} / mo`;
 }
+
+const BUDGET_CHOICES = [
+  { value: '0', label: 'Account ceiling' },
+  { value: '1000000', label: '1M tokens / mo' },
+  { value: '5000000', label: '5M tokens / mo' },
+  { value: '10000000', label: '10M tokens / mo' },
+  { value: '25000000', label: '25M tokens / mo' },
+  { value: '50000000', label: '50M tokens / mo' },
+];
 
 type KeyQuickLang = 'curl' | 'js' | 'python';
 
@@ -57,6 +77,10 @@ export function ApiKeysManager() {
   /** The plaintext key, held only while the reveal panel is open. */
   const [created, setCreated] = useState<CreatedApiKey | null>(null);
   const [quickLang, setQuickLang] = useState<KeyQuickLang>('curl');
+
+  const [editingBudgetId, setEditingBudgetId] = useState<string | null>(null);
+  const [editingBudgetValue, setEditingBudgetValue] = useState<string>('0');
+  const [savingBudgetId, setSavingBudgetId] = useState<string | null>(null);
 
   const [confirmRevokeId, setConfirmRevokeId] = useState<string | null>(null);
   const [revokingId, setRevokingId] = useState<string | null>(null);
@@ -106,11 +130,39 @@ export function ApiKeysManager() {
     try {
       await revokeApiKey(token, id);
       setConfirmRevokeId(null);
+      if (editingBudgetId === id) setEditingBudgetId(null);
       await load();
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'The key could not be revoked.');
     } finally {
       setRevokingId(null);
+    }
+  };
+
+  const startEditingBudget = (key: ApiKeyRecord) => {
+    const budget = parseBudgetFromOverride(key.planOverride);
+    setEditingBudgetId(key.id);
+    setEditingBudgetValue(budget ? String(budget) : '0');
+    setError(null);
+  };
+
+  const handleSaveBudget = async (id: string) => {
+    if (!token || savingBudgetId) return;
+    setSavingBudgetId(id);
+    setError(null);
+    try {
+      const budgetNum = editingBudgetValue !== '0' ? parseInt(editingBudgetValue, 10) : null;
+      const updated = await updateApiKeyBudget(token, id, budgetNum);
+      setKeys((prev) =>
+        prev.map((row) =>
+          row.id === id ? { ...row, planOverride: updated.planOverride } : row
+        )
+      );
+      setEditingBudgetId(null);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'The key budget could not be updated.');
+    } finally {
+      setSavingBudgetId(null);
     }
   };
 
@@ -315,11 +367,11 @@ export function ApiKeysManager() {
                 color: 'var(--text-primary)',
               }}
             >
-              <option value="0">Cap: Account ceiling</option>
-              <option value="1000000">Cap: 1M tokens / mo</option>
-              <option value="5000000">Cap: 5M tokens / mo</option>
-              <option value="10000000">Cap: 10M tokens / mo</option>
-              <option value="25000000">Cap: 25M tokens / mo</option>
+              {BUDGET_CHOICES.map((choice) => (
+                <option key={choice.value} value={choice.value}>
+                  Cap: {choice.label}
+                </option>
+              ))}
             </select>
             <button
               type="submit"
@@ -414,12 +466,12 @@ export function ApiKeysManager() {
           <>
             {/* desktop table */}
             <div className="hidden md:block overflow-x-auto">
-              <table className="w-full min-w-[840px] text-sm">
+              <table className="w-full min-w-[920px] text-sm">
                 <thead>
                   <tr style={{ color: 'var(--text-muted)' }}>
                     <th className="text-left text-xs font-medium pb-3 pr-4">Name</th>
                     <th className="text-left text-xs font-medium pb-3 pr-4">Prefix</th>
-                    <th className="text-left text-xs font-medium pb-3 pr-4">Budget cap</th>
+                    <th className="text-left text-xs font-medium pb-3 pr-4">Month usage &amp; cap</th>
                     <th className="text-left text-xs font-medium pb-3 pr-4">Created</th>
                     <th className="text-left text-xs font-medium pb-3 pr-4">Last used</th>
                     <th className="text-right text-xs font-medium pb-3 pr-4">Requests</th>
@@ -430,26 +482,107 @@ export function ApiKeysManager() {
                 <tbody>
                   {keys.map((key) => {
                     const budget = parseBudgetFromOverride(key.planOverride);
+                    const ratio = budget ? Math.min(1, key.monthlyTokensUsed / budget) : 0;
+                    const barColor =
+                      ratio >= 0.95
+                        ? 'var(--danger)'
+                        : ratio >= 0.8
+                          ? 'var(--warning)'
+                          : 'var(--accent)';
+                    const isEditing = editingBudgetId === key.id;
+                    const hasCustomOption =
+                      budget !== null &&
+                      !BUDGET_CHOICES.some((choice) => choice.value === String(budget));
+
                     return (
                       <tr key={key.id} style={{ borderTop: '1px solid var(--border-subtle)' }}>
                         <td className="py-3 pr-4 font-medium">{key.name}</td>
                         <td className="py-3 pr-4 font-mono text-xs" style={{ color: 'var(--text-secondary)' }}>
                           {key.keyPrefix}
                         </td>
-                        <td className="py-3 pr-4 text-xs">
-                          {budget ? (
-                            <span
-                              className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-mono border"
-                              style={{
-                                borderColor: 'var(--border-color)',
-                                background: 'var(--bg-main)',
-                                color: 'var(--accent)',
-                              }}
-                            >
-                              {formatBudgetText(budget)}
-                            </span>
+                        <td className="py-3 pr-4 text-xs min-w-[205px]">
+                          {isEditing ? (
+                            <div className="flex items-center gap-1.5">
+                              <select
+                                aria-label={`Monthly token cap for ${key.name}`}
+                                value={editingBudgetValue}
+                                onChange={(e) => setEditingBudgetValue(e.target.value)}
+                                className="h-8 rounded-lg border px-2 text-xs outline-none cursor-pointer"
+                                style={{
+                                  borderColor: 'var(--border-color)',
+                                  background: 'var(--bg-main)',
+                                  color: 'var(--text-primary)',
+                                }}
+                              >
+                                {hasCustomOption && budget && (
+                                  <option value={String(budget)}>{formatBudgetText(budget)}</option>
+                                )}
+                                {BUDGET_CHOICES.map((choice) => (
+                                  <option key={choice.value} value={choice.value}>
+                                    {choice.label}
+                                  </option>
+                                ))}
+                              </select>
+                              <button
+                                type="button"
+                                onClick={() => void handleSaveBudget(key.id)}
+                                disabled={savingBudgetId === key.id}
+                                className="btn btn-primary btn-sm px-2"
+                                aria-label={`Save cap for ${key.name}`}
+                              >
+                                {savingBudgetId === key.id ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" strokeWidth={1.5} aria-hidden="true" />
+                                ) : (
+                                  <Check className="w-3.5 h-3.5" strokeWidth={1.5} aria-hidden="true" />
+                                )}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setEditingBudgetId(null)}
+                                className="btn btn-sm px-2"
+                                aria-label="Cancel cap edit"
+                              >
+                                <X className="w-3.5 h-3.5" strokeWidth={1.5} aria-hidden="true" />
+                              </button>
+                            </div>
                           ) : (
-                            <span style={{ color: 'var(--text-muted)' }}>Account limit</span>
+                            <div className="space-y-1.5">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="font-mono tabular-nums" style={{ color: 'var(--text-primary)' }}>
+                                  {formatCompact(key.monthlyTokensUsed)}
+                                  <span style={{ color: 'var(--text-muted)' }}>
+                                    {' '}
+                                    / {budget ? formatBudgetText(budget) : 'Account limit'}
+                                  </span>
+                                </span>
+                                {!key.revokedAt && (
+                                  <button
+                                    type="button"
+                                    onClick={() => startEditingBudget(key)}
+                                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] font-medium transition-colors hover:bg-[var(--surface-raised)]"
+                                    style={{ color: 'var(--accent)' }}
+                                    aria-label={`Edit monthly cap for ${key.name}`}
+                                  >
+                                    <Pencil className="w-3 h-3" strokeWidth={1.5} aria-hidden="true" />
+                                    Cap
+                                  </button>
+                                )}
+                              </div>
+                              {budget && (
+                                <div
+                                  className="h-1 w-full rounded-full overflow-hidden"
+                                  style={{ background: 'var(--border-subtle)' }}
+                                >
+                                  <div
+                                    className="h-full rounded-full transition-[width] duration-200"
+                                    style={{
+                                      width: `${Math.round(ratio * 100)}%`,
+                                      background: barColor,
+                                    }}
+                                  />
+                                </div>
+                              )}
+                            </div>
                           )}
                         </td>
                         <td className="py-3 pr-4 text-xs" style={{ color: 'var(--text-secondary)' }}>
@@ -509,6 +642,18 @@ export function ApiKeysManager() {
             <ul className="md:hidden space-y-3">
               {keys.map((key) => {
                 const budget = parseBudgetFromOverride(key.planOverride);
+                const ratio = budget ? Math.min(1, key.monthlyTokensUsed / budget) : 0;
+                const barColor =
+                  ratio >= 0.95
+                    ? 'var(--danger)'
+                    : ratio >= 0.8
+                      ? 'var(--warning)'
+                      : 'var(--accent)';
+                const isEditing = editingBudgetId === key.id;
+                const hasCustomOption =
+                  budget !== null &&
+                  !BUDGET_CHOICES.some((choice) => choice.value === String(budget));
+
                 return (
                   <li
                     key={key.id}
@@ -537,6 +682,94 @@ export function ApiKeysManager() {
                         </p>
                       </div>
                       <KeyStateBadge revoked={Boolean(key.revokedAt)} />
+                    </div>
+
+                    <div
+                      className="mt-3 rounded-lg border px-3 py-2 text-xs"
+                      style={{ borderColor: 'var(--border-subtle)', background: 'var(--bg-main)' }}
+                    >
+                      {isEditing ? (
+                        <div className="flex items-center gap-1.5">
+                          <select
+                            aria-label={`Monthly token cap for ${key.name}`}
+                            value={editingBudgetValue}
+                            onChange={(e) => setEditingBudgetValue(e.target.value)}
+                            className="flex-1 h-8 rounded-lg border px-2 text-xs outline-none cursor-pointer"
+                            style={{
+                              borderColor: 'var(--border-color)',
+                              background: 'var(--bg-surface)',
+                              color: 'var(--text-primary)',
+                            }}
+                          >
+                            {hasCustomOption && budget && (
+                              <option value={String(budget)}>{formatBudgetText(budget)}</option>
+                            )}
+                            {BUDGET_CHOICES.map((choice) => (
+                              <option key={choice.value} value={choice.value}>
+                                {choice.label}
+                              </option>
+                            ))}
+                          </select>
+                          <button
+                            type="button"
+                            onClick={() => void handleSaveBudget(key.id)}
+                            disabled={savingBudgetId === key.id}
+                            className="btn btn-primary btn-sm px-2.5"
+                            aria-label={`Save cap for ${key.name}`}
+                          >
+                            {savingBudgetId === key.id ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" strokeWidth={1.5} aria-hidden="true" />
+                            ) : (
+                              'Save'
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setEditingBudgetId(null)}
+                            className="btn btn-sm px-2"
+                            aria-label="Cancel cap edit"
+                          >
+                            <X className="w-3.5 h-3.5" strokeWidth={1.5} aria-hidden="true" />
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-mono tabular-nums" style={{ color: 'var(--text-primary)' }}>
+                              {formatCompact(key.monthlyTokensUsed)} used
+                              <span style={{ color: 'var(--text-muted)' }}>
+                                {' '}
+                                / {budget ? formatBudgetText(budget) : 'Account limit'}
+                              </span>
+                            </span>
+                            {!key.revokedAt && (
+                              <button
+                                type="button"
+                                onClick={() => startEditingBudget(key)}
+                                className="inline-flex items-center gap-1 text-[11px] font-medium"
+                                style={{ color: 'var(--accent)' }}
+                              >
+                                <Pencil className="w-3 h-3" strokeWidth={1.5} aria-hidden="true" />
+                                Edit cap
+                              </button>
+                            )}
+                          </div>
+                          {budget && (
+                            <div
+                              className="h-1 w-full rounded-full overflow-hidden"
+                              style={{ background: 'var(--border-subtle)' }}
+                            >
+                              <div
+                                className="h-full rounded-full transition-[width] duration-200"
+                                style={{
+                                  width: `${Math.round(ratio * 100)}%`,
+                                  background: barColor,
+                                }}
+                              />
+                            </div>
+                          )}
+                        </div>
+                      )}
                     </div>
 
                     <dl className="grid grid-cols-3 gap-2 mt-3 text-xs">
@@ -612,10 +845,10 @@ export function ApiKeysManager() {
         </h2>
         <ul className="space-y-2.5 text-sm leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
           <li>
-            Each key authorizes requests to <code className="font-mono text-xs">POST /api/v1/chat/completions</code> and carries no credit on its own.
+            Each key authorizes requests to <code className="font-mono text-xs">POST /api/v1/chat/completions</code> and <code className="font-mono text-xs">POST /api/v1/messages</code>.
           </li>
           <li>
-            Usage meters against your account allowance rather than per key. Free plans begin with ten million sign-up tokens.
+            Usage meters against your account ceiling, with optional per-key monthly token caps editable in the table above.
           </li>
           <li>
             Aether stores a hash of each key so the full secret is revealed once at creation.

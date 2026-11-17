@@ -50,3 +50,10 @@ jobs:
 
       - name: Production build
         run: npx next build
+
+      - name: Browser smoke check
+        run: |
+          if ! command -v google-chrome >/dev/null 2>&1 && ! command -v chromium >/dev/null 2>&1; then
+            npx --yes playwright install chromium
+          fi
+          npm run test:smoke

@@ -184,9 +184,43 @@ export async function revokeApiKey(userId: string, id: string): Promise<boolean>
   }
 }
 
-/** A user's keys, newest first. Plaintext is never included. */
+/** Updates the optional monthly token cap for an active key, preserving any plan slug. */
+export async function updateApiKeyBudget(
+  userId: string,
+  id: string,
+  budgetTokens: number | null
+) {
+  const existing = await prisma.apiKey.findFirst({
+    where: { id, userId, revokedAt: null },
+    select: { id: true, planOverride: true },
+  });
+  if (!existing) return null;
+
+  const { planSlug } = parsePlanOverride(existing.planOverride);
+  const normalizedBudget =
+    budgetTokens && Number.isFinite(budgetTokens) && budgetTokens > 0
+      ? Math.floor(budgetTokens)
+      : null;
+  const nextOverride = formatPlanOverride(planSlug, normalizedBudget);
+
+  return prisma.apiKey.update({
+    where: { id: existing.id },
+    data: { planOverride: nextOverride },
+    select: {
+      id: true,
+      name: true,
+      keyPrefix: true,
+      planOverride: true,
+      lastUsedAt: true,
+      revokedAt: true,
+      createdAt: true,
+    },
+  });
+}
+
+/** A user's keys, newest first, annotated with current-month token usage. Plaintext is never included. */
 export async function listApiKeys(userId: string) {
-  return prisma.apiKey.findMany({
+  const keys = await prisma.apiKey.findMany({
     where: { userId },
     orderBy: { createdAt: 'desc' },
     select: {
@@ -200,4 +234,34 @@ export async function listApiKeys(userId: string) {
       _count: { select: { requests: true } },
     },
   });
+
+  if (keys.length === 0) return [];
+
+  const monthlyTokensByKey = new Map<string, number>();
+  try {
+    const now = new Date();
+    const startOfMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+    const aggregates = await prisma.gatewayRequest.groupBy({
+      by: ['apiKeyId'],
+      where: {
+        userId,
+        apiKeyId: { in: keys.map((k) => k.id) },
+        createdAt: { gte: startOfMonth },
+      },
+      _sum: { totalTokens: true },
+    });
+
+    for (const row of aggregates) {
+      if (row.apiKeyId) {
+        monthlyTokensByKey.set(row.apiKeyId, row._sum?.totalTokens ?? 0);
+      }
+    }
+  } catch {
+    // Non-fatal: dashboard key listing falls back to 0 monthly tokens if aggregate fails.
+  }
+
+  return keys.map((key) => ({
+    ...key,
+    monthlyTokensUsed: monthlyTokensByKey.get(key.id) ?? 0,
+  }));
 }
