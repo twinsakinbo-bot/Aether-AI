@@ -24,6 +24,7 @@ vi.mock('@/lib/gateway/catalog', () => ({ syncCatalog: syncCatalogMock }));
 import { listApiKeys, updateApiKeyBudget } from '@/lib/gateway/keys';
 import { GET as keysGet, PATCH as keysPatch } from '@/app/api/keys/route';
 import { GET as cronGet, POST as cronPost } from '@/app/api/cron/sync/route';
+import { parseLiveModelsPayload } from '@/components/gateway/DocsTryIt';
 import { resetRateLimits } from '@/lib/security/rate-limiter';
 
 describe('Per-key monthly usage & budget editing', () => {
@@ -218,5 +219,29 @@ describe('Scheduled cron sync endpoint', () => {
     const serialized = JSON.stringify(payload);
     expect(serialized).not.toContain('secret-supplier');
     expect(serialized).not.toContain('Secret Supplier');
+  });
+});
+
+describe('Docs live model payload parsing', () => {
+  it('filters to chat models, prioritizes free models, and deduplicates slugs', () => {
+    const parsed = parseLiveModelsPayload({
+      object: 'list',
+      data: [
+        { id: 'aether-flux-img', aether: { name: 'Flux', kind: 'image', free: true } },
+        { id: 'aether-paid-pro', aether: { name: 'Paid Pro', vendor: 'Acme', kind: 'chat', free: false, context_window: 200_000 } },
+        { id: 'aether-free-fast', aether: { name: 'Free Fast', vendor: 'Beta', kind: 'chat', free: true, context_window: 128_000 } },
+        { id: 'aether-free-fast', aether: { name: 'Duplicate', vendor: 'Beta', kind: 'chat', free: true } },
+        { id: '' },
+      ],
+    });
+
+    expect(parsed.map((m) => m.slug)).toEqual(['aether-free-fast', 'aether-paid-pro']);
+    expect(parsed[0].isFree).toBe(true);
+    expect(parsed[1].isFree).toBe(false);
+  });
+
+  it('returns empty array on empty or invalid responses without inventing placeholders', () => {
+    expect(parseLiveModelsPayload(null)).toEqual([]);
+    expect(parseLiveModelsPayload({ data: [] })).toEqual([]);
   });
 });

@@ -103,11 +103,24 @@ describe('scheduled cron sync is fail-closed and non-leaking', () => {
   });
 });
 
-describe('docs API explorer never persists user secrets', () => {
+describe('docs API explorer never persists user secrets and uses live catalog', () => {
   it('never writes entered API keys to browser storage', () => {
     const explorer = read('src', 'components', 'gateway', 'DocsTryIt.tsx');
     expect(explorer).not.toMatch(/localStorage/);
     expect(explorer).not.toMatch(/sessionStorage/);
+  });
+
+  it('has zero hardcoded placeholder model slugs and reads from the live catalog', () => {
+    const explorer = read('src', 'components', 'gateway', 'DocsTryIt.tsx');
+    expect(explorer).not.toContain('aether-llama-3-3-70b');
+    expect(explorer).not.toContain('aether-qwen-2-5-coder-32b');
+    expect(explorer).not.toContain('aether-gpt-4o-mini');
+    expect(explorer).toContain('/api/v1/models');
+
+    const docsPage = read('src', 'app', 'docs', 'page.tsx');
+    expect(docsPage).toMatch(/export const dynamic = ['"]force-dynamic['"]/);
+    expect(docsPage).toContain('listCatalog');
+    expect(docsPage).toContain('initialModels={liveModels}');
   });
 });
 

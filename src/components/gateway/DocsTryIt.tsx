@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   AlertCircle,
@@ -10,9 +10,19 @@ import {
   EyeOff,
   Loader2,
   Play,
+  RefreshCw,
   RotateCcw,
   Terminal,
 } from 'lucide-react';
+
+export interface LiveCatalogModel {
+  slug: string;
+  name: string;
+  vendor: string;
+  kind: string;
+  isFree: boolean;
+  contextWindow: number;
+}
 
 type RunnerMode = 'models' | 'chat' | 'messages';
 type LeftTab = 'body' | 'curl';
@@ -27,12 +37,47 @@ interface RunnerResult {
   firstModelId: string | null;
 }
 
-const DEFAULT_MODEL_SUGGESTIONS = [
-  'auto',
-  'aether-llama-3-3-70b',
-  'aether-qwen-2-5-coder-32b',
-  'aether-gpt-4o-mini',
-];
+export function parseLiveModelsPayload(payload: unknown): LiveCatalogModel[] {
+  if (!payload || typeof payload !== 'object') return [];
+  const list = (payload as { data?: unknown }).data;
+  if (!Array.isArray(list)) return [];
+
+  const parsed: LiveCatalogModel[] = [];
+  const seen = new Set<string>();
+
+  for (const item of list) {
+    if (!item || typeof item !== 'object') continue;
+    const raw = item as {
+      id?: unknown;
+      aether?: {
+        name?: unknown;
+        vendor?: unknown;
+        kind?: unknown;
+        free?: unknown;
+        context_window?: unknown;
+      };
+    };
+    const slug = typeof raw.id === 'string' ? raw.id.trim() : '';
+    if (!slug || seen.has(slug)) continue;
+    seen.add(slug);
+
+    const meta = raw.aether;
+    parsed.push({
+      slug,
+      name: typeof meta?.name === 'string' && meta.name.trim() ? meta.name.trim() : slug,
+      vendor: typeof meta?.vendor === 'string' ? meta.vendor.trim() : '',
+      kind: typeof meta?.kind === 'string' && meta.kind.trim() ? meta.kind.trim() : 'chat',
+      isFree: Boolean(meta?.free),
+      contextWindow: typeof meta?.context_window === 'number' && Number.isFinite(meta.context_window) ? meta.context_window : 0,
+    });
+  }
+
+  const chatOnly = parsed.filter((m) => m.kind === 'chat');
+  const pool = chatOnly.length > 0 ? chatOnly : parsed;
+  const free = pool.filter((m) => m.isFree);
+  const metered = pool.filter((m) => !m.isFree);
+  return [...free, ...metered];
+}
 
 function buildDefaultChatPayload(model: string) {
   return JSON.stringify(
@@ -53,7 +98,7 @@ function buildDefaultChatPayload(model: string) {
 function buildDefaultMessagesPayload(model: string) {
   return JSON.stringify(
     {
-      model: model === 'auto' ? 'aether-llama-3-3-70b' : model,
+      model,
       max_tokens: 180,
       system: 'Respond cleanly in under two sentences.',
       messages: [
@@ -89,7 +134,15 @@ const ENDPOINT_META: Record<
   },
 };
 
-export function DocsTryIt({ siteUrl }: { siteUrl: string }) {
+export function DocsTryIt({
+  siteUrl,
+  initialModels = [],
+  catalogOnline = false,
+}: {
+  siteUrl: string;
+  initialModels?: LiveCatalogModel[];
+  catalogOnline?: boolean;
+}) {
   const [mode, setMode] = useState<RunnerMode>('models');
   const [leftTab, setLeftTab] = useState<LeftTab>('body');
 
@@ -97,12 +150,17 @@ export function DocsTryIt({ siteUrl }: { siteUrl: string }) {
   const [apiKey, setApiKey] = useState('');
   const [showKey, setShowKey] = useState(false);
 
-  const [selectedModel, setSelectedModel] = useState('auto');
-  const [chatBody, setChatBody] = useState(() => buildDefaultChatPayload('auto'));
+  const [catalogModels, setCatalogModels] = useState<LiveCatalogModel[]>(initialModels);
+  const [syncingCatalog, setSyncingCatalog] = useState(false);
+
+  const initialDefaultSlug = initialModels[0]?.slug || 'auto';
+  const [selectedModel, setSelectedModel] = useState(initialDefaultSlug);
+  const [chatBody, setChatBody] = useState(() => buildDefaultChatPayload(initialDefaultSlug));
   const [messagesBody, setMessagesBody] = useState(() =>
-    buildDefaultMessagesPayload('aether-llama-3-3-70b')
+    buildDefaultMessagesPayload(initialDefaultSlug)
   );
-  const [discoveredModels, setDiscoveredModels] = useState<string[]>([]);
+  const userTouchedModelRef = useRef(false);
+  const selectedModelRef = useRef(initialDefaultSlug);
 
   const [running, setRunning] = useState(false);
   const [requestError, setRequestError] = useState<string | null>(null);
@@ -124,10 +182,9 @@ export function DocsTryIt({ siteUrl }: { siteUrl: string }) {
   }, [mode, activeBody]);
 
   const modelChoices = useMemo(() => {
-    if (discoveredModels.length === 0) return DEFAULT_MODEL_SUGGESTIONS;
-    const merged = new Set(['auto', ...discoveredModels.slice(0, 6), ...DEFAULT_MODEL_SUGGESTIONS]);
-    return [...merged].slice(0, 7);
-  }, [discoveredModels]);
+    const liveSlugs = catalogModels.map((m) => m.slug).slice(0, 5);
+    return Array.from(new Set([...liveSlugs, 'auto']));
+  }, [catalogModels]);
 
   const activeModelSlug = useMemo(() => {
     if (mode === 'models') return selectedModel;
@@ -142,37 +199,95 @@ export function DocsTryIt({ siteUrl }: { siteUrl: string }) {
     return selectedModel;
   }, [activeBody, mode, selectedModel]);
 
+  const applySlugToBodies = useCallback((slug: string) => {
+    selectedModelRef.current = slug;
+    setSelectedModel(slug);
+    setChatBody((prev) => {
+      try {
+        const parsed = JSON.parse(prev) as Record<string, unknown>;
+        parsed.model = slug;
+        return JSON.stringify(parsed, null, 2);
+      } catch {
+        return buildDefaultChatPayload(slug);
+      }
+    });
+    setMessagesBody((prev) => {
+      try {
+        const parsed = JSON.parse(prev) as Record<string, unknown>;
+        parsed.model = slug;
+        return JSON.stringify(parsed, null, 2);
+      } catch {
+        return buildDefaultMessagesPayload(slug);
+      }
+    });
+  }, []);
+
+  const syncLiveCatalog = useCallback(
+    async (options?: { reportErrors?: boolean; signal?: AbortSignal }) => {
+      setSyncingCatalog(true);
+      if (options?.reportErrors) setRequestError(null);
+      try {
+        const response = await fetch('/api/v1/models', {
+          cache: 'no-store',
+          signal: options?.signal,
+        });
+        const raw = await response.text();
+        if (!response.ok) {
+          if (options?.reportErrors) {
+            setRequestError(`Live catalogue sync returned HTTP ${response.status}.`);
+          }
+          return;
+        }
+        const parsedModels = parseLiveModelsPayload(JSON.parse(raw));
+        if (parsedModels.length > 0) {
+          setCatalogModels(parsedModels);
+          const knownSlugs = new Set(parsedModels.map((m) => m.slug));
+          const current = selectedModelRef.current;
+          const shouldSwitchToLive =
+            !userTouchedModelRef.current ||
+            (current !== 'auto' && !knownSlugs.has(current));
+          if (shouldSwitchToLive) {
+            applySlugToBodies(parsedModels[0].slug);
+          }
+        }
+      } catch (err: unknown) {
+        if ((err as { name?: string })?.name === 'AbortError') return;
+        if (options?.reportErrors) {
+          setRequestError('Could not load models from /api/v1/models.');
+        }
+      } finally {
+        setSyncingCatalog(false);
+      }
+    },
+    [applySlugToBodies]
+  );
+
+  useEffect(() => {
+    if (!catalogOnline) return;
+    const controller = new AbortController();
+    void syncLiveCatalog({ reportErrors: false, signal: controller.signal });
+    return () => controller.abort();
+  }, [catalogOnline, syncLiveCatalog]);
+
   const setActiveBody = (next: string) => {
+    userTouchedModelRef.current = true;
     if (mode === 'chat') setChatBody(next);
     if (mode === 'messages') setMessagesBody(next);
   };
 
   const applyModelToPayload = (slug: string) => {
-    setSelectedModel(slug);
+    userTouchedModelRef.current = true;
+    applySlugToBodies(slug);
     if (mode === 'models') {
       setMode('chat');
-    }
-    try {
-      const parsedChat = JSON.parse(chatBody) as Record<string, unknown>;
-      parsedChat.model = slug;
-      setChatBody(JSON.stringify(parsedChat, null, 2));
-    } catch {
-      setChatBody(buildDefaultChatPayload(slug));
-    }
-
-    try {
-      const parsedMsg = JSON.parse(messagesBody) as Record<string, unknown>;
-      parsedMsg.model = slug;
-      setMessagesBody(JSON.stringify(parsedMsg, null, 2));
-    } catch {
-      setMessagesBody(buildDefaultMessagesPayload(slug));
     }
   };
 
   const handleReset = () => {
+    userTouchedModelRef.current = false;
     setRequestError(null);
-    if (mode === 'chat') setChatBody(buildDefaultChatPayload(selectedModel));
-    if (mode === 'messages') setMessagesBody(buildDefaultMessagesPayload(selectedModel));
+    const resetSlug = catalogModels[0]?.slug || 'auto';
+    applySlugToBodies(resetSlug);
     setResult(null);
   };
 
@@ -262,16 +377,15 @@ export function DocsTryIt({ siteUrl }: { siteUrl: string }) {
       let firstModelId: string | null = null;
 
       try {
-        const parsed = JSON.parse(rawText) as {
-          data?: Array<{ id?: string }>;
-        };
-        if (mode === 'models' && Array.isArray(parsed?.data)) {
-          const slugs = parsed.data
-            .map((entry) => entry?.id)
-            .filter((id): id is string => typeof id === 'string' && id.length > 0);
-          if (slugs.length > 0) {
-            firstModelId = slugs[0];
-            setDiscoveredModels(slugs);
+        const parsed = JSON.parse(rawText) as unknown;
+        if (mode === 'models') {
+          const liveParsed = parseLiveModelsPayload(parsed);
+          if (liveParsed.length > 0) {
+            firstModelId = liveParsed[0].slug;
+            setCatalogModels(liveParsed);
+            if (!userTouchedModelRef.current) {
+              applySlugToBodies(liveParsed[0].slug);
+            }
           }
         }
         formattedBody = JSON.stringify(parsed, null, 2);
@@ -471,28 +585,95 @@ export function DocsTryIt({ siteUrl }: { siteUrl: string }) {
         </div>
 
         {mode !== 'models' && (
-          <div className="pt-2 border-t flex flex-wrap items-center gap-1.5" style={{ borderColor: 'var(--border-subtle)' }}>
-            <span className="text-xs mr-1" style={{ color: 'var(--text-muted)' }}>
-              Model slug
-            </span>
-            {modelChoices.map((slug) => {
-              const isSelected = activeModelSlug === slug;
-              return (
-                <button
-                  key={slug}
-                  type="button"
-                  onClick={() => applyModelToPayload(slug)}
-                  className="h-7 px-2.5 rounded-md border font-mono text-[11px] transition-colors"
+          <div className="pt-3 border-t space-y-2.5" style={{ borderColor: 'var(--border-subtle)' }}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <label
+                  htmlFor="docs-live-model-select"
+                  className="text-xs font-medium"
+                  style={{ color: 'var(--text-primary)' }}
+                >
+                  Live model slug
+                </label>
+                <span className="text-[11px] font-mono tabular-nums" style={{ color: 'var(--text-muted)' }}>
+                  {catalogModels.length > 0
+                    ? `${catalogModels.length} live in catalogue`
+                    : 'Gateway auto-routing'}
+                </span>
+              </div>
+
+              <div className="flex items-center gap-2 w-full sm:w-auto min-w-0">
+                <select
+                  id="docs-live-model-select"
+                  value={activeModelSlug}
+                  onChange={(e) => applyModelToPayload(e.target.value)}
+                  aria-label="Live catalog model slug"
+                  className="h-8 flex-1 min-w-0 sm:w-64 rounded-lg border px-2.5 text-xs font-mono outline-none transition-colors focus:border-[var(--accent)] truncate"
                   style={{
-                    borderColor: isSelected ? 'var(--accent)' : 'var(--border-color)',
-                    background: isSelected ? 'var(--accent-subtle)' : 'var(--bg-surface)',
-                    color: isSelected ? 'var(--accent)' : 'var(--text-secondary)',
+                    borderColor: 'var(--border-color)',
+                    background: 'var(--bg-surface)',
+                    color: 'var(--text-primary)',
                   }}
                 >
-                  {slug}
+                  {catalogModels.length > 0 && (
+                    <optgroup label="Live gateway catalogue">
+                      {catalogModels.map((m) => (
+                        <option key={m.slug} value={m.slug}>
+                          {m.slug}{m.isFree ? ' (free)' : ''}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                  <option value="auto">auto · Gateway smart routing</option>
+                  {activeModelSlug &&
+                    activeModelSlug !== 'auto' &&
+                    !catalogModels.some((m) => m.slug === activeModelSlug) && (
+                      <option value={activeModelSlug}>{activeModelSlug}</option>
+                    )}
+                </select>
+
+                <button
+                  type="button"
+                  onClick={() => void syncLiveCatalog({ reportErrors: true })}
+                  disabled={syncingCatalog}
+                  className="h-8 px-2.5 rounded-lg border inline-flex items-center gap-1.5 text-xs font-medium transition-colors hover:bg-[var(--surface-raised)] shrink-0"
+                  style={{
+                    borderColor: 'var(--border-color)',
+                    background: 'var(--bg-surface)',
+                    color: 'var(--text-secondary)',
+                  }}
+                  title="Refresh model slugs from GET /api/v1/models"
+                >
+                  <RefreshCw
+                    className={`w-3.5 h-3.5 ${syncingCatalog ? 'animate-spin' : ''}`}
+                    strokeWidth={1.5}
+                    aria-hidden="true"
+                  />
+                  <span>{syncingCatalog ? 'Syncing' : 'Sync live'}</span>
                 </button>
-              );
-            })}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              {modelChoices.map((slug) => {
+                const isSelected = activeModelSlug === slug;
+                return (
+                  <button
+                    key={slug}
+                    type="button"
+                    onClick={() => applyModelToPayload(slug)}
+                    className="h-7 px-2.5 rounded-md border font-mono text-[11px] transition-colors"
+                    style={{
+                      borderColor: isSelected ? 'var(--accent)' : 'var(--border-color)',
+                      background: isSelected ? 'var(--accent-subtle)' : 'var(--bg-surface)',
+                      color: isSelected ? 'var(--accent)' : 'var(--text-secondary)',
+                    }}
+                  >
+                    {slug}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         )}
       </div>

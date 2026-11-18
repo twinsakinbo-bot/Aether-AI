@@ -14,8 +14,11 @@ import {
 } from 'lucide-react';
 import { GatewayShell } from '@/components/site/GatewayShell';
 import { CodeBlock } from '@/components/gateway/CodeBlock';
-import { DocsTryIt } from '@/components/gateway/DocsTryIt';
+import { DocsTryIt, type LiveCatalogModel } from '@/components/gateway/DocsTryIt';
 import { SITE_URL } from '@/lib/config/site';
+import { listCatalog } from '@/lib/gateway/catalog';
+
+export const dynamic = 'force-dynamic';
 
 export const metadata = {
   title: 'Developer Documentation · Aether AI Gateway',
@@ -60,8 +63,32 @@ const NAV_GROUPS = [
   },
 ];
 
-export default function DocsPage() {
+export default async function DocsPage() {
   const siteUrl = SITE_URL;
+
+  let liveModels: LiveCatalogModel[] = [];
+  let catalogOnline = false;
+  try {
+    const catalog = await listCatalog();
+    catalogOnline = true;
+    const chatOnly = catalog.filter((m) => !m.kind || m.kind === 'chat');
+    const pool = chatOnly.length > 0 ? chatOnly : catalog;
+    liveModels = [...pool]
+      .sort((a, b) => Number(b.isFree) - Number(a.isFree) || a.sortOrder - b.sortOrder)
+      .map((m) => ({
+        slug: m.slug,
+        name: m.displayName,
+        vendor: m.vendor || '',
+        kind: m.kind || 'chat',
+        isFree: m.isFree,
+        contextWindow: m.contextWindow,
+      }));
+  } catch {
+    // Graceful degradation when catalog database is temporarily unreachable.
+  }
+
+  const primaryLiveModel = liveModels[0];
+  const exampleModelSlug = primaryLiveModel?.slug || 'auto';
 
   const authCurl = `curl ${siteUrl}/api/v1/models \\
   -H "Authorization: Bearer aether_live_your_key_here"`;
@@ -74,7 +101,7 @@ const client = new OpenAI({
 });
 
 const response = await client.chat.completions.create({
-  model: "aether-llama-3-3-70b",
+  model: "${exampleModelSlug}",
   messages: [{ role: "user", content: "Explain distributed consensus in 3 bullet points." }],
 });`;
 
@@ -87,7 +114,7 @@ client = OpenAI(
 )
 
 chat = client.chat.completions.create(
-    model="aether-llama-3-3-70b",
+    model="${exampleModelSlug}",
     messages=[{"role": "user", "content": "Hello from Python"}],
 )`;
 
@@ -98,7 +125,7 @@ export ANTHROPIC_API_KEY="aether_live_your_key_here"`;
   -H "Authorization: Bearer aether_live_your_key_here" \\
   -H "Content-Type: application/json" \\
   -d '{
-    "model": "aether-llama-3-3-70b",
+    "model": "${exampleModelSlug}",
     "messages": [
       { "role": "system", "content": "You are terse." },
       { "role": "user", "content": "What is a rate limiter?" }
@@ -111,7 +138,7 @@ export ANTHROPIC_API_KEY="aether_live_your_key_here"`;
   "id": "aether-2f3c...",
   "object": "chat.completion",
   "created": 1767225600,
-  "model": "aether-llama-3-3-70b",
+  "model": "${exampleModelSlug}",
   "choices": [
     {
       "index": 0,
@@ -151,7 +178,7 @@ data: [DONE]`;
   -H "anthropic-version: 2023-06-01" \\
   -H "Content-Type: application/json" \\
   -d '{
-    "model": "aether-llama-3-3-70b",
+    "model": "${exampleModelSlug}",
     "max_tokens": 512,
     "system": "You are terse.",
     "messages": [
@@ -163,7 +190,7 @@ data: [DONE]`;
   "id": "msg_9f2c1a4b7d3e",
   "type": "message",
   "role": "assistant",
-  "model": "aether-llama-3-3-70b",
+  "model": "${exampleModelSlug}",
   "content": [
     { "type": "text", "text": "A rate limiter caps how many requests..." }
   ],
@@ -454,7 +481,11 @@ data: [DONE]`;
               </div>
             </Section>
 
-            <DocsTryIt siteUrl={siteUrl} />
+            <DocsTryIt
+              siteUrl={siteUrl}
+              initialModels={liveModels}
+              catalogOnline={catalogOnline}
+            />
 
             <Section
               id="chat"
@@ -506,26 +537,27 @@ data: [DONE]`;
                 Returns every published model on the gateway along with context window size, per-million token rates, maker metadata, and modality capabilities.
               </p>
               <CodeBlock
-                code={`{
-  "object": "list",
-  "data": [
-    {
-      "id": "aether-llama-3-3-70b",
-      "object": "model",
-      "owned_by": "aether",
-      "aether": {
-        "name": "Llama 3.3 70b",
-        "vendor": "Meta",
-        "tier": "balanced",
-        "capabilities": ["chat", "tools"],
-        "context_window": 131072,
-        "input_price_per_million": 0.59,
-        "output_price_per_million": 0.79,
-        "free": false
-      }
-    }
-  ]
-}`}
+                code={JSON.stringify(
+                  {
+                    object: 'list',
+                    data: [
+                      {
+                        id: primaryLiveModel?.slug || 'auto',
+                        object: 'model',
+                        owned_by: 'aether',
+                        aether: {
+                          name: primaryLiveModel?.name || 'Active catalogue model',
+                          vendor: primaryLiveModel?.vendor || 'Aether',
+                          kind: primaryLiveModel?.kind || 'chat',
+                          context_window: primaryLiveModel?.contextWindow || 131072,
+                          free: primaryLiveModel?.isFree ?? true,
+                        },
+                      },
+                    ],
+                  },
+                  null,
+                  2
+                )}
                 language="json"
                 label="GET /api/v1/models"
               />

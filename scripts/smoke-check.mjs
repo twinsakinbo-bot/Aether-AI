@@ -244,15 +244,47 @@ async function verifyInteractiveFlows(context, baseUrl) {
     throw new Error('Theme preference did not persist across page reload.');
   }
 
-  // 2. Interactive /docs Live API explorer tabs + zero storage leak
+  // 2. Interactive /docs Live API explorer tabs, live catalog selector, and zero storage leak
   await page.goto(`${baseUrl}/docs`, { waitUntil: 'networkidle' });
   await page.locator('#try-it-heading').scrollIntoViewIfNeeded();
   await page.getByRole('tab', { name: /Chat completions/i }).click();
+
+  await page.route('**/api/v1/models', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        object: 'list',
+        data: [
+          {
+            id: 'aether-smoke-live-model',
+            object: 'model',
+            aether: {
+              name: 'Smoke Live Model',
+              vendor: 'TestVendor',
+              kind: 'chat',
+              free: true,
+              context_window: 128000,
+            },
+          },
+        ],
+      }),
+    });
+  });
+
+  await page.getByRole('button', { name: /Sync live/i }).click();
+  await page.waitForFunction(() => {
+    const sel = document.getElementById('docs-live-model-select');
+    return sel && sel.value === 'aether-smoke-live-model';
+  });
+
   await page.getByRole('tab', { name: 'cURL', exact: true }).click();
   const curlText = await page.locator('#try-it pre code').innerText();
-  if (!curlText.includes('/api/v1/chat/completions')) {
-    throw new Error('Docs interactive explorer did not synchronize cURL command for /api/v1/chat/completions.');
+  if (!curlText.includes('/api/v1/chat/completions') || !curlText.includes('aether-smoke-live-model')) {
+    throw new Error('Docs interactive explorer did not synchronize live model and cURL command.');
   }
+  await page.unroute('**/api/v1/models');
+
   await page.fill('#docs-runner-key', 'aether_live_smoke_test_do_not_persist');
   const storageContainsSecret = await page.evaluate(() => {
     const dump = JSON.stringify({ ...localStorage, ...sessionStorage });
