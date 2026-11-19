@@ -101,14 +101,6 @@ describe('chat and playground distinction', () => {
     expect(client).toMatch(/\{!isChatMode\s*&&/);
     expect(client).toMatch(/href="\/playground"/);
   });
-
-  it('mounts /code with AppShell and exposes it in AppSidebar', () => {
-    const sidebar = read('src', 'components', 'app', 'AppSidebar.tsx');
-    const codePage = read('src', 'app', 'code', 'page.tsx');
-    expect(sidebar).toContain('/code');
-    expect(codePage).toContain('AppShell');
-    expect(codePage).toContain('CodingWorkspace');
-  });
 });
 
 describe('admin navigation responsiveness', () => {

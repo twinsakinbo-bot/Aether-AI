@@ -210,27 +210,12 @@ print(completion.choices[0].message.content)`;
             <div className="aether-card p-5">
               <h3 className="font-display text-[15px] font-medium mb-2">Try in workspace</h3>
               <p className="text-[13px] leading-relaxed mb-4" style={{ color: 'var(--text-secondary)' }}>
-                Use this model in the multi-file coding workspace or send a raw prompt in the playground.
+                Send a prompt to this model in the playground and inspect the raw response.
               </p>
-              <div className="space-y-2">
-                {(!model.kind || model.kind === 'chat') && (
-                  <Link href={`/code?model=${model.slug}`} className="btn btn-primary btn-sm w-full">
-                    Open in code workspace
-                    <ArrowRight className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
-                  </Link>
-                )}
-                <Link
-                  href={`/playground?model=${model.slug}`}
-                  className={
-                    !model.kind || model.kind === 'chat'
-                      ? 'btn btn-sm w-full'
-                      : 'btn btn-primary btn-sm w-full'
-                  }
-                >
-                  Open playground
-                  <ArrowRight className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
-                </Link>
-              </div>
+              <Link href={`/playground?model=${model.slug}`} className="btn btn-primary btn-sm w-full">
+                Open playground
+                <ArrowRight className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
+              </Link>
             </div>
           </aside>
         </div>
