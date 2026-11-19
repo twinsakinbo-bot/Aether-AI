@@ -7,6 +7,7 @@ import {
   Activity,
   BookOpen,
   Boxes,
+  Code2,
   Gift,
   KeyRound,
   Layers,
@@ -44,6 +45,7 @@ let cachedSidebarAccount: AccountInfo | null = null;
 const WORKSPACE_ITEMS = [
   { label: 'Overview', href: '/dashboard', icon: LayoutDashboard },
   { label: 'Chat', href: '/chat', icon: MessageSquare },
+  { label: 'Code', href: '/code', icon: Code2 },
   { label: 'Playground', href: '/playground', icon: Layers },
 ];
 
@@ -64,8 +66,8 @@ const PERSONAL_ITEMS = [
 const MOBILE_TABS = [
   { label: 'Overview', href: '/dashboard', icon: LayoutDashboard },
   { label: 'Chat', href: '/chat', icon: MessageSquare },
+  { label: 'Code', href: '/code', icon: Code2 },
   { label: 'Keys', href: '/dashboard/api-keys', icon: KeyRound },
-  { label: 'Usage', href: '/dashboard/usage', icon: Activity },
 ];
 
 const STORAGE_KEY = 'aether.sidebar.collapsed';

@@ -580,3 +580,110 @@
 .md-table tr:last-child td {
   border-bottom: none;
 }
+
+/* Theme-aware syntax highlighting for the Coding Workspace editor */
+.aether-code-editor {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 21px;
+  tab-size: 2;
+  letter-spacing: 0;
+}
+
+.aether-code-editor .hljs,
+.aether-code-editor .hljs-subst,
+.aether-code-editor .hljs-params,
+.aether-code-editor .hljs-punctuation,
+.aether-code-editor .hljs-operator {
+  color: var(--text-primary);
+  background: transparent;
+}
+
+.aether-code-editor .hljs-comment,
+.aether-code-editor .hljs-quote {
+  color: #6b7280;
+  font-style: italic;
+}
+
+.aether-code-editor .hljs-keyword,
+.aether-code-editor .hljs-selector-tag,
+.aether-code-editor .hljs-built_in,
+.aether-code-editor .hljs-name,
+.aether-code-editor .hljs-tag,
+.aether-code-editor .hljs-meta {
+  color: #0057db;
+}
+
+.aether-code-editor .hljs-string,
+.aether-code-editor .hljs-attr,
+.aether-code-editor .hljs-attribute,
+.aether-code-editor .hljs-meta .hljs-string,
+.aether-code-editor .hljs-regexp {
+  color: #116329;
+}
+
+.aether-code-editor .hljs-number,
+.aether-code-editor .hljs-literal,
+.aether-code-editor .hljs-variable,
+.aether-code-editor .hljs-template-variable,
+.aether-code-editor .hljs-property,
+.aether-code-editor .hljs-symbol {
+  color: #9a3412;
+}
+
+.aether-code-editor .hljs-title,
+.aether-code-editor .hljs-title.function_,
+.aether-code-editor .hljs-title.class_,
+.aether-code-editor .hljs-section,
+.aether-code-editor .hljs-type,
+.aether-code-editor .hljs-class .hljs-title {
+  color: #6d28d9;
+}
+
+.dark .aether-code-editor .hljs,
+.dark .aether-code-editor .hljs-subst,
+.dark .aether-code-editor .hljs-params,
+.dark .aether-code-editor .hljs-punctuation,
+.dark .aether-code-editor .hljs-operator {
+  color: var(--text-primary);
+}
+
+.dark .aether-code-editor .hljs-comment,
+.dark .aether-code-editor .hljs-quote {
+  color: #8b949e;
+}
+
+.dark .aether-code-editor .hljs-keyword,
+.dark .aether-code-editor .hljs-selector-tag,
+.dark .aether-code-editor .hljs-built_in,
+.dark .aether-code-editor .hljs-name,
+.dark .aether-code-editor .hljs-tag,
+.dark .aether-code-editor .hljs-meta {
+  color: #6cb6ff;
+}
+
+.dark .aether-code-editor .hljs-string,
+.dark .aether-code-editor .hljs-attr,
+.dark .aether-code-editor .hljs-attribute,
+.dark .aether-code-editor .hljs-meta .hljs-string,
+.dark .aether-code-editor .hljs-regexp {
+  color: #7ee787;
+}
+
+.dark .aether-code-editor .hljs-number,
+.dark .aether-code-editor .hljs-literal,
+.dark .aether-code-editor .hljs-variable,
+.dark .aether-code-editor .hljs-template-variable,
+.dark .aether-code-editor .hljs-property,
+.dark .aether-code-editor .hljs-symbol {
+  color: #f2cc60;
+}
+
+.dark .aether-code-editor .hljs-title,
+.dark .aether-code-editor .hljs-title.function_,
+.dark .aether-code-editor .hljs-title.class_,
+.dark .aether-code-editor .hljs-section,
+.dark .aether-code-editor .hljs-type,
+.dark .aether-code-editor .hljs-class .hljs-title {
+  color: #d2a8ff;
+}

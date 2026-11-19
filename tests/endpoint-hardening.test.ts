@@ -124,6 +124,31 @@ describe('docs API explorer never persists user secrets and uses live catalog', 
   });
 });
 
+describe('coding workspace security and isolation', () => {
+  it('authenticates and rate-limits /api/workspace', () => {
+    const route = read('src', 'app', 'api', 'workspace', 'route.ts');
+    expect(route).toContain('resolveSession');
+    expect(route).toContain('checkRateLimit');
+    expect(route).toContain('status: 401');
+    expect(route).toContain('status: 429');
+  });
+
+  it('runs preview iframe strictly sandboxed without allow-same-origin', () => {
+    const preview = read('src', 'components', 'workspace', 'PreviewPane.tsx');
+    expect(preview).toContain('sandbox="allow-scripts"');
+    expect(preview).not.toContain('allow-same-origin');
+  });
+
+  it('sources workspace models from live catalog without hardcoded placeholder slugs', () => {
+    const page = read('src', 'app', 'code', 'page.tsx');
+    const workspace = read('src', 'components', 'workspace', 'CodingWorkspace.tsx');
+    expect(page).toContain('listCatalog');
+    expect(workspace).toContain('/api/v1/models');
+    expect(workspace).not.toContain('aether-llama-3-3-70b');
+    expect(workspace).not.toContain('aether-gpt-4o-mini');
+  });
+});
+
 describe('request guard policy', () => {
   beforeEach(() => {
     resetRateLimits();

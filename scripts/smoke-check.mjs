@@ -153,7 +153,7 @@ async function startNextServer(port) {
   return { child, baseUrl };
 }
 
-const ROUTES = ['/', '/models', '/pricing', '/docs', '/showcase', '/status', '/login', '/changelog'];
+const ROUTES = ['/', '/models', '/pricing', '/docs', '/code', '/showcase', '/status', '/login', '/changelog'];
 
 async function auditRoute(page, baseUrl, route, options) {
   const pageErrors = [];
@@ -318,6 +318,23 @@ async function verifyInteractiveFlows(context, baseUrl) {
     throw new Error('HyperFrames timeline contract failed inside /showcase iframe.');
   }
 
+  // 4. Interactive /code Coding Workspace: sandboxed preview, file creation, and template switcher
+  await page.goto(`${baseUrl}/code`, { waitUntil: 'networkidle' });
+  const previewIframe = page.locator('iframe[title="Workspace live preview"]');
+  await previewIframe.waitFor({ state: 'visible', timeout: 10_000 });
+  const sandboxAttr = await previewIframe.getAttribute('sandbox');
+  if (sandboxAttr !== 'allow-scripts') {
+    throw new Error(`Expected isolated sandbox="allow-scripts" on /code preview, got "${sandboxAttr}"`);
+  }
+
+  await page.getByRole('button', { name: 'New file' }).click();
+  await page.fill('input[placeholder*="helper"]', 'scratch.js');
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await page.waitForSelector('textarea[aria-label="Code editor for scratch.js"]', { timeout: 5_000 });
+
+  await page.selectOption('#workspace-template-select', 'js-sandbox');
+  await page.waitForSelector('textarea[aria-label="Code editor for main.js"]', { timeout: 5_000 });
+
   if (errors.length > 0) {
     throw new Error(`Interactive smoke check reported runtime errors: ${errors.join(' | ')}`);
   }
@@ -354,19 +371,19 @@ async function main() {
         label: 'desktop-dark',
         expectDark: true,
         viewport: { width: 1280, height: 800 },
-        themeInit: "localStorage.setItem('aether_theme', 'dark');",
+        themeInit: "if (window.self === window.top) { try { localStorage.setItem('aether_theme', 'dark'); } catch {} }",
       },
       {
         label: 'desktop-light',
         expectDark: false,
         viewport: { width: 1280, height: 800 },
-        themeInit: "localStorage.setItem('aether_theme', 'light');",
+        themeInit: "if (window.self === window.top) { try { localStorage.setItem('aether_theme', 'light'); } catch {} }",
       },
       {
         label: 'mobile-dark',
         expectDark: true,
         viewport: { width: 390, height: 844 },
-        themeInit: "localStorage.setItem('aether_theme', 'dark');",
+        themeInit: "if (window.self === window.top) { try { localStorage.setItem('aether_theme', 'dark'); } catch {} }",
       },
     ];
 
@@ -391,7 +408,7 @@ async function main() {
     const interactiveCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     await verifyInteractiveFlows(interactiveCtx, baseUrl);
     await interactiveCtx.close();
-    console.log('[smoke] Passed interactive theme, /docs explorer, and /showcase iframe checks');
+    console.log('[smoke] Passed interactive theme, /docs explorer, /showcase iframe, and /code workspace checks');
   } finally {
     await browser?.close().catch(() => {});
     if (server?.child) {

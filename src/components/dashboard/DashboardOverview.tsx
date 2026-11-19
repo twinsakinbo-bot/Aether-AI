@@ -8,6 +8,7 @@ import {
   Check,
   CheckCircle2,
   Circle,
+  Code2,
   Copy,
   KeyRound,
   MessageSquare,
@@ -345,6 +346,11 @@ res = client.chat.completions.create(
           <Link href="/chat" className="btn btn-sm">
             <MessageSquare className="w-4 h-4" strokeWidth={1.5} style={{ color: 'var(--text-muted)' }} aria-hidden="true" />
             AI chat
+          </Link>
+
+          <Link href="/code" className="btn btn-sm">
+            <Code2 className="w-4 h-4" strokeWidth={1.5} style={{ color: 'var(--text-muted)' }} aria-hidden="true" />
+            Code
           </Link>
 
           <Link href="/docs" className="hidden sm:inline-flex btn btn-sm">
