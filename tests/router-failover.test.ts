@@ -408,4 +408,90 @@ describe('routeStream', () => {
       expect.objectContaining({ model: 'llama-3.3-70b-instruct' })
     );
   });
+
+  it('emits the canonical substitute modelSlug on both routeGenerate and routeStream failover', async () => {
+    rows = [
+      modelRow(),
+      modelRow({
+        id: 'm2',
+        slug: 'aether-qwen-2-5-72b',
+        upstreamModel: 'qwen-2.5-72b',
+        upstreamSignature: 'qwen-2-5-72b',
+        providerId: 'p2',
+        provider: { name: 'openrouter', isEnabled: true },
+      }),
+    ];
+
+    providerMock.buildProviderClient
+      .mockReturnValueOnce(failingClient(new TemporaryProviderError('rate limited', 'vercel', 429)) as never)
+      .mockReturnValueOnce(workingClient('openrouter', 'qwen-2.5-72b') as never);
+
+    const outcome = await routeGenerate(RESOLVED, [{ role: 'user', content: 'hi' }]);
+    expect(outcome.substitute).toBe(true);
+    expect(outcome.modelSlug).toBe('aether-qwen-2-5-72b');
+
+    providerMock.buildProviderClient
+      .mockReturnValueOnce(failingClient(new TemporaryProviderError('rate limited', 'vercel', 429)) as never)
+      .mockReturnValueOnce(workingClient('openrouter', 'qwen-2.5-72b') as never);
+
+    const streamModelSlugs: string[] = [];
+    for await (const chunk of routeStream(RESOLVED, [{ role: 'user', content: 'hi' }])) {
+      if (chunk.modelSlug) streamModelSlugs.push(chunk.modelSlug);
+    }
+    expect(streamModelSlugs).toContain('aether-qwen-2-5-72b');
+  });
+
+  it('never substitutes a paid model when prefersFree is enabled, and supports same-provider & cross-tier fallback', async () => {
+    const freePrimary = {
+      ...RESOLVED,
+      slug: 'aether-free-primary',
+      tier: 'fast',
+      isFree: true,
+      upstreamModel: 'free/primary:free',
+      providerId: 'p1',
+      modelId: 'm-free-1',
+    };
+
+    rows = [
+      modelRow({
+        id: 'm-free-1',
+        slug: 'aether-free-primary',
+        tier: 'fast',
+        isFree: true,
+        upstreamModel: 'free/primary:free',
+        upstreamSignature: 'free-primary',
+        providerId: 'p1',
+        provider: { name: 'openrouter', isEnabled: true },
+      }),
+      modelRow({
+        id: 'm-paid-trap',
+        slug: 'aether-paid-trap',
+        tier: 'fast',
+        isFree: false,
+        upstreamModel: 'paid/trap',
+        upstreamSignature: 'paid-trap',
+        providerId: 'p2',
+        provider: { name: 'groq', isEnabled: true },
+      }),
+      modelRow({
+        id: 'm-free-same-provider',
+        slug: 'aether-free-backup',
+        tier: 'balanced',
+        isFree: true,
+        upstreamModel: 'free/backup:free',
+        upstreamSignature: 'free-backup',
+        providerId: 'p1',
+        provider: { name: 'openrouter', isEnabled: true },
+      }),
+    ];
+
+    providerMock.buildProviderClient.mockReturnValue(workingClient('openrouter', 'free/backup:free') as never);
+
+    const candidates = await resolveCandidates(freePrimary, { prefersFree: true });
+    const slugs = candidates.map((c) => c.model.slug);
+
+    expect(slugs).toContain('aether-free-primary');
+    expect(slugs).toContain('aether-free-backup');
+    expect(slugs).not.toContain('aether-paid-trap');
+  });
 });

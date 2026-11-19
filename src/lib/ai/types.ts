@@ -70,6 +70,12 @@ export interface GenerationOptions {
   model?: string;
   /** When false, only providers serving the exact requested model are tried (no tier fallback to a different model). */
   allowSubstitute?: boolean;
+  /** When true, failover substitutes are restricted to free models so free plans never spill onto paid models. */
+  prefersFree?: boolean;
+  /** Hint for failover substitution to prefer reasoning-capable models. */
+  wantsReasoning?: boolean;
+  /** Hint for failover substitution to prefer tool-calling models. */
+  needsTools?: boolean;
 }
 
 export interface AIResponse {
@@ -92,6 +98,8 @@ export type AIStreamChunk = {
   reasoning?: string;
   provider?: string;
   model?: string;
+  /** Canonical published Aether slug of the model that actually served this chunk. */
+  modelSlug?: string;
   finishReason?: string;
   error?: string;
   /** Internal diagnostic detail for operator logs, never sent to public callers. */

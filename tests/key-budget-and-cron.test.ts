@@ -223,10 +223,12 @@ describe('Scheduled cron sync endpoint', () => {
 });
 
 describe('Docs live model payload parsing', () => {
-  it('filters to chat models, prioritizes free models, and deduplicates slugs', () => {
+  it('filters to chat models, skips virtual auto entries, prioritizes free models, and deduplicates slugs', () => {
     const parsed = parseLiveModelsPayload({
       object: 'list',
       data: [
+        { id: 'auto', aether: { name: 'Aether Auto Router', vendor: 'Aether', kind: 'chat', free: true } },
+        { id: 'aether-auto', aether: { name: 'Aether Auto Alias', vendor: 'Aether', kind: 'chat', free: true } },
         { id: 'aether-flux-img', aether: { name: 'Flux', kind: 'image', free: true } },
         { id: 'aether-paid-pro', aether: { name: 'Paid Pro', vendor: 'Acme', kind: 'chat', free: false, context_window: 200_000 } },
         { id: 'aether-free-fast', aether: { name: 'Free Fast', vendor: 'Beta', kind: 'chat', free: true, context_window: 128_000 } },

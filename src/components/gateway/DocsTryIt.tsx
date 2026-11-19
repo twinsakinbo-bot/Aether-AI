@@ -58,7 +58,8 @@ export function parseLiveModelsPayload(payload: unknown): LiveCatalogModel[] {
       };
     };
     const slug = typeof raw.id === 'string' ? raw.id.trim() : '';
-    if (!slug || seen.has(slug)) continue;
+    const slugLower = slug.toLowerCase();
+    if (!slug || slugLower === 'auto' || slugLower === 'aether-auto' || seen.has(slug)) continue;
     seen.add(slug);
 
     const meta = raw.aether;
@@ -395,8 +396,9 @@ export function DocsTryIt({
 
       const interestingHeaders = [
         'content-type',
+        'x-aether-model',
         'x-aether-substitute',
-        'x-aether-cached',
+        'x-aether-cache',
         'retry-after',
         'cache-control',
       ];

@@ -3,6 +3,7 @@ import { authenticateGatewayClient } from '@/lib/gateway/auth';
 import {
   autoSelectModel,
   findModel,
+  isAutoModelSlug,
   resolveModel,
   routeGenerate,
   routeStream,
@@ -61,6 +62,7 @@ interface MessagesRequestBody {
   stop_sequences?: string[];
   tools?: unknown[];
   tool_choice?: unknown;
+  thinking?: unknown;
   stream?: boolean;
 }
 
@@ -227,15 +229,28 @@ export async function POST(req: NextRequest) {
   // Resolve the model. `auto` is supported here as well, because a client
   // that speaks Anthropic's format should not lose the gateway's routing.
   const requested = (body.model || 'auto').trim();
+  const isAuto = isAutoModelSlug(requested);
+  const needsTools = Array.isArray(body.tools) && body.tools.length > 0;
+  const wantsReasoning = Boolean(body.thinking);
+  const canUsePaid = planCanUsePaidModels(plan) || (await userHasWalletBalance(client.userId));
   let model: ResolvedModel | null = null;
-  let substituted = false;
+  const substituted = false;
 
-  if (requested === 'auto' || requested === 'aether-auto') {
+  if (isAuto) {
     model = await autoSelectModel({
       hasImages: images.length > 0,
+      wantsReasoning,
+      needsTools,
       prefersFree: plan === 'free',
     });
-    substituted = true;
+    if (!model && plan === 'free' && canUsePaid) {
+      model = await autoSelectModel({
+        hasImages: images.length > 0,
+        wantsReasoning,
+        needsTools,
+        prefersFree: false,
+      });
+    }
     if (!model) {
       return errorResponse(
         'No model is currently available. An operator needs to enable a provider.',
@@ -264,7 +279,6 @@ export async function POST(req: NextRequest) {
     return errorResponse(`"${model.slug}" is not a chat model.`, 400);
   }
 
-  const canUsePaid = planCanUsePaidModels(plan) || (await userHasWalletBalance(client.userId));
   if (!model.isFree && !canUsePaid) {
     return NextResponse.json(
       {
@@ -298,7 +312,6 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const isAuto = requested === 'auto' || requested === 'aether-auto';
   const options = {
     temperature: typeof body.temperature === 'number' ? body.temperature : undefined,
     topP: typeof body.top_p === 'number' ? body.top_p : undefined,
@@ -308,6 +321,9 @@ export async function POST(req: NextRequest) {
     tools: Array.isArray(body.tools) ? (body.tools as never[]) : undefined,
     toolChoice: body.tool_choice,
     allowSubstitute: isAuto,
+    prefersFree: !canUsePaid,
+    wantsReasoning,
+    needsTools,
   };
 
   void touchApiKey(client.id);
@@ -329,11 +345,12 @@ export async function POST(req: NextRequest) {
     const outcome = await routeGenerate(model, messages, options);
     const latencyMs = Date.now() - startedAt;
     const usage = outcome.response.usage || {};
+    const servedSlug = outcome.modelSlug || model.slug;
 
     await recordRequest({
       userId: client.userId,
       apiKeyId: client.id,
-      modelSlug: model.slug,
+      modelSlug: servedSlug,
       provider: outcome.provider,
       upstreamModel: outcome.model,
       status: 'SUCCESS',
@@ -378,7 +395,7 @@ export async function POST(req: NextRequest) {
         id: `msg_${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`,
         type: 'message',
         role: 'assistant',
-        model: model.slug,
+        model: servedSlug,
         content: contentBlocks,
         stop_reason: outcome.response.toolCalls?.length
           ? 'tool_use'
@@ -391,6 +408,7 @@ export async function POST(req: NextRequest) {
       },
       {
         headers: {
+          'x-aether-model': servedSlug,
           'x-aether-substitute': outcome.substitute ? '1' : '0',
         },
       }
@@ -445,6 +463,7 @@ function streamAnthropicMessages({
 
   let providerName = model.providerName;
   let upstreamModel = model.upstreamModel;
+  let servedModelSlug = model.slug;
   let usedSubstitute = substituted;
   let inputTokens = estimate;
   let outputTokens = 0;
@@ -463,19 +482,24 @@ function streamAnthropicMessages({
         );
       };
 
-      sendEvent('message_start', {
-        type: 'message_start',
-        message: {
-          id: messageId,
-          type: 'message',
-          role: 'assistant',
-          model: model.slug,
-          content: [],
-          stop_reason: null,
-          stop_sequence: null,
-          usage: { input_tokens: estimate, output_tokens: 0 },
-        },
-      });
+      let messageStarted = false;
+      const ensureMessageStart = () => {
+        if (messageStarted) return;
+        messageStarted = true;
+        sendEvent('message_start', {
+          type: 'message_start',
+          message: {
+            id: messageId,
+            type: 'message',
+            role: 'assistant',
+            model: servedModelSlug,
+            content: [],
+            stop_reason: null,
+            stop_sequence: null,
+            usage: { input_tokens: estimate, output_tokens: 0 },
+          },
+        });
+      };
 
       let textBlockStarted = false;
       let blockIndex = 0;
@@ -483,10 +507,14 @@ function streamAnthropicMessages({
 
       try {
         for await (const event of routeStream(model, messages, options as never)) {
+          if (event.modelSlug) servedModelSlug = event.modelSlug;
+          if (event.substituted) usedSubstitute = true;
+
           if (event.type === 'text') {
-            if (event.substituted) usedSubstitute = true;
             const textChunk = event.content || event.reasoning || '';
             if (!textChunk) continue;
+
+            ensureMessageStart();
 
             if (!textBlockStarted) {
               textBlockStarted = true;
@@ -507,6 +535,8 @@ function streamAnthropicMessages({
           }
 
           if (event.type === 'tool_call' && event.toolCalls?.length) {
+            ensureMessageStart();
+
             if (textBlockStarted) {
               sendEvent('content_block_stop', {
                 type: 'content_block_stop',
@@ -555,6 +585,7 @@ function streamAnthropicMessages({
           if (event.type === 'done') {
             if (event.provider) providerName = event.provider;
             if (event.model) upstreamModel = event.model;
+            if (event.modelSlug) servedModelSlug = event.modelSlug;
             if (event.substituted) usedSubstitute = true;
             if (event.finishReason) finishReason = event.finishReason;
             continue;
@@ -580,6 +611,7 @@ function streamAnthropicMessages({
           error: { type: 'api_error', message: failure },
         });
       } else {
+        ensureMessageStart();
         if (textBlockStarted) {
           sendEvent('content_block_stop', {
             type: 'content_block_stop',
@@ -615,7 +647,7 @@ function streamAnthropicMessages({
       await recordRequest({
         userId: client.userId,
         apiKeyId: client.id,
-        modelSlug: model.slug,
+        modelSlug: servedModelSlug,
         provider: providerName,
         upstreamModel,
         status: failure ? 'FAILURE' : 'SUCCESS',
@@ -636,6 +668,7 @@ function streamAnthropicMessages({
       'Content-Type': 'text/event-stream; charset=utf-8',
       'Cache-Control': 'no-cache, no-transform',
       Connection: 'keep-alive',
+      'x-aether-model': model.slug,
       'x-aether-substitute': usedSubstitute ? '1' : '0',
     },
   });

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { resolveSession } from '@/lib/auth/session';
-import { autoSelectModel, resolveModel, routeStream } from '@/lib/gateway/router';
+import { autoSelectModel, isAutoModelSlug, resolveModel, routeStream } from '@/lib/gateway/router';
 import {
   checkQuota,
   estimateRequestTokens,
@@ -70,6 +70,7 @@ export async function POST(req: NextRequest) {
 
   const plan = resolvePlanId(session.plan || 'free');
   const requested = (body.model || 'auto').trim();
+  const isAuto = isAutoModelSlug(requested);
   // Captured here because the narrowing does not survive into the closure
   // below, and the closure is where the messages are written.
   const userId = session.userId;
@@ -93,12 +94,24 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const model =
-    requested === 'auto' || requested === 'aether-auto'
-      ? await autoSelectModel({ prefersFree: plan === 'free' })
-      : await resolveModel(requested);
+  // The free plan reaches the free models only unless the user topped up their wallet.
+  const canUsePaid = planCanUsePaidModels(plan) || (await userHasWalletBalance(session.userId));
+
+  let model = isAuto
+    ? await autoSelectModel({ prefersFree: plan === 'free' })
+    : await resolveModel(requested);
+
+  if (!model && isAuto && plan === 'free' && canUsePaid) {
+    model = await autoSelectModel({ prefersFree: false });
+  }
 
   if (!model) {
+    if (isAuto) {
+      return NextResponse.json(
+        { error: 'No model is available right now. Please try again shortly.' },
+        { status: 503 }
+      );
+    }
     return NextResponse.json(
       { error: 'That model is not available. Pick another one from the list.' },
       { status: 404 }
@@ -113,8 +126,6 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  // The free plan reaches the free models only unless the user topped up their wallet.
-  const canUsePaid = planCanUsePaidModels(plan) || (await userHasWalletBalance(session.userId));
   if (!model.isFree && !canUsePaid) {
     return NextResponse.json(
       {
@@ -158,7 +169,7 @@ export async function POST(req: NextRequest) {
   }
   if (!conversationId) {
     const created = await createConversation(userId, {
-      model: requested,
+      model: isAuto ? 'auto' : requested,
       systemPrompt: body.systemPrompt?.trim(),
       presetId: body.presetId,
     });
@@ -190,12 +201,12 @@ export async function POST(req: NextRequest) {
     messages.unshift({ role: 'system', content: systemPrompt });
   }
 
-  const isAuto = requested === 'auto' || requested === 'aether-auto';
   const options = {
     temperature: typeof body.temperature === 'number' ? body.temperature : undefined,
     maxTokens: typeof body.maxTokens === 'number' ? body.maxTokens : 16384,
     timeoutMs: 120_000,
     allowSubstitute: isAuto,
+    prefersFree: !canUsePaid,
   };
 
   // The user's own message is kept, so the conversation reads back the way it
@@ -212,6 +223,8 @@ export async function POST(req: NextRequest) {
   const startedAt = Date.now();
   let provider = model.providerName;
   let upstream = model.upstreamModel;
+  let servedSlug = model.slug;
+  let usedSubstitute = false;
   let failure: string | null = null;
   let upstreamFailure: string | null = null;
   let answer = '';
@@ -225,10 +238,16 @@ export async function POST(req: NextRequest) {
       };
 
       // The browser is not told which backend served the request.
-      send({ type: 'meta', model: model.slug, conversationId });
+      send({ type: 'meta', model: servedSlug, conversationId });
 
       try {
         for await (const event of routeStream(model, messages, options as never)) {
+          if (event.modelSlug && event.modelSlug !== servedSlug) {
+            servedSlug = event.modelSlug;
+            send({ type: 'meta', model: servedSlug, conversationId });
+          }
+          if (event.substituted) usedSubstitute = true;
+
           if (event.type === 'text' && (event.content || event.reasoning)) {
             const textChunk = event.content || event.reasoning || '';
             if (event.content) {
@@ -252,6 +271,7 @@ export async function POST(req: NextRequest) {
           } else if (event.type === 'done') {
             if (event.provider) provider = event.provider;
             if (event.model) upstream = event.model;
+            if (event.modelSlug) servedSlug = event.modelSlug;
           } else if (event.type === 'error') {
             failure = event.error || 'The request failed.';
             upstreamFailure = event.upstreamError || failure;
@@ -264,7 +284,7 @@ export async function POST(req: NextRequest) {
         console.warn('[Playground] request failed:', failure);
         send({
           type: 'error',
-          error: `Model "${model.slug}" returned an error and could not complete the request.`,
+          error: `Model "${servedSlug}" returned an error and could not complete the request.`,
         });
       }
 
@@ -279,7 +299,7 @@ export async function POST(req: NextRequest) {
       if (!failure) {
         send({
           type: 'done',
-          model: model.slug,
+          model: servedSlug,
           conversationId,
           totalTokens: countedTotal,
         });
@@ -293,7 +313,7 @@ export async function POST(req: NextRequest) {
         await addMessage(userId, conversationId, {
           role: 'assistant',
           content: answer,
-          model: model.slug,
+          model: servedSlug,
           inputTokens: countedInput,
           outputTokens: countedOutput,
           totalTokens: countedTotal,
@@ -304,7 +324,7 @@ export async function POST(req: NextRequest) {
       await recordRequest({
         userId: session.userId,
         apiKeyId: null,
-        modelSlug: model.slug,
+        modelSlug: servedSlug,
         provider,
         upstreamModel: upstream,
         status: failure ? 'FAILURE' : 'SUCCESS',
@@ -313,6 +333,7 @@ export async function POST(req: NextRequest) {
         inputTokens: countedInput,
         outputTokens: countedOutput,
         totalTokens: countedTotal,
+        fallbackTriggered: usedSubstitute,
         errorMessage: upstreamFailure ?? failure ?? undefined,
         endpoint: '/api/playground',
         conversationId: conversationId || null,

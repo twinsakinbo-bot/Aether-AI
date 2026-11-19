@@ -161,23 +161,45 @@ export async function resolveModel(slug: string): Promise<ResolvedModel | null> 
   return toResolvedModel(row);
 }
 
-/** Looks up a model suitable for media (image, speech, etc.), with smart fallback */
-export async function resolveMediaModel(slug: string, kind: MediaKind): Promise<ResolvedModel | null> {
+/**
+ * Recognizes the gateway's automatic model-selection sentinel slugs
+ * ("auto", "aether-auto", or blank) case-insensitively.
+ */
+export function isAutoModelSlug(slug?: string | null): boolean {
+  const clean = (slug || '').trim().toLowerCase();
+  return clean === '' || clean === 'auto' || clean === 'aether-auto';
+}
+
+function isFreeAllowedRow(row: { isFree: boolean; upstreamModel?: string | null; slug: string }): boolean {
+  if (!row.isFree) return false;
+  const intel = lookupKnownModel(row.upstreamModel || row.slug);
+  const explicitlyFree = /:free$/i.test((row.upstreamModel || '').trim());
+  return !(intel?.isPaidCommercial && !explicitlyFree);
+}
+
+/** Looks up a model suitable for media (image, speech, etc.), with smart auto & free-plan fallback */
+export async function resolveMediaModel(
+  slug: string,
+  kind: MediaKind,
+  options?: { prefersFree?: boolean }
+): Promise<ResolvedModel | null> {
   const cleanSlug = (slug || '').trim();
-  if (cleanSlug && cleanSlug !== 'auto') {
+  const isAuto = isAutoModelSlug(cleanSlug);
+
+  if (!isAuto) {
     const direct = await resolveModel(cleanSlug);
     if (direct && direct.capabilities.includes(kind)) return direct;
   }
 
-  // Look for any enabled model with this capability or matching slug
-  const fallback = await prisma.gatewayModel.findFirst({
+  const candidates = await prisma.gatewayModel.findMany({
     where: {
       isEnabled: true,
+      ...(options?.prefersFree ? { isFree: true } : {}),
       OR: [
         { capabilities: { contains: kind } },
         { kind: kind },
       ],
-      ...(cleanSlug && cleanSlug !== 'auto'
+      ...(!isAuto
         ? {
             AND: [
               {
@@ -190,12 +212,23 @@ export async function resolveMediaModel(slug: string, kind: MediaKind): Promise<
           }
         : {}),
     },
-    include: { provider: { select: { name: true } } },
+    include: { provider: { select: { name: true, isEnabled: true } } },
     orderBy: [{ isFree: 'desc' }, { sortOrder: 'asc' }],
+    take: 12,
   });
 
-  if (fallback) return toResolvedModel(fallback);
-  if (cleanSlug && cleanSlug !== 'auto') return resolveModel(cleanSlug);
+  const viable = candidates
+    .filter((row) => row.provider?.isEnabled !== false)
+    .filter((row) => (!options?.prefersFree ? true : isFreeAllowedRow(row)))
+    .sort((a, b) => {
+      const aCooling = isCoolingDown(a.id, a.provider.name);
+      const bCooling = isCoolingDown(b.id, b.provider.name);
+      if (aCooling !== bCooling) return Number(aCooling) - Number(bCooling);
+      return Number(b.isFree) - Number(a.isFree) || a.sortOrder - b.sortOrder;
+    });
+
+  if (viable.length > 0) return toResolvedModel(viable[0]);
+  if (!isAuto) return resolveModel(cleanSlug);
   return null;
 }
 
@@ -220,20 +253,19 @@ const TIER_BASE_SCORE: Record<string, number> = {
  * Chooses a model when the caller did not name one.
  *
  * The signals are deliberately few. Vision wins if the request carries images.
- * Reasoning wins if the caller asked for a reasoning budget. Otherwise the
- * balanced tier is the default, because it is the tier we seeded to be good
- * enough for most work without being needlessly expensive.
+ * Reasoning wins if the caller asked for a reasoning budget. Tools wins if
+ * tool definitions are attached. Otherwise the balanced tier is the default,
+ * because it is the tier we seeded to be good enough for most work without
+ * being needlessly expensive.
  *
- * The tiebreak matters more than it looks. Every free model lands in the
- * fast tier, because free models are cheap, so the tier alone cannot order
- * them and an earlier version picked one at random. Context window and
- * capability count break the tie, which is what a person would do: a model
- * with a large context and tool support is the better default than a small
- * one with neither, at the same price.
+ * Cooling-down models (whose circuit breaker recently tripped) are heavily
+ * penalized so healthy models win automatically, and tiebreaks use context
+ * window, capabilities, and price.
  */
 export async function autoSelectModel(input: {
   hasImages?: boolean;
   wantsReasoning?: boolean;
+  needsTools?: boolean;
   prefersFree?: boolean;
 }): Promise<ResolvedModel | null> {
   const eligible = await prisma.gatewayModel.findMany({
@@ -256,52 +288,68 @@ export async function autoSelectModel(input: {
 
   if (eligible.length === 0) return null;
 
-  const scored = eligible
+  const planFiltered = eligible
     // A model whose provider is switched off cannot serve anything.
     .filter((row) => row.provider?.isEnabled !== false)
-    // Never auto-select a commercial paid model when prefersFree is true, even if an older DB row marked isFree=true.
+    // Never auto-select a model that cannot answer chat completions.
     .filter((row) => {
-      if (!input.prefersFree) return true;
-      const intel = lookupKnownModel(row.upstreamModel || row.slug);
-      const explicitlyFree = /:free$/i.test((row.upstreamModel || '').trim());
-      return !(intel?.isPaidCommercial && !explicitlyFree);
+      const caps = (row.capabilities || '').split(',').map((c) => c.trim()).filter(Boolean);
+      return caps.length === 0 || caps.includes('chat');
     })
-    // A model that no provider can serve is not a candidate. A provider that
-    // refused it is recorded, and the model is only picked again when a
-    // catalogue sync says otherwise. A model with no offering rows at all is
-    // from before the offering table was built, so it is not filtered out.
-    .filter((row) => row.offerings.length === 0 || row.offerings.some((o) => o.isLive))
-    .map((row) => {
-      const caps = (row.capabilities || '').split(',').map((c) => c.trim());
-      let score = TIER_BASE_SCORE[row.tier] ?? 25;
+    // Never auto-select a commercial paid model when prefersFree is true, even if an older DB row marked isFree=true.
+    .filter((row) => (!input.prefersFree ? true : isFreeAllowedRow(row)));
 
-      // What the request asks for.
-      if (input.hasImages) {
-        if (caps.includes('vision')) score += 100;
-        else score -= 40;
-      }
-      if (input.wantsReasoning) {
-        // Reasoning is a capability. The tier says how fast and how good a
-        // model is, not what it can do.
-        if (caps.includes('reasoning')) score += 100;
-        else score -= 25;
-      }
-      if (input.prefersFree && row.isFree) score += 15;
+  if (planFiltered.length === 0) return null;
 
-      // More usable context is better at the same price. The scale is
-      // logarithmic, because the difference between 4K and 32K matters and
-      // the difference between 256K and 512K does not.
-      score += Math.min(20, Math.log10(Math.max(1, row.contextWindow)) * 3.5);
+  // Prefer models that have at least one live provider offering (or legacy rows
+  // with no offering table entries yet). Fall back to the full enabled pool only
+  // if every single offering was temporarily marked stale, rather than 503ing.
+  const withLiveOfferings = planFiltered.filter(
+    (row) => !row.offerings || row.offerings.length === 0 || row.offerings.some((o) => o.isLive)
+  );
+  const candidatePool = withLiveOfferings.length > 0 ? withLiveOfferings : planFiltered;
 
-      // A model that can call tools and reason is more broadly useful.
-      if (caps.includes('tools')) score += 3;
-      if (caps.includes('reasoning')) score += 2;
+  const scored = candidatePool.map((row) => {
+    const caps = (row.capabilities || '').split(',').map((c) => c.trim());
+    let score = TIER_BASE_SCORE[row.tier] ?? 25;
 
-      // Cheaper is the last tiebreaker, never the main signal.
-      score += Math.max(0, 10 - row.inputPricePerMillion * 3);
+    // What the request asks for.
+    if (input.hasImages) {
+      if (caps.includes('vision')) score += 100;
+      else score -= 40;
+    }
+    if (input.wantsReasoning) {
+      // Reasoning is a capability. The tier says how fast and how good a
+      // model is, not what it can do.
+      if (caps.includes('reasoning')) score += 100;
+      else score -= 25;
+    }
+    if (input.needsTools) {
+      if (caps.includes('tools')) score += 100;
+      else score -= 30;
+    }
+    if (input.prefersFree && row.isFree) score += 15;
 
-      return { row, score };
-    });
+    // Deprioritize models currently inside a failure circuit-breaker cooldown so
+    // `model: "auto"` routes straight around unhealthy models or providers.
+    if (row.id && row.provider?.name && isCoolingDown(row.id, row.provider.name)) {
+      score -= 200;
+    }
+
+    // More usable context is better at the same price. The scale is
+    // logarithmic, because the difference between 4K and 32K matters and
+    // the difference between 256K and 512K does not.
+    score += Math.min(20, Math.log10(Math.max(1, row.contextWindow)) * 3.5);
+
+    // A model that can call tools and reason is more broadly useful.
+    if (caps.includes('tools')) score += 3;
+    if (caps.includes('reasoning')) score += 2;
+
+    // Cheaper is the last tiebreaker, never the main signal.
+    score += Math.max(0, 10 - row.inputPricePerMillion * 3);
+
+    return { row, score };
+  });
 
   if (scored.length === 0) return null;
 
@@ -312,15 +360,23 @@ export async function autoSelectModel(input: {
 /**
  * Builds the ordered list of backends to try for a model.
  *
- * The first entry is the model exactly as requested. The rest are substitutes.
+ * The first entry is the model exactly as requested. The rest are substitutes
+ * when `allowSubstitute` is enabled (e.g. `model: "auto"`).
  */
 export async function resolveCandidates(
   model: ResolvedModel,
-  options?: { allowSubstitute?: boolean }
+  options?: {
+    allowSubstitute?: boolean;
+    prefersFree?: boolean;
+    hasImages?: boolean;
+    wantsReasoning?: boolean;
+    needsTools?: boolean;
+  }
 ): Promise<RouteCandidate[]> {
   const allowSubstitute = options?.allowSubstitute ?? true;
   const candidates: RouteCandidate[] = [];
-  const seenProviders = new Set<string>();
+  const seenPrimaryProviders = new Set<string>();
+  const seenProviderModels = new Set<string>();
 
   const pushCandidate = async (
     row: {
@@ -338,9 +394,11 @@ export async function resolveCandidates(
     },
     isSubstitute: boolean
   ) => {
-    // One try per provider. The same backend refusing twice is the same
-    // answer twice, and it costs the caller the time of both.
-    if (seenProviders.has(row.providerId)) return;
+    const key = `${row.providerId}:${row.upstreamModel}`;
+    // Never try the exact same provider + upstream model twice.
+    if (seenProviderModels.has(key)) return;
+    // For the requested model itself, try each backend once.
+    if (!isSubstitute && seenPrimaryProviders.has(row.providerId)) return;
 
     const providerRow = await getProviderByName(row.provider.name);
     if (!providerRow || !providerRow.isEnabled) return;
@@ -348,7 +406,8 @@ export async function resolveCandidates(
     const client = buildProviderClient(providerRow);
     if (!client) return;
 
-    seenProviders.add(row.providerId);
+    seenProviderModels.add(key);
+    if (!isSubstitute) seenPrimaryProviders.add(row.providerId);
     candidates.push({
       model: { ...toResolvedModel(row as never), providerName: row.provider.name },
       provider: client,
@@ -409,7 +468,8 @@ export async function resolveCandidates(
     await pushCandidate(primary as never, false);
   }
 
-  // 2. Another model of the same tier, cheapest first (only when substitution is allowed, e.g. `auto`).
+  // 2. Another model of the same tier (only when substitution is allowed, e.g. `auto`),
+  //    expanding to other auto-selectable tiers when the same tier is sparse.
   //
   //    When a caller explicitly chooses a specific model, allowSubstitute is false so
   //    an error with the chosen model returns an immediate error instead of silently
@@ -418,21 +478,76 @@ export async function resolveCandidates(
     return candidates;
   }
 
-  const tierFallback = await prisma.gatewayModel.findMany({
+  const sameTierRows = await prisma.gatewayModel.findMany({
     where: {
       isEnabled: true,
+      kind: 'chat',
       tier: model.tier,
       slug: { not: model.slug },
-      providerId: { notIn: [...seenProviders] },
+      ...(options?.prefersFree ? { isFree: true } : {}),
     },
     include: { provider: { select: { name: true, isEnabled: true } } },
     orderBy: [{ inputPricePerMillion: 'asc' }, { sortOrder: 'asc' }],
-    take: 4,
+    take: 10,
   });
 
-  for (const row of tierFallback) {
-    if (!row.capabilities || !row.capabilities.split(',').includes('chat')) continue;
+  let fallbackPool = [...sameTierRows];
+
+  // If the same tier has too few viable substitutes (common when only a few
+  // free models exist or an entire tier is degraded), also pull cross-tier
+  // auto-selectable chat models so `model: "auto"` stays resilient.
+  if (fallbackPool.filter((r) => r.slug !== model.slug).length < 4) {
+    const crossTierRows = await prisma.gatewayModel.findMany({
+      where: {
+        isEnabled: true,
+        isAutoSelectable: true,
+        kind: 'chat',
+        slug: { not: model.slug },
+        ...(options?.prefersFree ? { isFree: true } : {}),
+      },
+      include: { provider: { select: { name: true, isEnabled: true } } },
+      orderBy: [{ inputPricePerMillion: 'asc' }, { sortOrder: 'asc' }],
+      take: 10,
+    });
+    const seenSlugs = new Set(fallbackPool.map((r) => r.slug));
+    for (const extra of crossTierRows) {
+      if (!seenSlugs.has(extra.slug)) {
+        seenSlugs.add(extra.slug);
+        fallbackPool.push(extra);
+      }
+    }
+  }
+
+  const scoredSubstitutes = fallbackPool
+    .filter((row) => row.slug !== model.slug)
+    .filter((row) => row.provider?.isEnabled !== false)
+    .filter((row) => {
+      const caps = (row.capabilities || '').split(',').map((c) => c.trim());
+      return caps.includes('chat');
+    })
+    .filter((row) => (!options?.prefersFree ? true : isFreeAllowedRow(row)))
+    .map((row) => {
+      const caps = (row.capabilities || '').split(',').map((c) => c.trim());
+      let priority = 0;
+      if (row.id && row.provider?.name && isCoolingDown(row.id, row.provider.name)) priority -= 200;
+      // Prefer trying another provider first before falling back to another model on the same provider.
+      if (!seenPrimaryProviders.has(row.providerId)) priority += 40;
+      if (row.tier === model.tier) priority += 20;
+      if (options?.hasImages && caps.includes('vision')) priority += 60;
+      if (options?.wantsReasoning && caps.includes('reasoning')) priority += 60;
+      if (options?.needsTools && caps.includes('tools')) priority += 60;
+      return { row, priority };
+    })
+    .sort((a, b) => b.priority - a.priority);
+
+  let substitutesAdded = 0;
+  for (const { row } of scoredSubstitutes) {
+    if (substitutesAdded >= 4) break;
+    const beforeCount = candidates.length;
     await pushCandidate(row as never, true);
+    if (candidates.length > beforeCount) {
+      substitutesAdded += 1;
+    }
   }
 
   return candidates;
@@ -442,6 +557,8 @@ export interface RouteOutcome {
   response: AIResponse;
   provider: string;
   model: string;
+  /** Canonical published Aether slug of the model that answered. */
+  modelSlug: string;
   substitute: boolean;
 }
 
@@ -457,6 +574,10 @@ export async function routeGenerate(
 ): Promise<RouteOutcome> {
   const candidates = await resolveCandidates(model, {
     allowSubstitute: options?.allowSubstitute,
+    prefersFree: options?.prefersFree,
+    hasImages: Boolean(options?.images?.length),
+    wantsReasoning: Boolean(options?.wantsReasoning || options?.reasoningEffort),
+    needsTools: Boolean(options?.needsTools || options?.tools?.length),
   });
   if (candidates.length === 0) {
     throw new PermanentProviderError(
@@ -484,6 +605,7 @@ export async function routeGenerate(
         response,
         provider: candidate.provider.name,
         model: candidate.model.upstreamModel,
+        modelSlug: candidate.model.slug,
         substitute: candidate.isSubstitute,
       };
     } catch (err: unknown) {
@@ -533,6 +655,10 @@ export async function* routeStream(
 ): AsyncIterable<AIStreamChunk> {
   const candidates = await resolveCandidates(model, {
     allowSubstitute: options?.allowSubstitute,
+    prefersFree: options?.prefersFree,
+    hasImages: Boolean(options?.images?.length),
+    wantsReasoning: Boolean(options?.wantsReasoning || options?.reasoningEffort),
+    needsTools: Boolean(options?.needsTools || options?.tools?.length),
   });
   if (candidates.length === 0) {
     yield { type: 'error', error: `No provider is available to serve model "${model.slug}".` };
@@ -557,6 +683,7 @@ export async function* routeStream(
         yield {
           ...chunk,
           model: candidate.model.upstreamModel,
+          modelSlug: candidate.model.slug,
           provider: candidate.provider.name,
           substituted: candidate.isSubstitute,
         };

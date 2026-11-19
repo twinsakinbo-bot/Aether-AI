@@ -153,7 +153,7 @@ async function startNextServer(port) {
   return { child, baseUrl };
 }
 
-const ROUTES = ['/', '/models', '/pricing', '/docs', '/showcase', '/status', '/login', '/changelog'];
+const ROUTES = ['/', '/models', '/models/auto', '/pricing', '/docs', '/showcase', '/status', '/login', '/changelog'];
 
 async function auditRoute(page, baseUrl, route, options) {
   const pageErrors = [];
@@ -256,6 +256,18 @@ async function verifyInteractiveFlows(context, baseUrl) {
       body: JSON.stringify({
         object: 'list',
         data: [
+          {
+            id: 'auto',
+            object: 'model',
+            aether: {
+              name: 'Aether Auto Router',
+              vendor: 'Aether',
+              kind: 'chat',
+              free: true,
+              context_window: 128000,
+              virtual: true,
+            },
+          },
           {
             id: 'aether-smoke-live-model',
             object: 'model',

@@ -3,6 +3,7 @@ import { authenticateGatewayClient } from '@/lib/gateway/auth';
 import {
   autoSelectModel,
   findModel,
+  isAutoModelSlug,
   resolveModel,
   routeGenerate,
   routeStream,
@@ -189,16 +190,28 @@ export async function POST(req: NextRequest) {
 
   // Resolve the model. `auto` lets the gateway choose based on the request.
   const requested = (body.model || 'auto').trim();
+  const isAuto = isAutoModelSlug(requested);
+  const needsTools = Array.isArray(body.tools) && body.tools.length > 0;
+  const wantsReasoning = Boolean(body.reasoning_effort);
+  const canUsePaid = planCanUsePaidModels(plan) || (await userHasWalletBalance(client.userId));
   let model = null;
-  let substituted = false;
+  const substituted = false;
 
-  if (requested === 'auto' || requested === 'aether-auto') {
+  if (isAuto) {
     model = await autoSelectModel({
       hasImages: images.length > 0,
-      wantsReasoning: Boolean(body.reasoning_effort),
+      wantsReasoning,
+      needsTools,
       prefersFree: plan === 'free',
     });
-    substituted = true;
+    if (!model && plan === 'free' && canUsePaid) {
+      model = await autoSelectModel({
+        hasImages: images.length > 0,
+        wantsReasoning,
+        needsTools,
+        prefersFree: false,
+      });
+    }
     if (!model) {
       return errorResponse(
         'No model is currently available. An operator needs to enable a provider.',
@@ -245,7 +258,6 @@ export async function POST(req: NextRequest) {
   // The free plan reaches the free models. A paid model on the free plan
   // would spend the operator's money, so it is refused unless the user has
   // topped up their wallet balance.
-  const canUsePaid = planCanUsePaidModels(plan) || (await userHasWalletBalance(client.userId));
   if (!model.isFree && !canUsePaid) {
     return NextResponse.json(
       {
@@ -308,7 +320,6 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const isAuto = requested === 'auto' || requested === 'aether-auto';
   const options = {
     temperature: typeof body.temperature === 'number' ? body.temperature : undefined,
     topP: typeof body.top_p === 'number' ? body.top_p : undefined,
@@ -327,6 +338,9 @@ export async function POST(req: NextRequest) {
     tools: Array.isArray(body.tools) ? (body.tools as never[]) : undefined,
     toolChoice: body.tool_choice,
     allowSubstitute: isAuto,
+    prefersFree: !canUsePaid,
+    wantsReasoning,
+    needsTools,
   };
 
   void touchApiKey(client.id);
@@ -373,6 +387,7 @@ export async function POST(req: NextRequest) {
     const outcome = await routeGenerate(model, messages, options);
     const latencyMs = Date.now() - startedAt;
     const usage = outcome.response.usage || {};
+    const servedSlug = outcome.modelSlug || model.slug;
 
     if (cacheKey && outcome.response.content) {
       storeCachedPromptResponse(cacheKey, {
@@ -385,7 +400,7 @@ export async function POST(req: NextRequest) {
     await recordRequest({
       userId: client.userId,
       apiKeyId: client.id,
-      modelSlug: model.slug,
+      modelSlug: servedSlug,
       provider: outcome.provider,
       upstreamModel: outcome.model,
       status: 'SUCCESS',
@@ -403,7 +418,7 @@ export async function POST(req: NextRequest) {
         id: `aether-${crypto.randomUUID()}`,
         object: 'chat.completion',
         created: Math.floor(Date.now() / 1000),
-        model: model.slug,
+        model: servedSlug,
         choices: [
           {
             index: 0,
@@ -431,6 +446,7 @@ export async function POST(req: NextRequest) {
       },
       {
         headers: {
+          'x-aether-model': servedSlug,
           'x-aether-substitute': outcome.substitute ? '1' : '0',
           'x-aether-cache': 'MISS',
         },
@@ -661,6 +677,7 @@ function streamResponse({
 
   let providerName = model.providerName;
   let upstreamModel = model.upstreamModel;
+  let servedModelSlug = model.slug;
   let usedSubstitute = substituted;
   let inputTokens = 0;
   let outputTokens = 0;
@@ -681,12 +698,13 @@ function streamResponse({
         id: completionId,
         object: 'chat.completion.chunk',
         created: Math.floor(Date.now() / 1000),
-        model: model.slug,
+        model: servedModelSlug,
         choices: [{ index: 0, delta, finish_reason: finishReason }],
       });
 
       try {
         for await (const event of routeStream(model, messages, options as never)) {
+          if (event.modelSlug) servedModelSlug = event.modelSlug;
           if (event.type === 'text') {
             if (event.substituted) usedSubstitute = true;
             if (event.content) {
@@ -699,6 +717,7 @@ function streamResponse({
           }
 
           if (event.type === 'tool_call' && event.toolCalls?.length) {
+            if (event.substituted) usedSubstitute = true;
             const deltas = event.toolCalls.map((tc) => ({
               index: tc.index,
               id: tc.id,
@@ -712,6 +731,7 @@ function streamResponse({
           if (event.type === 'done') {
             if (event.provider) providerName = event.provider;
             if (event.model) upstreamModel = event.model;
+            if (event.modelSlug) servedModelSlug = event.modelSlug;
             if (event.substituted) usedSubstitute = true;
             if (event.finishReason) {
               sentFinishReason = true;
@@ -789,7 +809,7 @@ function streamResponse({
         id: completionId,
         object: 'chat.completion.chunk',
         created: Math.floor(Date.now() / 1000),
-        model: model.slug,
+        model: servedModelSlug,
         choices: [],
         usage: {
           prompt_tokens: countedInput,
@@ -797,6 +817,7 @@ function streamResponse({
           total_tokens: countedTotal,
         },
         aether: {
+          model: servedModelSlug,
           substitute: usedSubstitute,
         },
       });
@@ -809,7 +830,7 @@ function streamResponse({
       await recordRequest({
         userId: client.userId,
         apiKeyId: client.id,
-        modelSlug: model.slug,
+        modelSlug: servedModelSlug,
         provider: providerName,
         upstreamModel,
         status: failure ? 'FAILURE' : 'SUCCESS',
@@ -830,6 +851,7 @@ function streamResponse({
       'Content-Type': 'text/event-stream; charset=utf-8',
       'Cache-Control': 'no-cache, no-transform',
       Connection: 'keep-alive',
+      'x-aether-model': model.slug,
       'x-aether-substitute': usedSubstitute ? '1' : '0',
       'x-aether-cache': 'MISS',
       'x-aether-plan': plan,

@@ -19,14 +19,22 @@ vi.mock('@/lib/db/prisma', () => ({ prisma: prismaMock }));
 
 vi.mock('@/lib/gateway/providers', () => ({ getEnabledProviders: vi.fn() }));
 
-import { autoSelectModel } from '@/lib/gateway/router';
+import {
+  autoSelectModel,
+  isAutoModelSlug,
+  markProviderCircuitCooldown,
+  resetRouterCircuitBreaker,
+  resolveMediaModel,
+} from '@/lib/gateway/router';
 
 function row(overrides: Record<string, unknown> = {}) {
   return {
+    id: 'm-default',
     slug: 'aether-model',
     displayName: 'Model',
     description: null,
     tier: 'balanced',
+    kind: 'chat',
     capabilities: 'chat',
     contextWindow: 128000,
     maxOutputTokens: 4096,
@@ -54,11 +62,33 @@ function setRows(rows: Array<Record<string, unknown>>) {
 }
 
 beforeEach(() => {
+  resetRouterCircuitBreaker();
   setRows([]);
 });
 
 afterEach(() => {
+  resetRouterCircuitBreaker();
   vi.clearAllMocks();
+});
+
+describe('isAutoModelSlug', () => {
+  it('recognizes auto, aether-auto, and blank strings case-insensitively', () => {
+    expect(isAutoModelSlug('auto')).toBe(true);
+    expect(isAutoModelSlug('AUTO')).toBe(true);
+    expect(isAutoModelSlug('  Auto  ')).toBe(true);
+    expect(isAutoModelSlug('aether-auto')).toBe(true);
+    expect(isAutoModelSlug('AETHER-AUTO')).toBe(true);
+    expect(isAutoModelSlug('')).toBe(true);
+    expect(isAutoModelSlug('   ')).toBe(true);
+    expect(isAutoModelSlug(null)).toBe(true);
+    expect(isAutoModelSlug(undefined)).toBe(true);
+  });
+
+  it('rejects concrete published model slugs', () => {
+    expect(isAutoModelSlug('aether-llama-3-3-70b')).toBe(false);
+    expect(isAutoModelSlug('auto-coder')).toBe(false);
+    expect(isAutoModelSlug('gpt-4o')).toBe(false);
+  });
 });
 
 describe('autoSelectModel', () => {
@@ -123,6 +153,69 @@ describe('autoSelectModel', () => {
     expect(model?.slug).toBe('aether-reasoner');
   });
 
+  it('picks a tool-calling model when tools are attached to the request', async () => {
+    setRows([
+      row({ slug: 'aether-no-tools', tier: 'balanced', contextWindow: 200000, capabilities: 'chat' }),
+      row({ slug: 'aether-with-tools', tier: 'fast', contextWindow: 128000, capabilities: 'chat,tools' }),
+    ]);
+
+    const model = await autoSelectModel({ needsTools: true });
+
+    expect(model?.slug).toBe('aether-with-tools');
+  });
+
+  it('ignores non-chat models even if marked auto-selectable', async () => {
+    setRows([
+      row({ slug: 'aether-img-only', tier: 'balanced', kind: 'image', capabilities: 'image' }),
+      row({ slug: 'aether-chat-ok', tier: 'fast', kind: 'chat', capabilities: 'chat' }),
+    ]);
+
+    const model = await autoSelectModel({});
+
+    expect(model?.slug).toBe('aether-chat-ok');
+  });
+
+  it('routes around providers currently in circuit-breaker cooldown', async () => {
+    markProviderCircuitCooldown('flaky-provider', 30_000);
+    setRows([
+      row({
+        id: 'm-flaky',
+        slug: 'aether-flaky-best',
+        tier: 'balanced',
+        contextWindow: 262144,
+        capabilities: 'chat,tools',
+        provider: { name: 'flaky-provider', isEnabled: true },
+      }),
+      row({
+        id: 'm-healthy',
+        slug: 'aether-healthy-backup',
+        tier: 'fast',
+        contextWindow: 128000,
+        capabilities: 'chat',
+        provider: { name: 'healthy-provider', isEnabled: true },
+      }),
+    ]);
+
+    const model = await autoSelectModel({});
+
+    expect(model?.slug).toBe('aether-healthy-backup');
+  });
+
+  it('falls back to enabled models instead of returning null when all offerings are temporarily stale', async () => {
+    setRows([
+      row({
+        slug: 'aether-stale-offering',
+        tier: 'balanced',
+        capabilities: 'chat',
+        offerings: [{ available: false, provider: { isEnabled: true } }],
+      }),
+    ]);
+
+    const model = await autoSelectModel({});
+
+    expect(model?.slug).toBe('aether-stale-offering');
+  });
+
   it('only considers free models for a plan that cannot pay', async () => {
     setRows([
       row({ slug: 'aether-paid', tier: 'balanced', isFree: false, contextWindow: 128000 }),
@@ -153,5 +246,44 @@ describe('autoSelectModel', () => {
     setRows([]);
 
     expect(await autoSelectModel({})).toBeNull();
+  });
+});
+
+describe('resolveMediaModel with auto slugs', () => {
+  it('resolves auto and aether-auto for media kinds while respecting prefersFree and cooldowns', async () => {
+    markProviderCircuitCooldown('cooling-media', 30_000);
+    setRows([
+      row({
+        id: 'img-paid',
+        slug: 'aether-flux-pro',
+        kind: 'image',
+        capabilities: 'image',
+        isFree: false,
+        provider: { name: 'healthy-media', isEnabled: true },
+      }),
+      row({
+        id: 'img-cooling',
+        slug: 'aether-flux-cooling',
+        kind: 'image',
+        capabilities: 'image',
+        isFree: true,
+        sortOrder: 1,
+        provider: { name: 'cooling-media', isEnabled: true },
+      }),
+      row({
+        id: 'img-free-healthy',
+        slug: 'aether-flux-free',
+        kind: 'image',
+        capabilities: 'image',
+        isFree: true,
+        sortOrder: 2,
+        provider: { name: 'healthy-media', isEnabled: true },
+      }),
+    ]);
+
+    const freePick = await resolveMediaModel('AETHER-AUTO', 'image', { prefersFree: true });
+    expect(freePick?.slug).toBe('aether-flux-free');
+    const where = prismaMock.gatewayModel.findMany.mock.calls[0][0].where;
+    expect(where.isFree).toBe(true);
   });
 });

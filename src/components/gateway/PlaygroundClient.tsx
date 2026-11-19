@@ -106,6 +106,14 @@ function belongsTo(model: PlaygroundModel, tab: Modality): boolean {
 interface ChatTurn {
   role: 'user' | 'assistant';
   content: string;
+  model?: string;
+}
+
+function normalizeModelSelection(value?: string | null): string {
+  const clean = (value || '').trim();
+  const lower = clean.toLowerCase();
+  if (!clean || lower === 'auto' || lower === 'aether-auto') return 'auto';
+  return clean;
 }
 
 function formatThread(turns: ChatTurn[]): string {
@@ -124,7 +132,7 @@ export function PlaygroundClient({
   const isChatMode = mode === 'chat';
   const searchParams = useSearchParams();
   const [models, setModels] = useState<PlaygroundModel[]>(initialModels);
-  const [model, setModel] = useState(searchParams.get('model') || 'auto');
+  const [model, setModel] = useState(() => normalizeModelSelection(searchParams.get('model')));
   const [prompt, setPrompt] = useState('');
   const [systemPrompt, setSystemPrompt] = useState('');
   const [temperature, setTemperature] = useState<number>(0.7);
@@ -219,20 +227,21 @@ export function PlaygroundClient({
         setModality('chat');
         setActiveConversationId(id);
         setError(null);
-        const messages: Array<{ role: string; content: string; totalTokens?: number }> =
+        const messages: Array<{ role: string; content: string; model?: string | null; totalTokens?: number }> =
           found?.messages ?? [];
         const loadedTurns: ChatTurn[] = messages
           .filter((m) => m.role === 'user' || m.role === 'assistant')
           .map((m) => ({
             role: m.role === 'assistant' ? 'assistant' : 'user',
             content: m.content,
+            model: m.role === 'assistant' && m.model ? m.model : undefined,
           }));
         setThread(loadedTurns);
         setResponse(formatThread(loadedTurns));
         setTotalTokens(
           messages.reduce((sum, m) => sum + (typeof m.totalTokens === 'number' ? m.totalTokens : 0), 0)
         );
-        if (found?.conversation?.model) setModel(found.conversation.model);
+        if (found?.conversation?.model) setModel(normalizeModelSelection(found.conversation.model));
         if (typeof found?.conversation?.systemPrompt === 'string') {
           setSystemPrompt(found.conversation.systemPrompt);
         }
@@ -247,7 +256,7 @@ export function PlaygroundClient({
       const prefModel = localStorage.getItem('aether.pref.model');
       const prefTemp = localStorage.getItem('aether.pref.temperature');
       const prefMaxTokens = localStorage.getItem('aether.pref.maxTokens');
-      if (!searchParams.get('model') && prefModel) setModel(prefModel);
+      if (!searchParams.get('model') && prefModel) setModel(normalizeModelSelection(prefModel));
       if (prefTemp && Number.isFinite(parseFloat(prefTemp))) {
         setTemperature(parseFloat(prefTemp));
       }
@@ -314,7 +323,8 @@ export function PlaygroundClient({
     const previousThread = thread;
     const nextMessages: ChatTurn[] = [...previousThread, { role: 'user', content: text }];
     if (!overrideText) setPrompt('');
-    setThread([...nextMessages, { role: 'assistant', content: '' }]);
+    let turnModel = model === 'auto' ? '' : model;
+    setThread([...nextMessages, { role: 'assistant', content: '', model: turnModel || undefined }]);
     setResponse(formatThread(nextMessages));
 
     const controller = new AbortController();
@@ -329,7 +339,7 @@ export function PlaygroundClient({
         },
         body: JSON.stringify({
           model,
-          messages: nextMessages,
+          messages: nextMessages.map((t) => ({ role: t.role, content: t.content })),
           systemPrompt: systemPrompt.trim() || undefined,
           temperature,
           maxTokens,
@@ -375,7 +385,7 @@ export function PlaygroundClient({
               assistantReply += event.content || '';
               const liveTurns: ChatTurn[] = [
                 ...nextMessages,
-                { role: 'assistant', content: assistantReply },
+                { role: 'assistant', content: assistantReply, model: turnModel || undefined },
               ];
               setThread(liveTurns);
               setResponse(formatThread(liveTurns));
@@ -383,7 +393,7 @@ export function PlaygroundClient({
               reasoningReply += event.content || '';
               const liveTurns: ChatTurn[] = [
                 ...nextMessages,
-                { role: 'assistant', content: reasoningReply },
+                { role: 'assistant', content: reasoningReply, model: turnModel || undefined },
               ];
               setThread(liveTurns);
               setResponse(formatThread(liveTurns));
@@ -392,10 +402,26 @@ export function PlaygroundClient({
                 turnTokens = event.totalTokens;
               }
             } else if (event.type === 'meta') {
-              setMeta({ model: event.model });
+              if (typeof event.model === 'string' && event.model) {
+                turnModel = event.model;
+                setMeta({ model: event.model });
+                const currentText = assistantReply || reasoningReply;
+                setThread([
+                  ...nextMessages,
+                  { role: 'assistant', content: currentText, model: turnModel },
+                ]);
+              }
               if (event.conversationId) setActiveConversationId(event.conversationId);
             } else if (event.type === 'done') {
-              setMeta({ model: event.model });
+              if (typeof event.model === 'string' && event.model) {
+                turnModel = event.model;
+                setMeta({ model: event.model });
+                const currentText = assistantReply || reasoningReply;
+                setThread([
+                  ...nextMessages,
+                  { role: 'assistant', content: currentText, model: turnModel },
+                ]);
+              }
               const reportedTokens =
                 typeof event.totalTokens === 'number' && event.totalTokens > 0
                   ? event.totalTokens
@@ -1096,6 +1122,14 @@ export function PlaygroundClient({
                       );
                     }
 
+                    const turnModelSlug =
+                      turn.model || (idx === thread.length - 1 ? meta.model : undefined);
+                    const turnModelObj = turnModelSlug
+                      ? models.find((m) => m.slug === turnModelSlug)
+                      : activeModelObj;
+                    const turnLabel =
+                      turnModelObj?.displayName || turnModelSlug || activeModelDisplayName;
+
                     return (
                       <div key={idx} className="flex items-start gap-3">
                         <div
@@ -1105,7 +1139,9 @@ export function PlaygroundClient({
                             background: 'var(--bg-surface)',
                           }}
                         >
-                          {model === 'auto' ? (
+                          {turnModelObj?.vendor ? (
+                            <VendorMark vendor={turnModelObj.vendor} size={18} />
+                          ) : model === 'auto' ? (
                             <Zap className="w-4 h-4" strokeWidth={1.5} style={{ color: 'var(--accent)' }} />
                           ) : (
                             <VendorMark vendor={activeModelObj?.vendor || 'Other'} size={18} />
@@ -1113,7 +1149,15 @@ export function PlaygroundClient({
                         </div>
                         <div className="min-w-0 flex-1 space-y-2">
                           <div className="flex items-center gap-2 text-xs">
-                            <span className="font-medium">{meta.model || activeModelDisplayName}</span>
+                            <span className="font-medium truncate">{turnLabel}</span>
+                            {model === 'auto' && turnModelSlug && turnModelSlug !== turnLabel && (
+                              <span
+                                className="font-mono text-[11px] truncate hidden sm:inline"
+                                style={{ color: 'var(--text-muted)' }}
+                              >
+                                {turnModelSlug}
+                              </span>
+                            )}
                             <button
                               type="button"
                               onClick={() => {
@@ -1121,7 +1165,7 @@ export function PlaygroundClient({
                                 setCopiedTurnIdx(idx);
                                 setTimeout(() => setCopiedTurnIdx(null), 1500);
                               }}
-                              className="ml-auto inline-flex items-center gap-1 text-[11px]"
+                              className="ml-auto inline-flex items-center gap-1 text-[11px] shrink-0"
                               style={{ color: 'var(--text-muted)' }}
                             >
                               {copiedTurnIdx === idx ? (

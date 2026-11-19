@@ -1,12 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { resolveSession } from '@/lib/auth/session';
-import { resolveMediaModel, routeMedia } from '@/lib/gateway/router';
+import { isAutoModelSlug, resolveMediaModel, routeMedia } from '@/lib/gateway/router';
 import {
   checkQuota,
   estimateRequestTokens,
   planCanUsePaidModels,
   rateLimitsFor,
   recordRequest,
+  userHasWalletBalance,
 } from '@/lib/gateway/usage';
 import { resolvePlanId } from '@/lib/billing/plans';
 import { checkRateLimit } from '@/lib/security/rate-limiter';
@@ -70,9 +71,8 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  if (!body.model?.trim()) {
-    return NextResponse.json({ error: 'A model is required.' }, { status: 400 });
-  }
+  const requested = (body.model || 'auto').trim();
+  const autoRequested = isAutoModelSlug(requested);
 
   if (kind === 'transcription' ? !body.audio?.data : !body.prompt?.trim()) {
     return NextResponse.json(
@@ -105,7 +105,32 @@ export async function POST(req: NextRequest) {
       }
     );
   }
-  const model = await resolveMediaModel(body.model.trim(), kind);
+
+  const canUsePaid = planCanUsePaidModels(plan) || (await userHasWalletBalance(session.userId));
+  const model = await resolveMediaModel(requested, kind, {
+    prefersFree: autoRequested ? !canUsePaid : false,
+  });
+
+  if (!model && autoRequested) {
+    if (!canUsePaid) {
+      const metered = await resolveMediaModel(requested, kind, { prefersFree: false });
+      if (metered) {
+        return NextResponse.json(
+          {
+            error: `"${metered.slug}" is a metered model. Upgrade the plan to try it.`,
+            code: 'model_upgrade_required',
+            requiredPlan: 'pro',
+          },
+          { status: 402 }
+        );
+      }
+    }
+    return NextResponse.json(
+      { error: `No ${kind} model is available right now.` },
+      { status: 503 }
+    );
+  }
+
   if (!model) {
     return NextResponse.json(
       { error: 'That model is not available. Pick another one from the list.' },
@@ -120,7 +145,7 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  if (!model.isFree && !planCanUsePaidModels(plan)) {
+  if (!model.isFree && !canUsePaid) {
     return NextResponse.json(
       {
         error: `"${model.slug}" is a metered model. Upgrade the plan to try it.`,

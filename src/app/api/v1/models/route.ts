@@ -36,29 +36,71 @@ export async function GET(req: NextRequest) {
     );
   }
 
+  const autoEligible = models.filter(
+    (model) =>
+      model.isAutoSelectable &&
+      (model.kind === 'chat' || (model.capabilities || '').includes('chat'))
+  );
+  const autoContext =
+    autoEligible.reduce((max, model) => Math.max(max, model.contextWindow), 0) || 128_000;
+  const autoMaxOutput =
+    autoEligible.reduce((max, model) => Math.max(max, model.maxOutputTokens), 0) || 8_192;
+  const hasFreeAuto = autoEligible.some((model) => model.isFree);
+
+  const autoModelEntry =
+    models.length > 0
+      ? [
+          {
+            id: 'auto',
+            object: 'model',
+            created: Math.floor(Date.now() / 1000),
+            owned_by: 'aether',
+            aether: {
+              name: 'Aether Auto Router',
+              description:
+                'Automatically routes each request to the best live model based on vision, tool calling, reasoning effort, context, health, and plan access.',
+              vendor: 'Aether',
+              group: 'Auto',
+              tier: 'balanced',
+              kind: 'chat',
+              capabilities: ['chat', 'vision', 'tools', 'reasoning'],
+              context_window: autoContext,
+              max_output_tokens: autoMaxOutput,
+              input_price_per_million: 0,
+              output_price_per_million: 0,
+              free: hasFreeAuto,
+              virtual: true,
+            },
+          },
+        ]
+      : [];
+
   return NextResponse.json(
     {
       object: 'list',
-      data: models.map((model) => ({
-        id: model.slug,
-        object: 'model',
-        created: Math.floor(model.createdAt.getTime() / 1000),
-        owned_by: 'aether',
-        aether: {
-          name: model.displayName,
-          description: model.description,
-          vendor: model.vendor,
-          group: model.group,
-          tier: model.tier,
-          kind: model.kind,
-          capabilities: (model.capabilities || '').split(',').filter(Boolean),
-          context_window: model.contextWindow,
-          max_output_tokens: model.maxOutputTokens,
-          input_price_per_million: model.inputPricePerMillion,
-          output_price_per_million: model.outputPricePerMillion,
-          free: model.isFree,
-        },
-      })),
+      data: [
+        ...autoModelEntry,
+        ...models.map((model) => ({
+          id: model.slug,
+          object: 'model',
+          created: Math.floor(model.createdAt.getTime() / 1000),
+          owned_by: 'aether',
+          aether: {
+            name: model.displayName,
+            description: model.description,
+            vendor: model.vendor,
+            group: model.group,
+            tier: model.tier,
+            kind: model.kind,
+            capabilities: (model.capabilities || '').split(',').filter(Boolean),
+            context_window: model.contextWindow,
+            max_output_tokens: model.maxOutputTokens,
+            input_price_per_million: model.inputPricePerMillion,
+            output_price_per_million: model.outputPricePerMillion,
+            free: model.isFree,
+          },
+        })),
+      ],
     },
     {
       headers: { 'Cache-Control': 'public, max-age=300' },

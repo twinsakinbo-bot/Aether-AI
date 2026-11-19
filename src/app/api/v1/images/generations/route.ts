@@ -1,11 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { authenticateGatewayClient } from '@/lib/gateway/auth';
-import { resolveModel, routeMedia } from '@/lib/gateway/router';
+import { isAutoModelSlug, resolveMediaModel, resolveModel, routeMedia } from '@/lib/gateway/router';
 import {
   checkQuota,
   estimateRequestTokens,
   planCanUsePaidModels,
   recordRequest,
+  userHasWalletBalance,
 } from '@/lib/gateway/usage';
 import { resolvePlanId } from '@/lib/billing/plans';
 
@@ -46,18 +47,48 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  if (!body.model || !body.prompt?.trim()) {
+  if (!body.prompt?.trim()) {
     return NextResponse.json(
-      { error: { message: 'A model and a prompt are required.', type: 'invalid_request_error' } },
+      { error: { message: 'A prompt is required.', type: 'invalid_request_error' } },
       { status: 400 }
     );
   }
 
   const plan = resolvePlanId(client.planOverride || client.user.plan || 'free');
-  const model = await resolveModel(body.model.trim());
+  const canUsePaid = planCanUsePaidModels(plan) || (await userHasWalletBalance(client.userId));
+  const requested = (body.model || 'auto').trim();
+  const autoRequested = isAutoModelSlug(requested);
+
+  const model = autoRequested
+    ? await resolveMediaModel(requested, 'image', { prefersFree: !canUsePaid })
+    : await resolveModel(requested);
+
+  if (!model && autoRequested) {
+    if (!canUsePaid) {
+      const metered = await resolveMediaModel(requested, 'image', { prefersFree: false });
+      if (metered) {
+        return NextResponse.json(
+          {
+            error: {
+              message: `"${metered.slug}" is a metered model. Upgrade the plan to call it.`,
+              type: 'insufficient_quota',
+              code: 'model_upgrade_required',
+            },
+            required_plan: 'pro',
+          },
+          { status: 402 }
+        );
+      }
+    }
+    return NextResponse.json(
+      { error: { message: 'No image model is available right now.', type: 'server_error' } },
+      { status: 503 }
+    );
+  }
+
   if (!model) {
     return NextResponse.json(
-      { error: { message: `Unknown model "${body.model}".`, type: 'invalid_request_error' } },
+      { error: { message: `Unknown model "${requested}".`, type: 'invalid_request_error' } },
       { status: 404 }
     );
   }
@@ -75,7 +106,7 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  if (!model.isFree && !planCanUsePaidModels(plan)) {
+  if (!model.isFree && !canUsePaid) {
     return NextResponse.json(
       {
         error: {
@@ -140,10 +171,17 @@ export async function POST(req: NextRequest) {
       endpoint: '/api/v1/images/generations',
     });
 
-    return NextResponse.json({
-      created: Math.floor(Date.now() / 1000),
-      data: images.map((b64) => ({ b64_json: b64 })),
-    });
+    return NextResponse.json(
+      {
+        created: Math.floor(Date.now() / 1000),
+        data: images.map((b64) => ({ b64_json: b64 })),
+      },
+      {
+        headers: {
+          'x-aether-model': model.slug,
+        },
+      }
+    );
   } catch (err: unknown) {
     await recordRequest({
       userId: client.userId,

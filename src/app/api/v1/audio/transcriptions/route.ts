@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { authenticateGatewayClient } from '@/lib/gateway/auth';
-import { resolveModel, routeMedia } from '@/lib/gateway/router';
+import { isAutoModelSlug, resolveMediaModel, resolveModel, routeMedia } from '@/lib/gateway/router';
 import {
   checkQuota,
-  estimateRequestTokens,
   planCanUsePaidModels,
   recordRequest,
+  userHasWalletBalance,
 } from '@/lib/gateway/usage';
 import { resolvePlanId } from '@/lib/billing/plans';
 
@@ -38,15 +38,9 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const modelSlug = String(form.get('model') || '').trim();
+  const requested = String(form.get('model') || 'auto').trim();
   const file = form.get('file');
 
-  if (!modelSlug) {
-    return NextResponse.json(
-      { error: { message: 'A model is required.', type: 'invalid_request_error' } },
-      { status: 400 }
-    );
-  }
   if (!file || typeof file === 'string') {
     return NextResponse.json(
       { error: { message: 'An audio file is required.', type: 'invalid_request_error' } },
@@ -59,10 +53,39 @@ export async function POST(req: NextRequest) {
   const data = Buffer.from(await audioFile.arrayBuffer()).toString('base64');
 
   const plan = resolvePlanId(client.planOverride || client.user.plan || 'free');
-  const model = await resolveModel(modelSlug);
+  const canUsePaid = planCanUsePaidModels(plan) || (await userHasWalletBalance(client.userId));
+  const autoRequested = isAutoModelSlug(requested);
+
+  const model = autoRequested
+    ? await resolveMediaModel(requested, 'transcription', { prefersFree: !canUsePaid })
+    : await resolveModel(requested);
+
+  if (!model && autoRequested) {
+    if (!canUsePaid) {
+      const metered = await resolveMediaModel(requested, 'transcription', { prefersFree: false });
+      if (metered) {
+        return NextResponse.json(
+          {
+            error: {
+              message: `"${metered.slug}" is a metered model. Upgrade the plan to call it.`,
+              type: 'insufficient_quota',
+              code: 'model_upgrade_required',
+            },
+            required_plan: 'pro',
+          },
+          { status: 402 }
+        );
+      }
+    }
+    return NextResponse.json(
+      { error: { message: 'No transcription model is available right now.', type: 'server_error' } },
+      { status: 503 }
+    );
+  }
+
   if (!model) {
     return NextResponse.json(
-      { error: { message: `Unknown model "${modelSlug}".`, type: 'invalid_request_error' } },
+      { error: { message: `Unknown model "${requested}".`, type: 'invalid_request_error' } },
       { status: 404 }
     );
   }
@@ -80,7 +103,7 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  if (!model.isFree && !planCanUsePaidModels(plan)) {
+  if (!model.isFree && !canUsePaid) {
     return NextResponse.json(
       {
         error: {
@@ -137,7 +160,10 @@ export async function POST(req: NextRequest) {
       endpoint: '/api/v1/audio/transcriptions',
     });
 
-    return NextResponse.json({ text: result.text ?? '' });
+    return NextResponse.json(
+      { text: result.text ?? '' },
+      { headers: { 'x-aether-model': model.slug } }
+    );
   } catch (err: unknown) {
     await recordRequest({
       userId: client.userId,
