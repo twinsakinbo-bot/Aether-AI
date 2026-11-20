@@ -210,6 +210,28 @@ export function getPlan(id: string): Plan {
 /** The plan a new account starts on. */
 export const DEFAULT_PLAN_ID = 'free';
 
+/**
+ * Returns the active plan id after enforcing subscription period expiration.
+ * A paid plan whose `planCurrentPeriodEnd` has elapsed falls back to `'free'`.
+ */
+export function effectivePlanFor(
+  plan: string | null | undefined,
+  planCurrentPeriodEnd?: Date | string | null
+): string {
+  const resolved = resolvePlanId(plan || DEFAULT_PLAN_ID);
+  if (resolved === DEFAULT_PLAN_ID) return DEFAULT_PLAN_ID;
+  if (planCurrentPeriodEnd) {
+    const endMs =
+      planCurrentPeriodEnd instanceof Date
+        ? planCurrentPeriodEnd.getTime()
+        : new Date(planCurrentPeriodEnd).getTime();
+    if (Number.isFinite(endMs) && endMs <= Date.now()) {
+      return DEFAULT_PLAN_ID;
+    }
+  }
+  return resolved;
+}
+
 /** The effective price per million tokens, which is what a plan is really selling. */
 export function pricePerMillion(plan: Plan): number | null {
   if (!plan.monthlyTokens) return null;

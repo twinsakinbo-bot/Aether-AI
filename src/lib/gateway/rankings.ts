@@ -18,23 +18,30 @@ const RANKINGS_CACHE_TTL_MS = 30_000;
 let rankingsCache: { items: ModelRanking[]; expiresAt: number } = { items: [], expiresAt: 0 };
 
 export async function getModelRankings(limit = 50): Promise<ModelRanking[]> {
+  const safeLimit = Math.min(200, Math.max(1, Number.isFinite(limit) ? Math.floor(limit) : 50));
   const isTest = Boolean(process.env.VITEST);
   if (!isTest && rankingsCache.expiresAt > Date.now() && rankingsCache.items.length > 0) {
-    return rankingsCache.items.slice(0, limit);
+    return rankingsCache.items.slice(0, safeLimit);
   }
   try {
     // Aggregate past 30 days of traffic
     const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
 
-    const [aggregates, models] = await Promise.all([
+    const [aggregates, latencyAggs, models] = await Promise.all([
       prisma.gatewayRequest.groupBy({
         by: ['modelSlug', 'status'],
         where: { createdAt: { gte: thirtyDaysAgo } },
-        _sum: { totalTokens: true, latencyMs: true },
+        _sum: { totalTokens: true },
         _count: { _all: true },
       }),
+      prisma.gatewayRequest.groupBy({
+        by: ['modelSlug'],
+        where: { createdAt: { gte: thirtyDaysAgo }, latencyMs: { gt: 0 } },
+        _avg: { latencyMs: true },
+      }),
       prisma.gatewayModel.findMany({
-        where: { isEnabled: true },
+        where: { isEnabled: true, provider: { isEnabled: true } },
+        orderBy: [{ sortOrder: 'asc' }, { displayName: 'asc' }],
         select: {
           slug: true,
           displayName: true,
@@ -47,23 +54,27 @@ export async function getModelRankings(limit = 50): Promise<ModelRanking[]> {
     ]);
 
     const modelMap = new Map(models.map((m) => [m.slug, m]));
+    const avgLatencyMap = new Map(
+      latencyAggs.map((row) => [
+        row.modelSlug,
+        row._avg.latencyMs ? Math.round(row._avg.latencyMs) : 0,
+      ])
+    );
 
     // Combine success and failure stats per model
     const statsMap = new Map<
       string,
-      { tokens: number; requests: number; successes: number; latencySum: number }
+      { tokens: number; requests: number; successes: number }
     >();
 
     for (const agg of aggregates) {
       const slug = agg.modelSlug;
-      const current = statsMap.get(slug) || { tokens: 0, requests: 0, successes: 0, latencySum: 0 };
+      const current = statsMap.get(slug) || { tokens: 0, requests: 0, successes: 0 };
       const requests = agg._count._all;
       const tokens = agg._sum.totalTokens ?? 0;
-      const latency = agg._sum.latencyMs ?? 0;
 
       current.requests += requests;
       current.tokens += tokens;
-      current.latencySum += latency;
       if (agg.status === 'SUCCESS') {
         current.successes += requests;
       }
@@ -87,15 +98,20 @@ export async function getModelRankings(limit = 50): Promise<ModelRanking[]> {
         totalTokens: stats.tokens,
         requestCount: stats.requests,
         successRate: stats.requests > 0 ? stats.successes / stats.requests : 1,
-        avgLatencyMs: stats.requests > 0 ? Math.round(stats.latencySum / stats.requests) : 0,
+        avgLatencyMs: avgLatencyMap.get(slug) ?? 0,
       });
     }
 
-    // Sort by tokens descending, then request count
-    ranked.sort((a, b) => b.totalTokens - a.totalTokens || b.requestCount - a.requestCount);
+    // Sort by tokens descending, then request count, then slug for stability
+    ranked.sort(
+      (a, b) =>
+        b.totalTokens - a.totalTokens ||
+        b.requestCount - a.requestCount ||
+        a.slug.localeCompare(b.slug)
+    );
 
-    // If there is minimal past traffic, fill with featured catalogue models so rankings look vibrant
-    if (ranked.length < 10) {
+    // If there is minimal past traffic, backfill with featured catalogue models
+    if (ranked.length < 50) {
       const existingSlugs = new Set(ranked.map((r) => r.slug));
       for (const model of models) {
         if (existingSlugs.has(model.slug)) continue;
@@ -112,18 +128,18 @@ export async function getModelRankings(limit = 50): Promise<ModelRanking[]> {
           successRate: 1,
           avgLatencyMs: 0,
         });
-        if (ranked.length >= limit) break;
+        if (ranked.length >= 200) break;
       }
     }
 
-    const result = ranked.slice(0, limit).map((item, index) => ({
+    const fullRanked = ranked.map((item, index) => ({
       ...item,
       rank: index + 1,
     }));
-    if (!isTest && result.length > 0) {
-      rankingsCache = { items: result, expiresAt: Date.now() + RANKINGS_CACHE_TTL_MS };
+    if (!isTest && fullRanked.length > 0) {
+      rankingsCache = { items: fullRanked, expiresAt: Date.now() + RANKINGS_CACHE_TTL_MS };
     }
-    return result;
+    return fullRanked.slice(0, safeLimit);
   } catch (err: unknown) {
     console.warn('[Rankings] could not load rankings:', (err as Error).message);
     return [];

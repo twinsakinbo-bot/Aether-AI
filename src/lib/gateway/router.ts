@@ -1,7 +1,7 @@
 import { prisma } from '@/lib/db/prisma';
 import { AIProvider, AIResponse, AIStreamChunk, GenerationOptions, Message } from '@/lib/ai/types';
 import { PermanentProviderError, TemporaryProviderError, isRetryableError } from '@/lib/ai/errors';
-import { buildProviderClient, getProviderByName, decryptProviderKey } from './providers';
+import { buildProviderClient, getProviderByName, decryptProviderKey, isKeylessProvider } from './providers';
 import { markOfferingUnavailable } from './catalog';
 import { lookupKnownModel } from './model-intelligence';
 import { MediaKind, MediaResult, mediaCalls, readMediaResult, readVideoStatusResult, videoStatusCalls } from './media';
@@ -15,17 +15,34 @@ interface CircuitState {
 const CIRCUIT_WINDOW_MS = 60_000;
 const CIRCUIT_COOLDOWN_MS = 45_000;
 const CIRCUIT_THRESHOLD = 3;
+const CIRCUIT_MAX_ENTRIES = 500;
 const circuitBreaker = new Map<string, CircuitState>();
 
 function circuitKey(modelId: string, providerName: string): string {
   return `${modelId}:${providerName}`;
 }
 
+function pruneCircuitBreaker(now: number): void {
+  for (const [key, state] of circuitBreaker.entries()) {
+    const expiredCooldown = state.cooldownUntil > 0 && now >= state.cooldownUntil;
+    const staleWindow = state.cooldownUntil === 0 && now - state.lastFailureAt >= CIRCUIT_WINDOW_MS;
+    if (expiredCooldown || staleWindow) {
+      circuitBreaker.delete(key);
+    }
+  }
+  while (circuitBreaker.size > CIRCUIT_MAX_ENTRIES) {
+    const oldest = circuitBreaker.keys().next().value;
+    if (!oldest) break;
+    circuitBreaker.delete(oldest);
+  }
+}
+
 function isCoolingDown(modelId: string, providerName: string): boolean {
+  const now = Date.now();
   const state = circuitBreaker.get(circuitKey(modelId, providerName));
-  if (state && Date.now() < state.cooldownUntil) return true;
+  if (state && now < state.cooldownUntil) return true;
   const wildcard = circuitBreaker.get(circuitKey('*', providerName));
-  if (wildcard && Date.now() < wildcard.cooldownUntil) return true;
+  if (wildcard && now < wildcard.cooldownUntil) return true;
   return false;
 }
 
@@ -36,6 +53,11 @@ export function markProviderCircuitCooldown(providerName: string, cooldownMs = C
     lastFailureAt: now,
     cooldownUntil: now + cooldownMs,
   });
+  if (circuitBreaker.size > CIRCUIT_MAX_ENTRIES) pruneCircuitBreaker(now);
+}
+
+export function clearProviderCircuitCooldown(providerName: string): void {
+  circuitBreaker.delete(circuitKey('*', providerName));
 }
 
 function recordCircuitSuccess(modelId: string, providerName: string): void {
@@ -43,8 +65,18 @@ function recordCircuitSuccess(modelId: string, providerName: string): void {
 }
 
 function recordCircuitFailure(modelId: string, providerName: string, status?: number): void {
-  if (status !== undefined && status !== 429 && status !== 408 && status < 500) return;
+  if (
+    status !== undefined &&
+    status !== 401 &&
+    status !== 402 &&
+    status !== 408 &&
+    status !== 429 &&
+    status < 500
+  ) {
+    return;
+  }
   const now = Date.now();
+  if (circuitBreaker.size >= CIRCUIT_MAX_ENTRIES) pruneCircuitBreaker(now);
   const key = circuitKey(modelId, providerName);
   const prev = circuitBreaker.get(key);
   const failures = prev && now - prev.lastFailureAt < CIRCUIT_WINDOW_MS ? prev.failures + 1 : 1;
@@ -155,9 +187,9 @@ export async function findModel(slug: string): Promise<ResolvedModel | null> {
 export async function resolveModel(slug: string): Promise<ResolvedModel | null> {
   const row = await prisma.gatewayModel.findUnique({
     where: { slug },
-    include: { provider: { select: { name: true } } },
+    include: { provider: { select: { name: true, isEnabled: true } } },
   });
-  if (!row || !row.isEnabled) return null;
+  if (!row || !row.isEnabled || row.provider?.isEnabled === false) return null;
   return toResolvedModel(row);
 }
 
@@ -188,12 +220,19 @@ export async function resolveMediaModel(
 
   if (!isAuto) {
     const direct = await resolveModel(cleanSlug);
-    if (direct && direct.capabilities.includes(kind)) return direct;
+    if (
+      direct &&
+      direct.capabilities.includes(kind) &&
+      (!options?.prefersFree || direct.isFree)
+    ) {
+      return direct;
+    }
   }
 
   const candidates = await prisma.gatewayModel.findMany({
     where: {
       isEnabled: true,
+      provider: { isEnabled: true },
       ...(options?.prefersFree ? { isFree: true } : {}),
       OR: [
         { capabilities: { contains: kind } },
@@ -481,6 +520,8 @@ export async function resolveCandidates(
   const sameTierRows = await prisma.gatewayModel.findMany({
     where: {
       isEnabled: true,
+      isAutoSelectable: true,
+      provider: { isEnabled: true },
       kind: 'chat',
       tier: model.tier,
       slug: { not: model.slug },
@@ -501,6 +542,7 @@ export async function resolveCandidates(
       where: {
         isEnabled: true,
         isAutoSelectable: true,
+        provider: { isEnabled: true },
         kind: 'chat',
         slug: { not: model.slug },
         ...(options?.prefersFree ? { isFree: true } : {}),
@@ -590,6 +632,12 @@ export async function routeGenerate(
   let lastError: Error | undefined;
 
   for (const candidate of candidates) {
+    if (options?.signal?.aborted) {
+      const abortErr = new Error('The request was aborted by the client.');
+      abortErr.name = 'AbortError';
+      throw abortErr;
+    }
+
     try {
       // The upstream model is passed here, not left to the provider's own
       // default. The catalogue maps a published id to a specific model on a
@@ -609,6 +657,10 @@ export async function routeGenerate(
         substitute: candidate.isSubstitute,
       };
     } catch (err: unknown) {
+      if (options?.signal?.aborted || (err instanceof Error && err.name === 'AbortError')) {
+        throw err;
+      }
+
       lastError = err as Error;
 
       const status = (err as { statusCode?: number }).statusCode;
@@ -668,6 +720,10 @@ export async function* routeStream(
   let lastError: Error | undefined;
 
   for (const candidate of candidates) {
+    if (options?.signal?.aborted) {
+      return;
+    }
+
     let emitted = false;
 
     try {
@@ -691,6 +747,10 @@ export async function* routeStream(
       recordCircuitSuccess(candidate.model.modelId, candidate.provider.name);
       return;
     } catch (err: unknown) {
+      if (options?.signal?.aborted || (err instanceof Error && err.name === 'AbortError')) {
+        return;
+      }
+
       lastError = err as Error;
 
       // See the note in routeGenerate. A provider that has stopped serving
@@ -780,6 +840,7 @@ export async function routeMedia(
   let lastError: Error | null = null;
 
   for (const attempt of attempts) {
+    let providerRejectedModel = false;
     for (const call of mediaCalls(attempt.row, kind, input, attempt.upstreamModel)) {
       try {
         const isGet = !call.body && !call.form;
@@ -787,6 +848,7 @@ export async function routeMedia(
           method: isGet ? 'GET' : 'POST',
           headers: call.headers,
           body: call.form ? call.form : (call.body ? JSON.stringify(call.body) : undefined),
+          signal: AbortSignal.timeout(60_000),
         });
 
         // The backend does not serve this route. The other convention may
@@ -803,6 +865,11 @@ export async function routeMedia(
             attempt.row.name,
             response.status
           );
+          recordCircuitFailure(model.modelId, attempt.row.name, response.status);
+          if (response.status === 403) {
+            providerRejectedModel = true;
+            break;
+          }
           continue;
         }
 
@@ -811,20 +878,32 @@ export async function routeMedia(
           lastError = new Error('No images returned by backend');
           continue;
         }
-        if (kind === 'speech' && !result.audio) {
+        if (kind === 'speech' && (!result.audio || result.audio.length === 0)) {
           lastError = new Error('No audio returned by backend');
           continue;
         }
+        if (kind === 'transcription' && typeof result.text !== 'string') {
+          lastError = new Error('No transcript returned by backend');
+          continue;
+        }
+        if (kind === 'video' && !result.video && !result.id) {
+          lastError = new Error('No video or job id returned by backend');
+          continue;
+        }
+        recordCircuitSuccess(model.modelId, attempt.row.name);
         return { ...result, provider: attempt.row.name };
       } catch (err: unknown) {
         lastError = err as Error;
-
-        // The backend refused this model outright, so it is not asked again.
         const status = (err as { statusCode?: number }).statusCode;
+        recordCircuitFailure(model.modelId, attempt.row.name, status);
         if (status === 404 || status === 403) {
-          void markOfferingUnavailable(model.modelId, attempt.row.id);
+          providerRejectedModel = true;
         }
       }
+    }
+
+    if (providerRejectedModel) {
+      void markOfferingUnavailable(model.modelId, attempt.row.id);
     }
   }
 
@@ -849,7 +928,8 @@ function kindToleratesNotFound(kind: MediaKind): boolean {
  * The backends to try for a media request, in order.
  *
  * The model on its own backend first, then the same model on another backend
- * that offers it, then a model of the same kind that costs less.
+ * that offers it, skipping unauthenticated or disabled backends and putting
+ * cooling-down backends last.
  */
 async function mediaProvidersFor(
   model: ResolvedModel,
@@ -858,15 +938,23 @@ async function mediaProvidersFor(
   void kind;
   const attempts: { row: ProviderRecordRow; upstreamModel: string }[] = [];
 
+  const canAuthenticate = (row: ProviderRecordRow): boolean => {
+    if (row.apiKey && row.apiKey.trim()) return true;
+    if (typeof isKeylessProvider === 'function') {
+      return isKeylessProvider(row.name) || isKeylessProvider(row.apiUrl);
+    }
+    return false;
+  };
+
   const primary = await prisma.provider.findUnique({
     where: { id: model.providerId },
     select: { id: true, name: true, displayName: true, type: true, apiUrl: true, model: true, apiKey: true, priority: true, isEnabled: true, isSystem: true },
   });
   if (primary && primary.isEnabled) {
-    attempts.push({
-      row: { ...primary, apiKey: decryptProviderKey(primary.apiKey) },
-      upstreamModel: model.upstreamModel,
-    });
+    const decrypted: ProviderRecordRow = { ...primary, apiKey: decryptProviderKey(primary.apiKey) };
+    if (canAuthenticate(decrypted)) {
+      attempts.push({ row: decrypted, upstreamModel: model.upstreamModel });
+    }
   }
 
   const offerings = await prisma.gatewayOffering.findMany({
@@ -883,11 +971,21 @@ async function mediaProvidersFor(
     });
     if (!provider || !provider.isEnabled) continue;
 
+    const decrypted: ProviderRecordRow = { ...provider, apiKey: decryptProviderKey(provider.apiKey) };
+    if (!canAuthenticate(decrypted)) continue;
+
     attempts.push({
-      row: { ...provider, apiKey: decryptProviderKey(provider.apiKey) },
+      row: decrypted,
       upstreamModel: offering.upstreamModel,
     });
   }
+
+  // Prefer healthy providers before ones currently in cooldown.
+  attempts.sort((a, b) => {
+    const aCooling = isCoolingDown(model.modelId, a.row.name);
+    const bCooling = isCoolingDown(model.modelId, b.row.name);
+    return Number(aCooling) - Number(bCooling);
+  });
 
   return attempts;
 }
@@ -937,6 +1035,7 @@ export async function pollVideoStatus(
           method: call.body ? 'POST' : 'GET',
           headers: call.headers,
           body: call.body ? JSON.stringify(call.body) : undefined,
+          signal: AbortSignal.timeout(15_000),
         });
 
         if (response.status === 404) {
@@ -953,7 +1052,12 @@ export async function pollVideoStatus(
         const text = await response.text();
         let json: Record<string, unknown> = {};
         try {
-          json = JSON.parse(text) as Record<string, unknown>;
+          const parsed: unknown = JSON.parse(text);
+          if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+            lastError = new Error('The backend did not answer with a JSON object.');
+            continue;
+          }
+          json = parsed as Record<string, unknown>;
         } catch {
           lastError = new Error('The backend did not answer with JSON.');
           continue;

@@ -1,5 +1,5 @@
 import { prisma } from '@/lib/db/prisma';
-import { getProviderHealthStatus, ProviderHealthReport } from './health-probe';
+import { getCachedProviderHealthStatus, ProviderHealthReport } from './health-probe';
 
 /** One row of the daily request rollup, counted by the database. */
 type DailyRollupRow = {
@@ -69,6 +69,7 @@ export interface GatewayStatus {
 }
 
 const STATUS_CACHE_TTL_MS = 20_000;
+const STATUS_CACHE_MAX_ENTRIES = 16;
 const statusCache = new Map<number, { data: GatewayStatus; expiresAt: number }>();
 
 function computePercentile(list: number[], fraction: number): number {
@@ -77,10 +78,47 @@ function computePercentile(list: number[], fraction: number): number {
   return Math.round(list[index]);
 }
 
+/**
+ * Builds 24 consecutive 1-hour uptime buckets spanning `[now - 24h, now]`,
+ * with `idx === 23` capturing the most recent hour up to and including `now`.
+ */
+export function buildUptimeStrip(
+  reqs: Array<{ createdAt: Date | string; status: string }>,
+  now = Date.now()
+): HourlyBucket[] {
+  return Array.from({ length: 24 }).map((_, idx) => {
+    const startMs = now - (24 - idx) * 3600_000;
+    const endMs = startMs + 3600_000;
+    const isLast = idx === 23;
+    const matching = reqs.filter((r) => {
+      const t = new Date(r.createdAt).getTime();
+      return t >= startMs && (isLast ? t <= endMs : t < endMs);
+    });
+
+    const reqCount = matching.length;
+    const errCount = matching.filter((r) => r.status === 'FAILURE').length;
+    let status: 'ok' | 'degraded' | 'error' | 'idle' = 'idle';
+
+    if (reqCount > 0) {
+      if (errCount === 0) status = 'ok';
+      else if (errCount / reqCount < 0.15) status = 'degraded';
+      else status = 'error';
+    }
+
+    return {
+      hour: new Date(startMs).getUTCHours(),
+      requests: reqCount,
+      errors: errCount,
+      status,
+    };
+  });
+}
+
 export async function readStatus(days = 7): Promise<GatewayStatus> {
+  const safeDays = Math.min(90, Math.max(1, Number.isFinite(days) ? Math.floor(days) : 7));
   const isTest = Boolean(process.env.VITEST);
   if (!isTest) {
-    const cached = statusCache.get(days);
+    const cached = statusCache.get(safeDays);
     if (cached && cached.expiresAt > Date.now()) {
       return cached.data;
     }
@@ -105,7 +143,7 @@ export async function readStatus(days = 7): Promise<GatewayStatus> {
   try {
     const since = new Date();
     since.setUTCHours(0, 0, 0, 0);
-    since.setUTCDate(since.getUTCDate() - (days - 1));
+    since.setUTCDate(since.getUTCDate() - (safeDays - 1));
 
     const dayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
 
@@ -132,6 +170,7 @@ export async function readStatus(days = 7): Promise<GatewayStatus> {
       `,
       prisma.gatewayRequest.findMany({
         where: { createdAt: { gte: dayAgo } },
+        orderBy: { createdAt: 'desc' },
         select: {
           id: true,
           status: true,
@@ -144,15 +183,15 @@ export async function readStatus(days = 7): Promise<GatewayStatus> {
         },
         take: 5000,
       }),
-      getProviderHealthStatus().catch(() => ({ reports: [] as ProviderHealthReport[] })),
+      getCachedProviderHealthStatus().catch(() => ({ reports: [] as ProviderHealthReport[] })),
     ]);
 
     const published = modelCounts.reduce((sum, row) => sum + row._count._all, 0);
     const freeModels = modelCounts.find((row) => row.isFree)?._count._all || 0;
 
-    // 7-day rollup buckets
+    // Rollup buckets
     const byDay = new Map<string, { date: string; requests: number; errors: number; tokens: number }>();
-    for (let i = days - 1; i >= 0; i--) {
+    for (let i = safeDays - 1; i >= 0; i--) {
       const day = new Date();
       day.setUTCHours(0, 0, 0, 0);
       day.setUTCDate(day.getUTCDate() - i);
@@ -183,37 +222,9 @@ export async function readStatus(days = 7): Promise<GatewayStatus> {
 
     const totalTokens24h = last24h.reduce((acc, r) => acc + (r.totalTokens || 0), 0);
     const failovers24h = last24h.filter((r) => r.fallbackTriggered).length;
+    const overallSuccessRate = last24h.length === 0 ? 1 : (last24h.length - failures) / last24h.length;
 
-    // Build real 24-hour time slots (23 hours ago to current hour)
     const now = Date.now();
-    const buildUptimeStrip = (reqs: typeof last24h): HourlyBucket[] => {
-      return Array.from({ length: 24 }).map((_, idx) => {
-        // idx 0 = 23 hours ago, idx 23 = current hour
-        const startMs = now - (23 - idx) * 3600_000;
-        const endMs = startMs + 3600_000;
-        const matching = reqs.filter((r) => {
-          const t = new Date(r.createdAt).getTime();
-          return t >= startMs && t < endMs;
-        });
-
-        const reqCount = matching.length;
-        const errCount = matching.filter((r) => r.status === 'FAILURE').length;
-        let status: 'ok' | 'degraded' | 'error' | 'idle' = 'idle';
-
-        if (reqCount > 0) {
-          if (errCount === 0) status = 'ok';
-          else if (errCount / reqCount < 0.15) status = 'degraded';
-          else status = 'error';
-        }
-
-        return {
-          hour: new Date(startMs).getUTCHours(),
-          requests: reqCount,
-          errors: errCount,
-          status,
-        };
-      });
-    };
 
     // Subsystems telemetry breakdown
     const chatReqs = last24h.filter(
@@ -252,9 +263,16 @@ export async function readStatus(days = 7): Promise<GatewayStatus> {
         successRate: subSuccessRate,
         p50LatencyMs: p50,
         state,
-        hourlyUptime: buildUptimeStrip(reqs),
+        hourlyUptime: buildUptimeStrip(reqs, now),
       };
     };
+
+    const routerState: 'Operational' | 'Degraded' | 'Outage' =
+      last24h.length > 0 && overallSuccessRate < 0.8
+        ? 'Outage'
+        : last24h.length > 0 && overallSuccessRate < 0.95
+          ? 'Degraded'
+          : 'Operational';
 
     const subsystems: SubsystemStatus[] = [
       computeSubsystem(
@@ -285,23 +303,23 @@ export async function readStatus(days = 7): Promise<GatewayStatus> {
         name: 'Automatic Multi-Tier Failover Router',
         route: 'model: "auto" & circuit breaker ladder',
         requests24h: last24h.length,
-        successRate: last24h.length === 0 ? 1 : (last24h.length - failures) / last24h.length,
+        successRate: overallSuccessRate,
         p50LatencyMs: 3, // router dispatch overhead
-        state: 'Operational',
-        hourlyUptime: buildUptimeStrip(last24h),
+        state: routerState,
+        hourlyUptime: buildUptimeStrip(last24h, now),
       },
       {
         name: 'Model Catalog & Live Discovery',
         route: 'GET /api/v1/models',
         requests24h: published,
-        successRate: 1,
+        successRate: published > 0 ? 1 : 0,
         p50LatencyMs: 1, // in-memory cache lookup
         state: published > 0 ? 'Operational' : 'Degraded',
         hourlyUptime: Array.from({ length: 24 }).map((_, idx) => ({
-          hour: idx,
+          hour: new Date(now - (24 - idx) * 3600_000).getUTCHours(),
           requests: published,
           errors: 0,
-          status: 'ok' as const,
+          status: published > 0 ? ('ok' as const) : ('degraded' as const),
         })),
       },
     ];
@@ -337,7 +355,7 @@ export async function readStatus(days = 7): Promise<GatewayStatus> {
       requests24h: last24h.length,
       tokens24h: totalTokens24h,
       failovers24h,
-      successRate: last24h.length === 0 ? 1 : (last24h.length - failures) / last24h.length,
+      successRate: overallSuccessRate,
       p50LatencyMs: computePercentile(latencies, 0.5),
       p95LatencyMs: computePercentile(latencies, 0.95),
       peakDay: peak && peak.requests > 0 ? peak : null,
@@ -348,7 +366,11 @@ export async function readStatus(days = 7): Promise<GatewayStatus> {
     };
 
     if (!isTest) {
-      statusCache.set(days, { data: result, expiresAt: Date.now() + STATUS_CACHE_TTL_MS });
+      if (statusCache.size >= STATUS_CACHE_MAX_ENTRIES) {
+        const oldestKey = statusCache.keys().next().value;
+        if (oldestKey !== undefined) statusCache.delete(oldestKey);
+      }
+      statusCache.set(safeDays, { data: result, expiresAt: Date.now() + STATUS_CACHE_TTL_MS });
     }
     return result;
   } catch {

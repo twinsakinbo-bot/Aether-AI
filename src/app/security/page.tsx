@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { GatewayShell } from '@/components/site/GatewayShell';
 
 export const metadata = {
-  title: 'Security · Aether',
+  title: 'Security',
   description: 'How Aether handles your keys, your requests and your data.',
 };
 

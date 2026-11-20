@@ -1,7 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { authenticateGatewayClient } from '@/lib/gateway/auth';
-import { resolveModel } from '@/lib/gateway/router';
-import { pollVideoStatus } from '@/lib/gateway/router';
+import { resolveModel, pollVideoStatus } from '@/lib/gateway/router';
+import { planCanUsePaidModels, userHasWalletBalance } from '@/lib/gateway/usage';
+import { parsePlanOverride, touchApiKey } from '@/lib/gateway/keys';
+import { resolvePlanId } from '@/lib/billing/plans';
+import { checkRateLimit } from '@/lib/security/rate-limiter';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -26,8 +29,19 @@ export async function GET(
   const client = await authenticateGatewayClient(req);
   if (!client) {
     return NextResponse.json(
-      { error: { message: 'A valid API key is required.', type: 'invalid_request_error' } },
+      { error: { message: 'A valid API key is required.', type: 'authentication_error' } },
       { status: 401 }
+    );
+  }
+
+  const rateLimit = checkRateLimit(`video-status:${client.userId}`, 60, 60_000);
+  if (!rateLimit.allowed) {
+    return NextResponse.json(
+      { error: { message: 'Too many status checks. Wait a moment.', type: 'rate_limit_error' } },
+      {
+        status: 429,
+        headers: { 'Retry-After': String(rateLimit.resetSeconds) },
+      }
     );
   }
 
@@ -40,7 +54,7 @@ export async function GET(
     );
   }
 
-  const modelSlug = req.nextUrl.searchParams.get('model') || '';
+  const modelSlug = (req.nextUrl.searchParams.get('model') || '').trim();
   if (!modelSlug) {
     return NextResponse.json(
       {
@@ -61,6 +75,38 @@ export async function GET(
     );
   }
 
+  if (!model.capabilities.includes('video')) {
+    return NextResponse.json(
+      {
+        error: {
+          message: `"${model.slug}" is not a video model.`,
+          type: 'invalid_request_error',
+          code: 'not_a_video_model',
+        },
+      },
+      { status: 400 }
+    );
+  }
+
+  const { planSlug: overridePlan } = parsePlanOverride(client.planOverride);
+  const plan = resolvePlanId(overridePlan || client.user.plan || 'free');
+  const canUsePaid = planCanUsePaidModels(plan) || (await userHasWalletBalance(client.userId));
+  if (!model.isFree && !canUsePaid) {
+    return NextResponse.json(
+      {
+        error: {
+          message: `"${model.slug}" is a metered model. Upgrade the plan to call it.`,
+          type: 'insufficient_quota',
+          code: 'model_upgrade_required',
+        },
+        required_plan: 'pro',
+      },
+      { status: 402 }
+    );
+  }
+
+  void touchApiKey(client.id);
+
   try {
     const result = await pollVideoStatus(model, jobId);
 
@@ -73,15 +119,15 @@ export async function GET(
       ...(result.video ? { video: result.video } : {}),
     });
   } catch (err: unknown) {
+    console.warn(`[Gateway] video status poll failed for ${model.slug}:`, (err as Error)?.message);
     return NextResponse.json(
       {
-        id: jobId,
-        object: 'video.generation',
-        model: model.slug,
-        status: 'processing',
-        note: (err as Error).message,
+        error: {
+          message: 'Could not read video job status right now. Retry shortly.',
+          type: 'server_error',
+        },
       },
-      { status: 200 }
+      { status: 502 }
     );
   }
 }

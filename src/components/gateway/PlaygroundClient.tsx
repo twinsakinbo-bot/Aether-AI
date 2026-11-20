@@ -152,6 +152,24 @@ export function PlaygroundClient({
   const abortRef = useRef<AbortController | null>(null);
   const outputRef = useRef<HTMLDivElement | null>(null);
   const sidebarInitRef = useRef(false);
+  const mountedRef = useRef(true);
+  const videoPollTimerRef = useRef<number | null>(null);
+
+  const clearVideoPoll = useCallback(() => {
+    if (videoPollTimerRef.current !== null) {
+      window.clearTimeout(videoPollTimerRef.current);
+      videoPollTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      abortRef.current?.abort();
+      clearVideoPoll();
+    };
+  }, [clearVideoPoll]);
 
   // Conversation management
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
@@ -169,6 +187,21 @@ export function PlaygroundClient({
   const [transcript, setTranscript] = useState<string | null>(null);
   const [videoJob, setVideoJob] = useState<{ id: string; status: string; video?: string } | null>(null);
   const [audioFile, setAudioFile] = useState<File | null>(null);
+
+  const paramModel = searchParams.get('model');
+  useEffect(() => {
+    if (!paramModel) return;
+    const normalized = normalizeModelSelection(paramModel);
+    setModel(normalized);
+    if (!isChatMode && normalized !== 'auto') {
+      const matched = models.find((m) => m.slug === normalized);
+      const kind = (matched?.kind || '').toLowerCase();
+      if (kind === 'image') setModality('image');
+      else if (kind === 'video') setModality('video');
+      else if (kind === 'speech' || kind === 'transcription') setModality('audio');
+      else setModality('chat');
+    }
+  }, [paramModel, isChatMode, models]);
 
   const modelsForTab = models.filter((m) => belongsTo(m, modality));
   const selectedMediaModel = modelsForTab.find((m) => m.slug === model) ?? modelsForTab[0];
@@ -215,6 +248,8 @@ export function PlaygroundClient({
   }, []);
 
   const openConversation = useCallback(async (id: string) => {
+    abortRef.current?.abort();
+    clearVideoPoll();
     const session = await getSession();
     if (!session?.access_token) return;
     try {
@@ -249,7 +284,7 @@ export function PlaygroundClient({
     } catch {
       /* Retry on next open */
     }
-  }, []);
+  }, [clearVideoPoll]);
 
   useEffect(() => {
     try {
@@ -457,6 +492,9 @@ export function PlaygroundClient({
   };
 
   const reset = () => {
+    abortRef.current?.abort();
+    clearVideoPoll();
+    setStreaming(false);
     setPrompt('');
     setThread([]);
     setResponse('');
@@ -490,6 +528,7 @@ export function PlaygroundClient({
       return;
     }
 
+    clearVideoPoll();
     setMediaBusy(true);
     setMediaError(null);
     setImages([]);
@@ -552,24 +591,34 @@ export function PlaygroundClient({
 
   /** Polls a video job started from the media panel until it finishes. */
   const pollVideoJob = async (jobId: string, modelSlug: string) => {
+    clearVideoPoll();
     const maxWaitMs = 10 * 60 * 1000;
     const startedAt = Date.now();
 
     const tick = async () => {
+      if (!mountedRef.current) return;
       try {
         const session = await getSession();
         const res = await fetch(
           `/api/playground/video-status?id=${encodeURIComponent(jobId)}&model=${encodeURIComponent(modelSlug)}`,
           session?.access_token ? { headers: { Authorization: `Bearer ${session.access_token}` } } : {}
         );
+        if (!mountedRef.current) return;
+        if (res.status === 401 || res.status === 403 || res.status === 404) {
+          setVideoJob((prev) => (prev && prev.id === jobId ? { ...prev, status: 'failed' } : prev));
+          clearVideoPoll();
+          return;
+        }
         const payload = await res.json().catch(() => ({}));
         const data = payload.data;
         if (data?.video) {
           setVideoJob((prev) => (prev && prev.id === jobId ? { ...prev, status: 'succeeded', video: data.video } : prev));
+          clearVideoPoll();
           return;
         }
         if (data?.status === 'failed' || data?.status === 'error' || data?.status === 'canceled') {
           setVideoJob((prev) => (prev && prev.id === jobId ? { ...prev, status: 'failed' } : prev));
+          clearVideoPoll();
           return;
         }
         if (data?.status) {
@@ -578,14 +627,16 @@ export function PlaygroundClient({
       } catch {
         // A missed poll is not fatal.
       }
+      if (!mountedRef.current) return;
       if (Date.now() - startedAt < maxWaitMs) {
-        window.setTimeout(tick, 5000);
+        videoPollTimerRef.current = window.setTimeout(tick, 5000);
       } else {
         setVideoJob((prev) => (prev && prev.id === jobId ? { ...prev, status: 'failed' } : prev));
+        clearVideoPoll();
       }
     };
 
-    tick();
+    void tick();
   };
 
   return (
@@ -637,6 +688,22 @@ export function PlaygroundClient({
                   setActiveConversationId(null);
                   reset();
                 }
+                fetchConversations();
+              }}
+              onDeleteAll={async () => {
+                const session = await getSession();
+                if (!session?.access_token) return;
+                const ids = conversations.map((c) => c.id);
+                await Promise.all(
+                  ids.map((id) =>
+                    fetch(`/api/playground/conversations/${id}`, {
+                      method: 'DELETE',
+                      headers: { Authorization: `Bearer ${session.access_token}` },
+                    }).catch(() => null)
+                  )
+                );
+                setActiveConversationId(null);
+                reset();
                 fetchConversations();
               }}
               onUsePreset={(preset) => {

@@ -126,12 +126,25 @@ export function SpeechStudio({
   const [generating, setGenerating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [currentAudioUrl, setCurrentAudioUrl] = useState<string | null>(null);
+  const [activeClip, setActiveClip] = useState<{
+    voiceId: string;
+    voiceName: string;
+    voiceLang: string;
+  } | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [history, setHistory] = useState<SpeechHistoryItem[]>([]);
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
+
+  const speechModels = models.filter(
+    (m) =>
+      (m.kind || '').toLowerCase() === 'speech' ||
+      (Array.isArray(m.capabilities) && m.capabilities.includes('speech'))
+  );
+  const activeSpeechSlug =
+    speechModels.find((m) => m.slug === selectedModel)?.slug || speechModels[0]?.slug || '';
 
   // Load history from localStorage
   useEffect(() => {
@@ -143,11 +156,14 @@ export function SpeechStudio({
     } catch {}
   }, []);
 
-  const saveHistory = (items: SpeechHistoryItem[]) => {
-    setHistory(items);
-    try {
-      localStorage.setItem('aether.speech.history', JSON.stringify(items.slice(0, 30)));
-    } catch {}
+  const updateHistory = (updater: (prev: SpeechHistoryItem[]) => SpeechHistoryItem[]) => {
+    setHistory((prev) => {
+      const next = updater(prev);
+      try {
+        localStorage.setItem('aether.speech.history', JSON.stringify(next.slice(0, 30)));
+      } catch {}
+      return next;
+    });
   };
 
   const handleResetModifiers = () => {
@@ -163,6 +179,11 @@ export function SpeechStudio({
 
   const handleGenerate = async () => {
     if (!text.trim() || generating) return;
+    if (!activeSpeechSlug) {
+      setError('No text-to-speech model is currently available.');
+      return;
+    }
+
     setGenerating(true);
     setError(null);
 
@@ -178,9 +199,9 @@ export function SpeechStudio({
         },
         body: JSON.stringify({
           kind: 'speech',
-          model: selectedModel || 'aether-mai-voice-2-1',
+          model: activeSpeechSlug,
           prompt: text.trim(),
-          voice: selectedVoice.lang,
+          voice: selectedVoice.id,
           speed,
         }),
       });
@@ -198,7 +219,11 @@ export function SpeechStudio({
       }
 
       setCurrentAudioUrl(audioSrc);
-      setIsPlaying(true);
+      setActiveClip({
+        voiceId: selectedVoice.id,
+        voiceName: selectedVoice.name,
+        voiceLang: selectedVoice.lang,
+      });
 
       const newItem: SpeechHistoryItem = {
         id: `speech-${Date.now()}`,
@@ -208,19 +233,21 @@ export function SpeechStudio({
         audioUrl: audioSrc,
         createdAt: Date.now(),
       };
-      saveHistory([newItem, ...history]);
+      updateHistory((prev) => [newItem, ...prev]);
 
-      // Play audio
+      // Play audio — onPlay/onPause/onEnded drive isPlaying accurately
       if (audioRef.current) {
         audioRef.current.src = audioSrc;
         audioRef.current.playbackRate = speed;
-        audioRef.current.play().catch(() => {});
+        audioRef.current.play().catch(() => {
+          setIsPlaying(false);
+        });
       }
     } catch (err: unknown) {
       // The model's answer is what the studio plays. A local browser voice
       // would look like the model worked when it did not, so the failure is
       // shown instead of papered over.
-      setError((err as Error).message || 'Failed to synthesize speech.');
+      setError(err instanceof Error ? err.message : 'Failed to synthesize speech.');
     } finally {
       setGenerating(false);
     }
@@ -230,10 +257,10 @@ export function SpeechStudio({
     if (!audioRef.current || !currentAudioUrl) return;
     if (isPlaying) {
       audioRef.current.pause();
-      setIsPlaying(false);
     } else {
-      audioRef.current.play().catch(() => {});
-      setIsPlaying(true);
+      audioRef.current.play().catch(() => {
+        setIsPlaying(false);
+      });
     }
   };
 
@@ -256,6 +283,8 @@ export function SpeechStudio({
         onLoadedMetadata={() => {
           if (audioRef.current) setDuration(audioRef.current.duration);
         }}
+        onPlay={() => setIsPlaying(true)}
+        onPause={() => setIsPlaying(false)}
         onEnded={() => setIsPlaying(false)}
       />
 
@@ -349,19 +378,19 @@ export function SpeechStudio({
                       style={{ background: 'var(--success)' }}
                     />
                     <span className="font-medium text-xs truncate">
-                      {selectedVoice.name}
+                      {activeClip?.voiceName || selectedVoice.name}
                     </span>
                     <span
                       className="text-[11px] font-mono px-1.5 py-0.5 rounded"
                       style={{ background: 'var(--bg-main)', color: 'var(--text-muted)' }}
                     >
-                      {selectedVoice.lang}
+                      {activeClip?.voiceLang || selectedVoice.lang}
                     </span>
                   </div>
 
                   <a
                     href={currentAudioUrl}
-                    download={`speech-${selectedVoice.id}.mp3`}
+                    download={`speech-${activeClip?.voiceId || selectedVoice.id}.mp3`}
                     className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border text-xs font-medium transition-colors hover:border-[var(--accent)]"
                     style={{
                       borderColor: 'var(--border-color)',
@@ -452,42 +481,34 @@ export function SpeechStudio({
 
             {activeTab === 'settings' ? (
               <div className="space-y-5">
-                {(() => {
-                  const speechModels = models.filter(
-                    (m) => (m.kind || '').toLowerCase() === 'speech' || (m.kind || '').toLowerCase() === 'transcription'
-                  );
-                  if (speechModels.length === 0) return null;
-                  const activeSpeechSlug =
-                    speechModels.find((m) => m.slug === selectedModel)?.slug || speechModels[0].slug;
-                  return (
-                    <div>
-                      <label
-                        htmlFor="speech-model-select"
-                        className="block text-xs font-medium mb-2"
-                        style={{ color: 'var(--text-secondary)' }}
-                      >
-                        Speech model
-                      </label>
-                      <select
-                        id="speech-model-select"
-                        value={activeSpeechSlug}
-                        onChange={(e) => onSelectModel(e.target.value)}
-                        className="w-full rounded-xl border px-3 py-2 text-xs font-medium outline-none transition-colors focus:border-[var(--accent)]"
-                        style={{
-                          borderColor: 'var(--border-color)',
-                          background: 'var(--bg-main)',
-                          color: 'var(--text-primary)',
-                        }}
-                      >
-                        {speechModels.map((m) => (
-                          <option key={m.slug} value={m.slug}>
-                            {m.displayName} {m.isFree ? '(Free)' : ''}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  );
-                })()}
+                {speechModels.length > 0 && (
+                  <div>
+                    <label
+                      htmlFor="speech-model-select"
+                      className="block text-xs font-medium mb-2"
+                      style={{ color: 'var(--text-secondary)' }}
+                    >
+                      Speech model
+                    </label>
+                    <select
+                      id="speech-model-select"
+                      value={activeSpeechSlug}
+                      onChange={(e) => onSelectModel(e.target.value)}
+                      className="w-full rounded-xl border px-3 py-2 text-xs font-medium outline-none transition-colors focus:border-[var(--accent)]"
+                      style={{
+                        borderColor: 'var(--border-color)',
+                        background: 'var(--bg-main)',
+                        color: 'var(--text-primary)',
+                      }}
+                    >
+                      {speechModels.map((m) => (
+                        <option key={m.slug} value={m.slug}>
+                          {m.displayName} {m.isFree ? '(Free)' : ''}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
 
                 {/* Voice Card Selector */}
                 <div>
@@ -592,7 +613,7 @@ export function SpeechStudio({
                         </p>
                         <button
                           type="button"
-                          onClick={() => saveHistory(history.filter((h) => h.id !== item.id))}
+                          onClick={() => updateHistory((prev) => prev.filter((h) => h.id !== item.id))}
                           className="p-1 rounded text-[var(--text-muted)] hover:text-rose-400 shrink-0 transition-colors"
                           title="Delete clip"
                         >
@@ -607,10 +628,16 @@ export function SpeechStudio({
                             type="button"
                             onClick={() => {
                               setCurrentAudioUrl(item.audioUrl);
+                              setActiveClip({
+                                voiceId: item.id,
+                                voiceName: item.voiceName,
+                                voiceLang: item.voiceLang,
+                              });
                               if (audioRef.current) {
                                 audioRef.current.src = item.audioUrl;
-                                audioRef.current.play().catch(() => {});
-                                setIsPlaying(true);
+                                audioRef.current.play().catch(() => {
+                                  setIsPlaying(false);
+                                });
                               }
                             }}
                             className="inline-flex items-center gap-1 font-medium hover:underline"

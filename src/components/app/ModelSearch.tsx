@@ -66,13 +66,19 @@ export function ModelSearch({ models: initialModels = [] }: { models?: Searchabl
     const id = window.setTimeout(() => inputRef.current?.focus(), 0);
 
     let cancelled = false;
+    let succeeded = false;
     if (initialModels.length === 0 && !fetchedOnceRef.current) {
       fetchedOnceRef.current = true;
       setLoading(true);
       fetch('/api/v1/models')
         .then((res) => (res.ok ? res.json() : null))
         .then((body: { data?: ModelsApiItem[] } | null) => {
-          if (cancelled || !body?.data) return;
+          if (cancelled) return;
+          if (!body?.data) {
+            fetchedOnceRef.current = false;
+            return;
+          }
+          succeeded = true;
           setFetchedModels(
             body.data.map((m) => ({
               slug: m.id,
@@ -93,9 +99,13 @@ export function ModelSearch({ models: initialModels = [] }: { models?: Searchabl
 
     return () => {
       cancelled = true;
+      if (!succeeded && fetchedModels.length === 0) {
+        fetchedOnceRef.current = false;
+      }
+      setLoading(false);
       window.clearTimeout(id);
     };
-  }, [open, initialModels.length]);
+  }, [open, initialModels.length, fetchedModels.length]);
 
   const models = initialModels.length > 0 ? initialModels : fetchedModels;
 

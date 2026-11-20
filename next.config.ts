@@ -24,9 +24,9 @@ const baseDirectives = [
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob: https:",
   "font-src 'self' data:",
-  // Supabase auth + the AI gateway are called from the client.
-  "connect-src 'self' https://*.supabase.co wss://*.supabase.co https://ai-gateway.vercel.sh",
-  "media-src 'self' blob: data:",
+  // Supabase auth is called from the client; model calls stay on 'self'.
+  "connect-src 'self' https://*.supabase.co wss://*.supabase.co",
+  "media-src 'self' blob: data: https:",
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self'",

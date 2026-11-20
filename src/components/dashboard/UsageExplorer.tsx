@@ -490,12 +490,12 @@ export function UsageExplorer() {
 
             return (
               <div key={window.key}>
-                <div className="flex items-baseline justify-between gap-3 mb-2">
+                <dl className="flex items-baseline justify-between gap-3 mb-2">
                   <dt className="text-sm font-medium">{window.label}</dt>
                   <dd className="text-xs tabular-nums font-mono" style={{ color: 'var(--text-secondary)' }}>
                     {formatNumber(window.used)} of {formatNumber(window.limit as number)}
                   </dd>
-                </div>
+                </dl>
 
                 <div
                   className="h-2 w-full rounded-full overflow-hidden"

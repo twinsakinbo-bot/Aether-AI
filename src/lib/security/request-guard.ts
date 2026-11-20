@@ -50,10 +50,9 @@ export async function guardExpensiveRequest(
     };
   }
 
-  // Rate limit on the owner key when we have one, falling back to the socket
-  // address. Keying on the owner means a user behind a changing IP keeps their
-  // own limit, and it cannot be reset by rotating a forged header.
-  const rateKey = session.userId || session.guestId || clientIp;
+  // Authenticated callers are limited per account so IP rotation cannot bypass
+  // the cap. Guests are keyed on clientIp (never a freshly minted guestId).
+  const rateKey = session.userId || clientIp;
   const rateLimit = checkRateLimit(`${label}:${rateKey}`, limit, windowMs);
 
   if (!rateLimit.allowed) {
@@ -77,12 +76,17 @@ export async function guardExpensiveRequest(
     // The gateway's own metering, so a guard on a paid route and the gateway
     // itself read the same allowance.
     const quota = await getQuota(session.userId, session.plan || 'free');
-    if (quota.remainingTokens !== null && quota.remainingTokens <= 0) {
+    const exhaustedMonthly = quota.remainingTokens !== null && quota.remainingTokens <= 0;
+    const exhaustedDaily = quota.remainingDailyTokens !== null && quota.remainingDailyTokens <= 0;
+    const exhaustedSignup = quota.remainingSignupTokens !== null && quota.remainingSignupTokens <= 0;
+    if (exhaustedMonthly || exhaustedDaily || exhaustedSignup) {
       return {
         ok: false,
         response: NextResponse.json(
           {
-            error: 'You have reached your plan limit. Upgrade to continue.',
+            error: exhaustedDaily
+              ? "You have reached today's token ceiling for your plan."
+              : 'You have reached your plan limit. Upgrade to continue.',
             code: 'plan_limit',
             entitlements: { ...quota, remaining: { tokens: quota.remainingTokens } },
           },

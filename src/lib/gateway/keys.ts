@@ -1,5 +1,6 @@
 import { createHash, randomBytes, timingSafeEqual } from 'crypto';
 import { prisma } from '@/lib/db/prisma';
+import { effectivePlanFor } from '@/lib/billing/plans';
 
 /**
  * Gateway API keys.
@@ -18,6 +19,7 @@ import { prisma } from '@/lib/db/prisma';
 
 const KEY_PREFIX = 'aether_live_';
 const SECRET_BYTES = 24;
+export const MAX_KEY_BUDGET_TOKENS = 1_000_000_000;
 
 export interface CreatedApiKey {
   id: string;
@@ -44,16 +46,20 @@ export interface KeyPlanDetails {
 export function parsePlanOverride(raw: string | null | undefined): KeyPlanDetails {
   if (!raw) return { planSlug: null, budgetTokens: null };
   const str = raw.trim();
-  if (str.startsWith('budget:')) {
-    const num = parseInt(str.slice('budget:'.length), 10);
-    return { planSlug: null, budgetTokens: Number.isFinite(num) && num > 0 ? num : null };
+  const bareBudget = str.match(/^budget:(\d+)$/);
+  if (bareBudget) {
+    const num = Number.parseInt(bareBudget[1], 10);
+    return {
+      planSlug: null,
+      budgetTokens: Number.isSafeInteger(num) && num > 0 ? num : null,
+    };
   }
   const match = str.match(/^(.*?):budget:(\d+)$/);
   if (match) {
-    const num = parseInt(match[2], 10);
+    const num = Number.parseInt(match[2], 10);
     return {
       planSlug: match[1] || null,
-      budgetTokens: Number.isFinite(num) && num > 0 ? num : null,
+      budgetTokens: Number.isSafeInteger(num) && num > 0 ? num : null,
     };
   }
   return { planSlug: str, budgetTokens: null };
@@ -61,7 +67,12 @@ export function parsePlanOverride(raw: string | null | undefined): KeyPlanDetail
 
 export function formatPlanOverride(plan?: string | null, budgetTokens?: number | null): string | null {
   const p = plan?.trim() || null;
-  const b = budgetTokens && budgetTokens > 0 ? budgetTokens : null;
+  const b =
+    typeof budgetTokens === 'number' &&
+    Number.isFinite(budgetTokens) &&
+    budgetTokens >= 1
+      ? Math.min(MAX_KEY_BUDGET_TOKENS, Math.floor(budgetTokens))
+      : null;
   if (!p && !b) return null;
   if (!p && b) return `budget:${b}`;
   if (p && !b) return p;
@@ -98,8 +109,11 @@ export async function createApiKey(
   const plaintext = `${KEY_PREFIX}${secret}`;
 
   let finalOverride = planOverride?.trim() || null;
-  if (budgetTokens && budgetTokens > 0) {
-    finalOverride = formatPlanOverride(finalOverride, budgetTokens);
+  if (budgetTokens !== undefined && budgetTokens !== null) {
+    if (!Number.isFinite(budgetTokens) || budgetTokens < 1 || budgetTokens > MAX_KEY_BUDGET_TOKENS) {
+      throw new Error(`Monthly budget must be between 1 and ${MAX_KEY_BUDGET_TOKENS.toLocaleString('en-US')} tokens.`);
+    }
+    finalOverride = formatPlanOverride(finalOverride, Math.floor(budgetTokens));
   }
 
   const record = await prisma.apiKey.create({
@@ -140,7 +154,7 @@ export async function verifyApiKey(plaintext: string): Promise<VerifiedApiKey | 
     where: { keyHash: digest },
     include: {
       user: {
-        select: { id: true, email: true, name: true, plan: true, role: true },
+        select: { id: true, email: true, name: true, plan: true, planCurrentPeriodEnd: true, role: true },
       },
     },
   });
@@ -158,7 +172,13 @@ export async function verifyApiKey(plaintext: string): Promise<VerifiedApiKey | 
     userId: record.userId,
     name: record.name,
     planOverride: record.planOverride,
-    user: record.user,
+    user: {
+      id: record.user.id,
+      email: record.user.email,
+      name: record.user.name,
+      plan: effectivePlanFor(record.user.plan, record.user.planCurrentPeriodEnd),
+      role: record.user.role,
+    },
   };
 }
 

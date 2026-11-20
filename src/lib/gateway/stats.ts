@@ -35,6 +35,7 @@ export interface ModelStats {
 const WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 
 let cache: { at: number; stats: Map<string, ModelStats> } | null = null;
+let inFlightStats: Promise<Map<string, ModelStats>> | null = null;
 const CACHE_TTL_MS = 60_000;
 
 /** The median latency per model, over the same window as the counts. */
@@ -42,57 +43,66 @@ type MedianRow = { modelSlug: string; median: number | null };
 
 export async function getModelStats(): Promise<Map<string, ModelStats>> {
   if (cache && Date.now() - cache.at < CACHE_TTL_MS) return cache.stats;
+  if (inFlightStats) return inFlightStats;
 
-  const stats = new Map<string, ModelStats>();
-  const since = new Date(Date.now() - WINDOW_MS);
+  const load = (async () => {
+    const stats = new Map<string, ModelStats>();
+    const since = new Date(Date.now() - WINDOW_MS);
 
-  try {
-    // Three reads that run side by side: the totals per model, the failures
-    // per model, and the median latency per model. All three are answered by
-    // the database, so the request rows never cross the wire.
-    const [totals, failures, medians] = await Promise.all([
-      prisma.gatewayRequest.groupBy({
-        by: ['modelSlug'],
-        where: { createdAt: { gte: since } },
-        _count: { _all: true },
-      }),
-      prisma.gatewayRequest.groupBy({
-        by: ['modelSlug'],
-        where: { createdAt: { gte: since }, status: 'FAILURE' },
-        _count: { _all: true },
-      }),
-      prisma.$queryRaw<MedianRow[]>`
-        SELECT "modelSlug",
-               percentile_cont(0.5) WITHIN GROUP (ORDER BY "latencyMs")::float8 AS median
-        FROM "GatewayRequest"
-        WHERE "createdAt" >= ${since} AND "latencyMs" > 0
-        GROUP BY "modelSlug"
-      `,
-    ]);
+    try {
+      const [statusCounts, medians] = await Promise.all([
+        prisma.gatewayRequest.groupBy({
+          by: ['modelSlug', 'status'],
+          where: { createdAt: { gte: since } },
+          _count: { _all: true },
+        }),
+        prisma.$queryRaw<MedianRow[]>`
+          SELECT "modelSlug",
+                 percentile_cont(0.5) WITHIN GROUP (ORDER BY "latencyMs")::float8 AS median
+          FROM "GatewayRequest"
+          WHERE "createdAt" >= ${since} AND "latencyMs" > 0
+          GROUP BY "modelSlug"
+        `,
+      ]);
 
-    const failuresBySlug = new Map(failures.map((row) => [row.modelSlug, row._count._all]));
-    const medianBySlug = new Map<string, number | null>();
-    for (const row of medians) {
-      medianBySlug.set(row.modelSlug, row.median === null ? null : Math.round(row.median));
+      const countsBySlug = new Map<string, { total: number; failed: number }>();
+      for (const row of statusCounts) {
+        const current = countsBySlug.get(row.modelSlug) || { total: 0, failed: 0 };
+        current.total += row._count._all;
+        if (row.status === 'FAILURE') {
+          current.failed += row._count._all;
+        }
+        countsBySlug.set(row.modelSlug, current);
+      }
+
+      const medianBySlug = new Map<string, number | null>();
+      for (const row of medians) {
+        medianBySlug.set(row.modelSlug, row.median === null ? null : Math.round(row.median));
+      }
+
+      for (const [slug, { total: samples, failed }] of countsBySlug.entries()) {
+        stats.set(slug, {
+          latencyMs: medianBySlug.get(slug) ?? null,
+          successRate: samples > 0 ? (samples - failed) / samples : null,
+          samples,
+        });
+      }
+
+      cache = { at: Date.now(), stats };
+    } catch (err: unknown) {
+      // A statistics read must not take the catalogue down. The cards render
+      // without a latency figure, and the failed read is not cached.
+      console.warn('[Gateway] Could not read model statistics:', (err as Error).message);
     }
 
-    for (const row of totals) {
-      const samples = row._count._all;
-      const failed = failuresBySlug.get(row.modelSlug) ?? 0;
-      stats.set(row.modelSlug, {
-        latencyMs: medianBySlug.get(row.modelSlug) ?? null,
-        successRate: samples > 0 ? (samples - failed) / samples : null,
-        samples,
-      });
-    }
-  } catch (err: unknown) {
-    // A statistics read must not take the catalogue down. The cards render
-    // without a latency figure.
-    console.warn('[Gateway] Could not read model statistics:', (err as Error).message);
-  }
+    return stats;
+  })();
 
-  cache = { at: Date.now(), stats };
-  return stats;
+  inFlightStats = load.finally(() => {
+    inFlightStats = null;
+  });
+
+  return inFlightStats;
 }
 
 /** Clears the cache, so the next read is fresh. */

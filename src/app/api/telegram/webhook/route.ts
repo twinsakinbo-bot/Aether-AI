@@ -1,26 +1,38 @@
+import { createHash, timingSafeEqual } from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
-import { prisma } from '@/lib/db/prisma';
-import { verifyTelegramByBotWebhook, buildTelegramVerificationCode } from '@/lib/gateway/wallet';
+import { verifyTelegramByBotWebhook } from '@/lib/gateway/wallet';
 import {
   QUESTS,
   completeQuest,
   redeemCode,
-  linkTelegramChat,
   userIdForTelegramChat,
 } from '@/lib/gateway/quests';
+import { checkRateLimit, getClientIp } from '@/lib/security/rate-limiter';
+import { SITE_URL } from '@/lib/config/site';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-const DEFAULT_BOT_TOKEN = '8897157809:AAE5ig0Ipz45RP0Va58mMCzN9qjZtPTUUAg';
 const DEFAULT_CHANNEL_ID = '@AetherGateway';
+const BASE_SITE_URL = SITE_URL.replace(/\/$/, '');
 
 function getBotToken(): string {
-  return (process.env.TELEGRAM_BOT_TOKEN || DEFAULT_BOT_TOKEN).trim();
+  return (process.env.TELEGRAM_BOT_TOKEN || '').trim();
+}
+
+function getWebhookSecret(): string {
+  return (process.env.TELEGRAM_WEBHOOK_SECRET || '').trim();
 }
 
 function getChannelId(): string {
   return (process.env.TELEGRAM_CHANNEL_ID || DEFAULT_CHANNEL_ID).trim();
+}
+
+function verifyWebhookSecret(provided: string | null, expected: string): boolean {
+  if (!provided || !expected) return false;
+  const hashA = createHash('sha256').update(provided).digest();
+  const hashB = createHash('sha256').update(expected).digest();
+  return timingSafeEqual(hashA, hashB);
 }
 
 async function sendTelegramMessage(
@@ -34,6 +46,7 @@ async function sendTelegramMessage(
     await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
+      signal: AbortSignal.timeout(8_000),
       body: JSON.stringify({
         chat_id: chatId,
         text,
@@ -49,24 +62,24 @@ async function sendTelegramMessage(
 async function isMemberOfChannel(userId: number | string): Promise<boolean> {
   const token = getBotToken();
   const channel = getChannelId();
-  if (!token || !channel) return true;
+  if (!token || !channel) return false;
   try {
     const res = await fetch(
       `https://api.telegram.org/bot${token}/getChatMember?chat_id=${encodeURIComponent(channel)}&user_id=${encodeURIComponent(String(userId))}`,
-      { cache: 'no-store' }
+      { cache: 'no-store', signal: AbortSignal.timeout(8_000) }
     );
+    if (!res.ok) return false;
     const data = (await res.json()) as {
       ok?: boolean;
       result?: { status?: string };
     };
     if (!data?.ok || !data?.result?.status) {
-      // If the bot doesn't have permission to read members yet, allow verification to proceed
-      return true;
+      return false;
     }
     const status = data.result.status;
     return status === 'creator' || status === 'administrator' || status === 'member' || status === 'restricted';
   } catch {
-    return true;
+    return false;
   }
 }
 
@@ -80,7 +93,7 @@ function questListText(linked: boolean): string {
   const head = linked
     ? '⚡ Your quests:'
     : '⚡ Quests unlock once your Telegram is linked. Send your TG-XXXXXX code from the Wallet page first.';
-  return `${head}\n${lines.join('\n')}\n\nUse /daily for your daily check-in and /code <AETHR-XXXXXX> to redeem a quest reward. The same code can be redeemed on the site at https://obasi-ai.vercel.app/dashboard/rewards.`;
+  return `${head}\n${lines.join('\n')}\n\nUse /daily for your daily check-in and /code <AETHR-XXXXXX> to redeem a quest reward. The same code can be redeemed on the site at ${BASE_SITE_URL}/dashboard/rewards.`;
 }
 
 /**
@@ -100,18 +113,38 @@ async function issueQuestReward(
   const quest = QUESTS.find((q) => q.id === questId);
   await sendTelegramMessage(
     chatId,
-    `✅ Quest complete: ${quest?.name || questId}\n\n🎁 Your reward code: \`${result.code.code}\`\n Worth +${result.code.tokens.toLocaleString('en-US')} tokens.\n\nRedeem it on https://obasi-ai.vercel.app/dashboard/rewards or send /code ${result.code.code} here.`,
+    `✅ Quest complete: ${quest?.name || questId}\n\n🎁 Your reward code: \`${result.code.code}\`\n Worth +${result.code.tokens.toLocaleString('en-US')} tokens.\n\nRedeem it on ${BASE_SITE_URL}/dashboard/rewards or send /code ${result.code.code} here.`,
     {
       inline_keyboard: [
-        [{ text: '🚀 Redeem on Aether', url: 'https://obasi-ai.vercel.app/dashboard/rewards' }],
+        [{ text: '🚀 Redeem on Aether', url: `${BASE_SITE_URL}/dashboard/rewards` }],
       ],
     }
   );
 }
 
 export async function POST(req: NextRequest) {
+  const expectedSecret = getWebhookSecret();
+  if (!expectedSecret || !getBotToken()) {
+    return NextResponse.json({ error: 'Telegram webhook is not configured.' }, { status: 503 });
+  }
+
+  const providedSecret = req.headers.get('x-telegram-bot-api-secret-token');
+  if (!verifyWebhookSecret(providedSecret, expectedSecret)) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+
+  const ip = getClientIp(req as unknown as Parameters<typeof getClientIp>[0]);
+  const limit = checkRateLimit(`telegram-webhook:${ip}`, 120, 60_000);
+  if (!limit.allowed) {
+    return NextResponse.json({ error: 'Too many requests' }, { status: 429 });
+  }
+
   try {
-    const update = (await req.json()) as {
+    const raw: unknown = await req.json();
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      return NextResponse.json({ ok: true });
+    }
+    const update = raw as {
       message?: {
         chat?: { id?: number | string };
         from?: { id?: number | string; username?: string; first_name?: string };
@@ -128,7 +161,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: true });
     }
 
-    // The Aether account linked to this chat, if the bot knows one.
+    // Require direct/private chat match or link check on fromId.
     const linkedUserId = await userIdForTelegramChat(String(fromId));
 
     // /code AETHR-XXXXXX — redeem a quest reward code in chat.
@@ -141,7 +174,7 @@ export async function POST(req: NextRequest) {
     if (codeRedeem && !linkedUserId) {
       await sendTelegramMessage(
         chatId,
-        'Link your account first: send your TG-XXXXXX code from https://obasi-ai.vercel.app/dashboard/wallet.'
+        `Link your account first: send your TG-XXXXXX code from ${BASE_SITE_URL}/dashboard/wallet.`
       );
       return NextResponse.json({ ok: true });
     }
@@ -154,7 +187,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: true });
     }
 
-    // TG-XXXXXX codes are the wallet verification flow that already exists.
+    // TG-XXXXXX codes are the wallet verification flow.
     const codeMatch = rawText.match(/TG-[A-F0-9]{6}/i);
     if (codeMatch) {
       const code = codeMatch[0].toUpperCase();
@@ -163,7 +196,7 @@ export async function POST(req: NextRequest) {
       if (!joined) {
         await sendTelegramMessage(
           chatId,
-          `📢 Almost there! Please join our official developer channel @AetherGateway first, then send \`${code}\` again to claim your +50,000,000 bonus tokens.`,
+          `📢 Almost there! Please join our official developer channel ${getChannelId()} first, then send \`${code}\` again to claim your +50,000,000 bonus tokens.`,
           {
             inline_keyboard: [
               [{ text: '📢 1. Join @AetherGateway Channel', url: 'https://t.me/AetherGateway' }],
@@ -181,32 +214,13 @@ export async function POST(req: NextRequest) {
         firstName: msg?.from?.first_name || null,
       });
 
-      // A successful verification links this chat to the account, so the
-      // bot can issue quest rewards here from now on.
-      if (result.ok) {
-        const verifyCodeUserId = await userIdForTelegramChat(String(fromId));
-        if (verifyCodeUserId) {
-          await linkTelegramChat(verifyCodeUserId, String(fromId));
-        } else {
-          // The wallet verification matched the code to an account already.
-          // Re-derive which one so this chat can be linked for quests.
-          const users = await prisma.user.findMany({ select: { id: true } });
-          const matched = users.find(
-            (u) => buildTelegramVerificationCode(u.id).toUpperCase() === code
-          );
-          if (matched) await linkTelegramChat(matched.id, String(fromId));
-        }
-
-        // Membership is confirmed, so the channel quest is earned.
-        const linkedNow = await userIdForTelegramChat(String(fromId));
-        if (linkedNow) {
-          await issueQuestReward(chatId, linkedNow, 'join_channel');
-        }
+      if (result.ok && result.userId) {
+        await issueQuestReward(chatId, result.userId, 'join_channel');
       }
 
       await sendTelegramMessage(chatId, result.message, {
         inline_keyboard: [
-          [{ text: '🚀 Open Aether dashboard', url: 'https://obasi-ai.vercel.app/dashboard/wallet' }],
+          [{ text: '🚀 Open Aether dashboard', url: `${BASE_SITE_URL}/dashboard/wallet` }],
           [{ text: '📢 @AetherGateway Channel', url: 'https://t.me/AetherGateway' }],
         ],
       });
@@ -224,7 +238,7 @@ export async function POST(req: NextRequest) {
       if (!linkedUserId) {
         await sendTelegramMessage(
           chatId,
-          'Link your account first: send your TG-XXXXXX code from https://obasi-ai.vercel.app/dashboard/wallet.'
+          `Link your account first: send your TG-XXXXXX code from ${BASE_SITE_URL}/dashboard/wallet.`
         );
         return NextResponse.json({ ok: true });
       }
@@ -235,11 +249,11 @@ export async function POST(req: NextRequest) {
     if (/^\/(start|help|channel)/i.test(rawText)) {
       await sendTelegramMessage(
         chatId,
-        `⚡ Welcome to Aether AI Gateway (@Aether_AI_Gateway_Bot)!\n\n🎯 Complete quests, earn token codes:\n1️⃣ Join our channel: https://t.me/AetherGateway\n2️⃣ Get your verification code: https://obasi-ai.vercel.app/dashboard/wallet\n3️⃣ Send it here to link your account (+50M tokens) and unlock quests\n\nThen use:\n• /quests: see available quests\n• /daily: daily check-in (+1M tokens)\n• /code AETHR-XXXXXX: redeem a reward code`,
+        `⚡ Welcome to Aether AI Gateway (@Aether_AI_Gateway_Bot)!\n\n🎯 Complete quests, earn token codes:\n1️⃣ Join our channel: https://t.me/AetherGateway\n2️⃣ Get your verification code: ${BASE_SITE_URL}/dashboard/wallet\n3️⃣ Send it here to link your account (+50M tokens) and unlock quests\n\nThen use:\n• /quests: see available quests\n• /daily: daily check-in (+1M tokens)\n• /code AETHR-XXXXXX: redeem a reward code`,
         {
           inline_keyboard: [
             [{ text: '📢 Join @AetherGateway', url: 'https://t.me/AetherGateway' }],
-            [{ text: '🔑 Get My Verification Code', url: 'https://obasi-ai.vercel.app/dashboard/wallet' }],
+            [{ text: '🔑 Get My Verification Code', url: `${BASE_SITE_URL}/dashboard/wallet` }],
           ],
         }
       );
@@ -248,7 +262,7 @@ export async function POST(req: NextRequest) {
 
     await sendTelegramMessage(
       chatId,
-      `Send your TG-XXXXXX verification code to link your account (from https://obasi-ai.vercel.app/dashboard/wallet), then try /quests and /daily to earn token codes.`
+      `Send your TG-XXXXXX verification code to link your account (from ${BASE_SITE_URL}/dashboard/wallet), then try /quests and /daily to earn token codes.`
     );
     return NextResponse.json({ ok: true });
   } catch {
@@ -260,7 +274,7 @@ export async function GET() {
   return NextResponse.json({
     ok: true,
     bot: '@Aether_AI_Gateway_Bot',
-    channel: '@AetherGateway',
-    status: 'webhook_ready',
+    channel: getChannelId(),
+    status: getBotToken() && getWebhookSecret() ? 'webhook_ready' : 'unconfigured',
   });
 }

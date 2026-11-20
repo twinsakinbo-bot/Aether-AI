@@ -96,10 +96,32 @@ export interface IssuedCode {
  */
 export async function completeQuest(
   userId: string,
-  questId: string
+  questId: string,
+  options?: { enforcePrerequisites?: boolean }
 ): Promise<{ ok: boolean; code?: IssuedCode; reason?: string }> {
   const quest = getQuest(questId);
   if (!quest) return { ok: false, reason: 'Unknown quest.' };
+
+  if (options?.enforcePrerequisites && !quest.daily) {
+    if (questId === 'join_channel') {
+      return {
+        ok: false,
+        reason: 'Join @AetherGateway and verify via @Aether_AI_Gateway_Bot to claim this quest.',
+      };
+    }
+    if (questId === 'telegram_verify') {
+      const user = await prisma.user.findUnique({
+        where: { id: userId },
+        select: { telegramVerifiedAt: true, telegramChatId: true },
+      });
+      if (!user?.telegramVerifiedAt || !user?.telegramChatId) {
+        return {
+          ok: false,
+          reason: 'Verify your Telegram account with @Aether_AI_Gateway_Bot first.',
+        };
+      }
+    }
+  }
 
   // A one-time quest already finished returns its existing code.
   if (!quest.daily) {
@@ -121,9 +143,11 @@ export async function completeQuest(
     }
   }
 
+  // Compute UTC day once so crossing midnight mid-request cannot drift.
+  const today = utcDay();
+
   // Daily quests complete once per day.
   if (quest.daily) {
-    const today = utcDay();
     const alreadyToday = await prisma.dailyCheckin.findUnique({
       where: { userId_day: { userId, day: today } },
     });
@@ -132,66 +156,101 @@ export async function completeQuest(
     }
   }
 
-  // Issue the code first, so a crash before the completion row is written
-  // leaves an unredeemable orphan rather than a reward lost.
   const code = generateRedeemCode();
-  const redeemRow = await prisma.redeemCode.create({
-    data: {
-      userId,
-      code,
-      questId,
-      tokens: quest.rewardTokens,
-      status: 'active',
-    },
-  });
 
-  if (quest.daily) {
-    const today = utcDay();
-    const yesterday = new Date(today);
-    yesterday.setUTCDate(yesterday.getUTCDate() - 1);
-    const yesterdayRow = await prisma.dailyCheckin.findUnique({
-      where: { userId_day: { userId, day: yesterday } },
+  try {
+    const redeemRow = await prisma.$transaction(async (tx) => {
+      const db = (tx ?? prisma) as typeof prisma;
+
+      if (quest.daily) {
+        // Re-check inside transaction and use create (when available) or upsert
+        // so concurrent daily check-in requests cannot mint multiple codes.
+        const existingToday = await db.dailyCheckin.findUnique({
+          where: { userId_day: { userId, day: today } },
+        });
+        if (existingToday && questId === 'daily_checkin') {
+          return null;
+        }
+        const yesterday = new Date(today);
+        yesterday.setUTCDate(yesterday.getUTCDate() - 1);
+        const yesterdayRow = await db.dailyCheckin.findUnique({
+          where: { userId_day: { userId, day: yesterday } },
+        });
+        const nextStreak = yesterdayRow ? yesterdayRow.streak + 1 : 1;
+        await db.dailyCheckin.upsert({
+          where: { userId_day: { userId, day: today } },
+          update: { streak: nextStreak },
+          create: { userId, day: today, streak: nextStreak },
+        });
+      } else {
+        // Insert one-time completion row FIRST so unique constraint (userId, questId)
+        // atomically rejects concurrent duplicates before any RedeemCode exists.
+        await db.questCompletion.create({
+          data: {
+            userId,
+            questId,
+            redeemCode: code,
+          },
+        });
+      }
+
+      const createdCode = await db.redeemCode.create({
+        data: {
+          userId,
+          code,
+          questId,
+          tokens: quest.rewardTokens,
+          status: 'active',
+        },
+      });
+
+      if (quest.daily) {
+        await db.questCompletion.upsert({
+          where: { userId_questId: { userId, questId } },
+          update: { redeemCode: createdCode.code },
+          create: { userId, questId, redeemCode: createdCode.code },
+        });
+      }
+
+      return createdCode;
     });
-    await prisma.dailyCheckin.upsert({
-      where: { userId_day: { userId, day: today } },
-      update: { streak: { increment: 1 } },
-      create: { userId, day: today, streak: yesterdayRow ? yesterdayRow.streak + 1 : 1 },
-    });
+
+    if (!redeemRow) {
+      return { ok: false, reason: 'Already checked in today. Come back tomorrow.' };
+    }
+
+    return {
+      ok: true,
+      code: { code: redeemRow.code, questId, tokens: redeemRow.tokens },
+    };
+  } catch (err: unknown) {
+    const prismaCode = (err as { code?: string })?.code;
+    if (prismaCode === 'P2002') {
+      if (quest.daily) {
+        return { ok: false, reason: 'Already checked in today. Come back tomorrow.' };
+      }
+      const existingCode = await prisma.redeemCode.findFirst({
+        where: { userId, questId },
+        orderBy: { createdAt: 'desc' },
+      });
+      if (existingCode) {
+        return {
+          ok: true,
+          code: { code: existingCode.code, questId, tokens: existingCode.tokens },
+        };
+      }
+      return { ok: false, reason: 'Quest already completed.' };
+    }
+    throw err;
   }
-
-  // A daily quest writes the same completion row each day, so it upserts.
-  // A one-time quest writes its row once.
-  if (quest.daily) {
-    await prisma.questCompletion.upsert({
-      where: { userId_questId: { userId, questId } },
-      update: { redeemCode: redeemRow.code },
-      create: { userId, questId, redeemCode: redeemRow.code },
-    });
-  } else {
-    await prisma.questCompletion.create({
-      data: {
-        userId,
-        questId,
-        redeemCode: redeemRow.code,
-      },
-    });
-  }
-
-  return {
-    ok: true,
-    code: { code: redeemRow.code, questId, tokens: redeemRow.tokens },
-  };
 }
 
 /**
  * Redeems a code for an account.
  *
- * The flip from active to redeemed is a guarded update rather than a read
- * then write, so two requests redeeming the same code at the same time cannot
- * both succeed. The database rejects the loser.
- *
- * The account on the code is the account that can redeem it. A code leaked
- * into a public chat can only be spent by the account that earned it.
+ * The flip from active to redeemed and the bonus token credit run inside a
+ * single transaction, so two racing requests cannot both succeed and a failed
+ * credit can never burn a valid code.
  */
 export async function redeemCode(
   userId: string,
@@ -202,43 +261,35 @@ export async function redeemCode(
     return { ok: false, message: 'A code looks like AETHR-XXXXXX.' };
   }
 
-  // Atomic single-use flip. Only a row that is still active and belongs to
-  // this account is updated, and only if the update matched a row did the
-  // redemption happen.
-  const flipped = await prisma.redeemCode.updateMany({
-    where: {
-      code,
-      userId,
-      status: 'active',
-    },
-    data: {
-      status: 'redeemed',
-      redeemedAt: new Date(),
-    },
-  });
+  const outcome = await prisma.$transaction(async (tx) => {
+    const db = (tx ?? prisma) as typeof prisma;
+    const flipped = await db.redeemCode.updateMany({
+      where: {
+        code,
+        userId,
+        status: 'active',
+      },
+      data: {
+        status: 'redeemed',
+        redeemedAt: new Date(),
+      },
+    });
 
-  if (flipped.count === 0) {
-    // Either the code does not exist, is not this account's, or is spent.
-    // The same answer covers all three so nothing leaks about which.
-    const owned = await prisma.redeemCode.findFirst({ where: { code } });
-    if (owned && owned.userId === userId && owned.status === 'redeemed') {
-      return { ok: false, message: 'This code has already been redeemed.' };
+    if (flipped.count === 0) {
+      return { credited: false as const, tokens: 0 };
     }
-    return { ok: false, message: 'Invalid or already redeemed code.' };
-  }
 
-  const row = await prisma.redeemCode.findFirst({
-    where: { code, userId },
-    select: { tokens: true },
-  });
-  const tokens = row?.tokens ?? 0;
+    const row = await db.redeemCode.findFirst({
+      where: { code, userId },
+      select: { tokens: true },
+    });
+    const tokens = row?.tokens ?? 0;
 
-  await prisma.$transaction([
-    prisma.user.update({
+    await db.user.update({
       where: { id: userId },
       data: { bonusTokens: { increment: tokens } },
-    }),
-    prisma.walletTransaction.create({
+    });
+    await db.walletTransaction.create({
       data: {
         userId,
         type: 'QUEST_REWARD',
@@ -247,32 +298,34 @@ export async function redeemCode(
         description: `Quest reward redeemed (${code})`,
         reference: `quest_${code}`,
       },
-    }),
-  ]);
+    });
+
+    return { credited: true as const, tokens };
+  });
+
+  if (!outcome.credited) {
+    const owned = await prisma.redeemCode.findFirst({ where: { code } });
+    if (owned && owned.userId === userId && owned.status === 'redeemed') {
+      return { ok: false, message: 'This code has already been redeemed.' };
+    }
+    return { ok: false, message: 'Invalid or already redeemed code.' };
+  }
 
   invalidateUserUsageCache(userId);
   return {
     ok: true,
-    tokens,
-    message: `Redeemed! +${tokens.toLocaleString('en-US')} tokens added to your allowance.`,
+    tokens: outcome.tokens,
+    message: `Redeemed! +${outcome.tokens.toLocaleString('en-US')} tokens added to your allowance.`,
   };
 }
 
 /**
  * Links a Telegram chat id to an Aether account.
- *
- * The bot knows a chat by its numeric id, and the gateway knows an account by
- * its uuid. This is the bridge: one chat id points at one account, so the bot
- * can issue quest rewards to the account that owns the chat.
  */
 export async function linkTelegramChat(
   userId: string,
   telegramChatId: string
 ): Promise<{ ok: boolean; message: string }> {
-  // One Telegram, one Aether account. Both directions are checked: a chat
-  // cannot point at a second account, and an account cannot be re-pointed
-  // at a second chat without releasing the first one, because that would
-  // silently strand the rewards the old chat had earned.
   const [chatOwner, accountState] = await Promise.all([
     prisma.user.findFirst({
       where: { telegramChatId },
@@ -296,23 +349,34 @@ export async function linkTelegramChat(
     };
   }
 
-  if (accountState.telegramChatId && accountState.telegramChatId !== telegramChatId) {
-    // The account was already linked to a different chat. Release the old
-    // chat instead of leaving it pointing at this account, so the old chat
-    // stops being able to act for it.
-    await prisma.user.update({
-      where: { id: userId },
-      data: { telegramChatId: null },
-    });
-  }
+  try {
+    await prisma.$transaction(async (tx) => {
+      const db = (tx ?? prisma) as typeof prisma;
+      if (accountState.telegramChatId && accountState.telegramChatId !== telegramChatId) {
+        await db.user.update({
+          where: { id: userId },
+          data: { telegramChatId: null },
+        });
+      }
 
-  await prisma.user.update({
-    where: { id: userId },
-    data: {
-      telegramChatId,
-      telegramVerifiedAt: accountState.telegramVerifiedAt ?? new Date(),
-    },
-  });
+      await db.user.update({
+        where: { id: userId },
+        data: {
+          telegramChatId,
+          telegramVerifiedAt: accountState.telegramVerifiedAt ?? new Date(),
+        },
+      });
+    });
+  } catch (err: unknown) {
+    if ((err as { code?: string })?.code === 'P2002') {
+      return {
+        ok: false,
+        message:
+          'This Telegram account is already linked to a different Aether account. One Telegram can be linked to one account.',
+      };
+    }
+    throw err;
+  }
 
   return { ok: true, message: 'Linked! Your Telegram is now connected to your Aether account.' };
 }

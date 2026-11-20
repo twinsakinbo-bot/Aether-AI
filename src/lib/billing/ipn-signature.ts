@@ -66,7 +66,7 @@ export function verifyNowPaymentsSignature(
   signature: string | null
 ): boolean {
   const secret = nowPaymentsIpnSecret();
-  if (!secret) return true; // dev/demo mode, logged once above
+  if (!secret) return false;
 
   if (!signature) return false;
 

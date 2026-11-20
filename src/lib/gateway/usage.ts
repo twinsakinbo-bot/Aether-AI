@@ -307,7 +307,8 @@ export async function getQuota(userId: string, planSlug: string): Promise<Gatewa
         : null;
   const effectiveMonthlyUsed = limits.tokens !== null ? usedTokens : signupUsedTokens;
   const effectiveSignup = limits.signup === null ? null : limits.signup + bonusTokens;
-  const effectiveDaily = limits.daily === null ? null : limits.daily + bonusTokens;
+  // Daily limit is a burst guard and must not be permanently inflated by lifetime bonus tokens.
+  const effectiveDaily = limits.daily;
 
   const result: GatewayQuota = {
     planSlug: resolvePlanId(planSlug),
@@ -340,10 +341,6 @@ export type QuotaLimit = 'monthly' | 'daily' | 'signup' | 'key_budget';
 
 /**
  * Checks whether a user may spend roughly `estimatedTokens` more tokens.
- *
- * The estimate is deliberately generous. A request that is allowed through and
- * then costs slightly more is fine; a request that was going to be refused
- * should be refused up front.
  */
 export async function checkQuota(
   userId: string,
@@ -356,22 +353,19 @@ export async function checkQuota(
 ): Promise<{ allowed: boolean; quota: GatewayQuota; limit?: QuotaLimit; keyBudgetUsed?: number }> {
   const quota = await getQuota(userId, planSlug);
 
-  // Tokens are the only limit. The number of calls is a statistic, not a
-  // ceiling, so a caller who sends many small requests is not punished.
-  // A plan with no ceiling on a window is always allowed on that window.
-  const extraPool = quota.bonusTokens ?? 0;
+  if (!Number.isFinite(estimatedTokens) || estimatedTokens < 0) {
+    return { allowed: false, quota, limit: 'monthly' };
+  }
+  const safeEstimate = Math.max(1, Math.ceil(estimatedTokens));
+
+  // Bonus tokens are already folded into `quota.monthlyTokens` and
+  // `quota.signupTokens` inside `getQuota()`. Do not add them a second time.
   const monthly =
-    quota.monthlyTokens === null ||
-    quota.remainingTokens! >= estimatedTokens ||
-    quota.usedTokens + estimatedTokens <= quota.monthlyTokens + extraPool;
+    quota.monthlyTokens === null || (quota.remainingTokens ?? 0) >= safeEstimate;
   const daily =
-    quota.dailyTokens === null ||
-    quota.remainingDailyTokens! >= estimatedTokens ||
-    quota.dailyUsedTokens + estimatedTokens <= quota.dailyTokens + extraPool;
+    quota.dailyTokens === null || (quota.remainingDailyTokens ?? 0) >= safeEstimate;
   const signup =
-    quota.signupTokens === null ||
-    quota.remainingSignupTokens! >= estimatedTokens ||
-    quota.signupUsedTokens + estimatedTokens <= quota.signupTokens + extraPool;
+    quota.signupTokens === null || (quota.remainingSignupTokens ?? 0) >= safeEstimate;
 
   if (!monthly) return { allowed: false, quota, limit: 'monthly' };
   if (!daily) return { allowed: false, quota, limit: 'daily' };
@@ -389,7 +383,7 @@ export async function checkQuota(
         _sum: { totalTokens: true },
       });
       const keyUsed = keyAgg._sum.totalTokens ?? 0;
-      if (keyUsed + estimatedTokens > options.keyBudgetTokens) {
+      if (keyUsed + safeEstimate > options.keyBudgetTokens) {
         return { allowed: false, quota, limit: 'key_budget', keyBudgetUsed: keyUsed };
       }
     } catch {
@@ -422,6 +416,8 @@ export interface RequestLogInput {
 export async function recordRequest(input: RequestLogInput): Promise<void> {
   invalidateUserUsageCache(input.userId);
   try {
+    const safeInt = (val: number | undefined): number =>
+      typeof val === 'number' && Number.isFinite(val) ? Math.max(0, Math.round(val)) : 0;
     await prisma.gatewayRequest.create({
       data: {
         userId: input.userId || null,
@@ -431,10 +427,10 @@ export async function recordRequest(input: RequestLogInput): Promise<void> {
         upstreamModel: input.upstreamModel,
         status: input.status,
         statusCode: input.statusCode ?? null,
-        latencyMs: input.latencyMs ?? 0,
-        inputTokens: input.inputTokens ?? 0,
-        outputTokens: input.outputTokens ?? 0,
-        totalTokens: input.totalTokens ?? 0,
+        latencyMs: safeInt(input.latencyMs),
+        inputTokens: safeInt(input.inputTokens),
+        outputTokens: safeInt(input.outputTokens),
+        totalTokens: safeInt(input.totalTokens),
         fallbackTriggered: input.fallbackTriggered ?? false,
         errorMessage: input.errorMessage?.slice(0, 500) ?? null,
         endpoint: input.endpoint ?? null,
@@ -447,10 +443,7 @@ export async function recordRequest(input: RequestLogInput): Promise<void> {
 }
 
 /**
- * Token estimate for a request body.
- *
- * Rough on purpose. The authoritative number is what the provider reports, and
- * that is what gets billed and recorded.
+ * Token estimate for a request body (supports both OpenAI and Anthropic content blocks).
  */
 export function estimateRequestTokens(messages: Array<{ content?: unknown }>): number {
   let chars = 0;
@@ -460,21 +453,43 @@ export function estimateRequestTokens(messages: Array<{ content?: unknown }>): n
       chars += content.length;
     } else if (Array.isArray(content)) {
       for (const part of content) {
-        const text = (part as { text?: unknown })?.text;
-        if (typeof text === 'string') chars += text.length;
-        // An image is billed as a fixed number of tokens by every provider
-        // we support, so use that rather than its byte length.
-        if ((part as { type?: string })?.type === 'image_url') chars += 4 * 350;
+        if (!part || typeof part !== 'object') continue;
+        const p = part as {
+          type?: string;
+          text?: unknown;
+          input?: unknown;
+          content?: unknown;
+        };
+        if (typeof p.text === 'string') chars += p.text.length;
+        if (p.type === 'image_url' || p.type === 'image') chars += 4 * 350;
+        if (p.type === 'tool_use' && p.input !== undefined) {
+          try {
+            chars += JSON.stringify(p.input).length;
+          } catch {
+            chars += 64;
+          }
+        }
+        if (p.type === 'tool_result') {
+          if (typeof p.content === 'string') {
+            chars += p.content.length;
+          } else if (Array.isArray(p.content)) {
+            for (const sub of p.content) {
+              const subText = (sub as { text?: unknown })?.text;
+              if (typeof subText === 'string') chars += subText.length;
+            }
+          }
+        }
       }
     }
   }
   return Math.max(1, Math.ceil(chars / 4));
 }
 
-/** Daily token totals for the current month, for the usage chart. */
+/** Daily token totals for the requested window (clamped to 1..365 days). */
 export async function getDailyUsage(userId: string, days = 30) {
+  const safeDays = Math.min(365, Math.max(1, Number.isFinite(days) ? Math.trunc(days) : 30));
   const start = new Date();
-  start.setUTCDate(start.getUTCDate() - days);
+  start.setUTCDate(start.getUTCDate() - safeDays);
 
   const rows = await prisma.gatewayRequest.findMany({
     where: { userId, createdAt: { gte: start } },
@@ -482,7 +497,7 @@ export async function getDailyUsage(userId: string, days = 30) {
   });
 
   const buckets = new Map<string, { tokens: number; requests: number; errors: number }>();
-  for (let i = days - 1; i >= 0; i--) {
+  for (let i = safeDays - 1; i >= 0; i--) {
     const day = new Date();
     day.setUTCDate(day.getUTCDate() - i);
     buckets.set(day.toISOString().slice(0, 10), { tokens: 0, requests: 0, errors: 0 });
@@ -509,12 +524,13 @@ export async function getDailyUsage(userId: string, days = 30) {
  * know which supplier answered, and telling them is telling a competitor.
  */
 export async function getRecentRequests(userId: string, limit = 50) {
+  const safeLimit = Math.min(200, Math.max(1, Number.isFinite(limit) ? Math.trunc(limit) : 50));
   const terms = await supplierTerms();
 
   const rows = await prisma.gatewayRequest.findMany({
     where: { userId },
     orderBy: { createdAt: 'desc' },
-    take: Math.min(200, Math.max(1, limit)),
+    take: safeLimit,
     select: {
       id: true,
       modelSlug: true,
@@ -541,9 +557,6 @@ export async function getRecentRequests(userId: string, limit = 50) {
     outputTokens: row.outputTokens,
     totalTokens: row.totalTokens,
     fallbackTriggered: row.fallbackTriggered,
-    // The error body often carries the supplier's own site or its name. Both
-    // are the operator's business, so they are scrubbed before the row is
-    // shown to the user.
     errorMessage: scrub(row.errorMessage, terms),
     endpoint: row.endpoint,
     createdAt: row.createdAt,
@@ -568,8 +581,11 @@ async function supplierTerms(): Promise<string[]> {
 
     const terms = new Set<string>();
     for (const provider of providers) {
-      terms.add(provider.name.toLowerCase());
-      if (provider.displayName) terms.add(provider.displayName.toLowerCase());
+      const slug = provider.name.trim().toLowerCase();
+      if (slug.length >= 3) terms.add(slug);
+      if (provider.displayName && provider.displayName.trim().length >= 3) {
+        terms.add(provider.displayName.trim().toLowerCase());
+      }
 
       const host = provider.apiUrl ? hostOf(provider.apiUrl) : null;
       if (!host) continue;
@@ -578,8 +594,7 @@ async function supplierTerms(): Promise<string[]> {
       if (parts.length >= 2) terms.add(parts.slice(-2).join('.'));
     }
 
-    // Anything short is too likely to be an ordinary word.
-    const list = [...terms].filter((term) => term.length > 4);
+    const list = [...terms].sort((a, b) => b.length - a.length);
     if (!isTest) {
       supplierTermsCache = { terms: list, expiresAt: Date.now() + 300_000 };
     }
@@ -601,8 +616,8 @@ function hostOf(url: string): string | null {
 /**
  * Removes the supplier's name from a message.
  *
- * The text is kept because most of it is useful to whoever made the call, and
- * only the parts that name a supplier are taken out.
+ * Short supplier names (3-4 chars, e.g. `groq`, `xai`) are matched with word
+ * boundaries so they are scrubbed without corrupting ordinary English words.
  */
 function scrub(message: string | null | undefined, terms: string[]): string | null {
   if (!message) return null;
@@ -610,7 +625,9 @@ function scrub(message: string | null | undefined, terms: string[]): string | nu
   let text = message;
   for (const term of terms) {
     if (!term) continue;
-    const pattern = new RegExp(term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
+    const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const pattern =
+      term.length <= 4 ? new RegExp(`\\b${escaped}\\b`, 'gi') : new RegExp(escaped, 'gi');
     text = text.replace(pattern, 'the provider');
   }
   return text.slice(0, 500);

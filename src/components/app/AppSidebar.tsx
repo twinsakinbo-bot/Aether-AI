@@ -11,6 +11,7 @@ import {
   KeyRound,
   Layers,
   LayoutDashboard,
+  LogIn,
   LogOut,
   Menu,
   MessageSquare,
@@ -22,7 +23,7 @@ import {
   X,
 } from 'lucide-react';
 import { Logo } from '@/components/ui/Logo';
-import { signOut } from '@/lib/supabase/client';
+import { getSession, getSupabase, onClientSignOut, signOut } from '@/lib/supabase/client';
 
 /**
  * The application sidebar.
@@ -40,6 +41,10 @@ interface AccountInfo {
 }
 
 let cachedSidebarAccount: AccountInfo | null = null;
+
+onClientSignOut(() => {
+  cachedSidebarAccount = null;
+});
 
 const WORKSPACE_ITEMS = [
   { label: 'Overview', href: '/dashboard', icon: LayoutDashboard },
@@ -94,29 +99,75 @@ export function AppSidebar() {
   }, []);
 
   useEffect(() => {
-    if (cachedSidebarAccount) {
-      setAccount(cachedSidebarAccount);
-    }
     let cancelled = false;
-    const token = sessionToken();
-    if (!token) return;
 
-    fetch('/api/me', { headers: { Authorization: `Bearer ${token}` } })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((body: { data?: AccountInfo } | null) => {
+    const loadAccount = async (tokenOverride?: string | null) => {
+      const token =
+        tokenOverride !== undefined
+          ? tokenOverride
+          : (await getSession())?.access_token ?? null;
+      if (cancelled) return;
+      if (!token) {
+        cachedSidebarAccount = null;
+        setAccount(null);
+        return;
+      }
+
+      try {
+        const res = await fetch('/api/me', {
+          headers: { Authorization: `Bearer ${token}` },
+          cache: 'no-store',
+        });
+        if (cancelled) return;
+        if (!res.ok) {
+          if (res.status === 401) {
+            cachedSidebarAccount = null;
+            setAccount(null);
+          }
+          return;
+        }
+        const body = (await res.json()) as { data?: AccountInfo } | null;
         if (!cancelled && body?.data) {
           cachedSidebarAccount = body.data;
           setAccount(body.data);
         }
-      })
-      .catch(() => {
+      } catch {
         // The sidebar works without it.
-      });
+      }
+    };
+
+    void loadAccount();
+
+    const client = getSupabase();
+    const { data: sub } = client
+      ? client.auth.onAuthStateChange((_event, nextSession) => {
+          if (nextSession?.access_token) {
+            void loadAccount(nextSession.access_token);
+          } else {
+            cachedSidebarAccount = null;
+            setAccount(null);
+          }
+        })
+      : { data: { subscription: null } };
 
     return () => {
       cancelled = true;
+      sub?.subscription?.unsubscribe();
     };
   }, []);
+
+  const handleSignOut = async () => {
+    cachedSidebarAccount = null;
+    setAccount(null);
+    try {
+      await signOut();
+    } catch {
+      // Proceed to login even if remote sign-out fails
+    }
+    if (typeof window !== 'undefined') {
+      window.location.assign('/login');
+    }
+  };
 
   const toggle = () => {
     setCollapsed((value) => {
@@ -246,17 +297,29 @@ export function AppSidebar() {
 
           <div className="pt-6">
             {collapsed ? (
-              <button
-                type="button"
-                onClick={() => void signOut()}
-                title="Sign out"
-                aria-label="Sign out"
-                className="w-full h-9 flex items-center justify-center rounded-lg transition-colors hover:bg-[var(--bg-surface)]"
-                style={{ color: 'var(--text-secondary)' }}
-              >
-                <LogOut className="w-4 h-4 shrink-0" strokeWidth={1.5} style={{ color: 'var(--text-muted)' }} aria-hidden="true" />
-              </button>
-            ) : (
+              account ? (
+                <button
+                  type="button"
+                  onClick={() => void handleSignOut()}
+                  title="Sign out"
+                  aria-label="Sign out"
+                  className="w-full h-9 flex items-center justify-center rounded-lg transition-colors hover:bg-[var(--bg-surface)]"
+                  style={{ color: 'var(--text-secondary)' }}
+                >
+                  <LogOut className="w-4 h-4 shrink-0" strokeWidth={1.5} style={{ color: 'var(--text-muted)' }} aria-hidden="true" />
+                </button>
+              ) : (
+                <Link
+                  href="/login"
+                  title="Sign in"
+                  aria-label="Sign in"
+                  className="w-full h-9 flex items-center justify-center rounded-lg transition-colors hover:bg-[var(--bg-surface)]"
+                  style={{ color: 'var(--text-secondary)' }}
+                >
+                  <LogIn className="w-4 h-4 shrink-0" strokeWidth={1.5} style={{ color: 'var(--text-muted)' }} aria-hidden="true" />
+                </Link>
+              )
+            ) : account ? (
               <div
                 className="rounded-xl border p-3 space-y-2"
                 style={{ borderColor: 'var(--border-color)', background: 'var(--bg-surface)' }}
@@ -265,24 +328,41 @@ export function AppSidebar() {
                   <p
                     className="text-xs truncate font-medium"
                     style={{ color: 'var(--text-primary)' }}
-                    title={account?.email || undefined}
+                    title={account.email || undefined}
                   >
-                    {account?.email || 'Developer account'}
+                    {account.email || account.name || 'Developer account'}
                   </p>
                   <p className="text-xs font-mono capitalize mt-0.5" style={{ color: 'var(--text-muted)' }}>
-                    {account?.plan || 'free'} tier
+                    {account.plan || 'free'} tier
                   </p>
                 </div>
 
                 <button
                   type="button"
-                  onClick={() => void signOut()}
+                  onClick={() => void handleSignOut()}
                   className="w-full h-8 flex items-center gap-2 px-2 rounded-lg text-xs transition-colors hover:bg-[var(--surface-raised)]"
                   style={{ color: 'var(--text-secondary)' }}
                 >
                   <LogOut className="w-4 h-4 shrink-0" strokeWidth={1.5} style={{ color: 'var(--text-muted)' }} aria-hidden="true" />
                   <span>Sign out</span>
                 </button>
+              </div>
+            ) : (
+              <div
+                className="rounded-xl border p-3 space-y-2"
+                style={{ borderColor: 'var(--border-color)', background: 'var(--bg-surface)' }}
+              >
+                <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                  Sign in to manage keys and save chats.
+                </p>
+                <Link
+                  href="/login"
+                  className="w-full h-8 flex items-center gap-2 px-2 rounded-lg text-xs font-medium transition-colors hover:bg-[var(--surface-raised)]"
+                  style={{ color: 'var(--text-primary)' }}
+                >
+                  <LogIn className="w-4 h-4 shrink-0" strokeWidth={1.5} style={{ color: 'var(--text-muted)' }} aria-hidden="true" />
+                  <span>Sign in</span>
+                </Link>
               </div>
             )}
           </div>
@@ -363,41 +443,35 @@ export function AppSidebar() {
             </div>
 
             <div className="mt-6 pt-4 border-t flex items-center justify-between gap-2" style={{ borderColor: 'var(--border-color)' }}>
-              <div className="min-w-0">
-                <p className="text-xs font-medium truncate" style={{ color: 'var(--text-primary)' }}>
-                  {account?.email || 'Developer account'}
-                </p>
-                <p className="text-xs font-mono capitalize" style={{ color: 'var(--text-muted)' }}>
-                  {account?.plan || 'free'} tier
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => void signOut()}
-                className="btn btn-sm"
-              >
-                <LogOut className="w-3.5 h-3.5" strokeWidth={1.5} aria-hidden="true" />
-                <span>Sign out</span>
-              </button>
+              {account ? (
+                <>
+                  <div className="min-w-0">
+                    <p className="text-xs font-medium truncate" style={{ color: 'var(--text-primary)' }}>
+                      {account.email || account.name || 'Developer account'}
+                    </p>
+                    <p className="text-xs font-mono capitalize" style={{ color: 'var(--text-muted)' }}>
+                      {account.plan || 'free'} tier
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void handleSignOut()}
+                    className="btn btn-sm"
+                  >
+                    <LogOut className="w-3.5 h-3.5" strokeWidth={1.5} aria-hidden="true" />
+                    <span>Sign out</span>
+                  </button>
+                </>
+              ) : (
+                <Link href="/login" className="btn btn-sm w-full justify-center">
+                  <LogIn className="w-3.5 h-3.5" strokeWidth={1.5} aria-hidden="true" />
+                  <span>Sign in</span>
+                </Link>
+              )}
             </div>
           </div>
         </div>
       )}
     </>
   );
-}
-
-function sessionToken(): string {
-  try {
-    const key = Object.keys(localStorage).find(
-      (k) => k.startsWith('sb-') && k.endsWith('-auth-token')
-    );
-    if (!key) return '';
-    const raw = localStorage.getItem(key);
-    if (!raw) return '';
-    const parsed = JSON.parse(raw) as { access_token?: string };
-    return parsed.access_token || '';
-  } catch {
-    return '';
-  }
 }

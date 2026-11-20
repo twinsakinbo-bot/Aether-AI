@@ -71,6 +71,7 @@ export function isRetryableError(error: unknown): boolean {
     return error.isRetryable;
   }
   if (error instanceof Error) {
+    if (error.name === 'AbortError') return false;
     const msg = error.message.toLowerCase();
     return (
       msg.includes('rate limit') ||
@@ -82,8 +83,13 @@ export function isRetryableError(error: unknown): boolean {
       msg.includes('timeout') ||
       msg.includes('fetch failed') ||
       msg.includes('network') ||
-      msg.includes('econnrefused')
+      msg.includes('econnrefused') ||
+      msg.includes('econnreset') ||
+      msg.includes('etimedout') ||
+      msg.includes('enotfound') ||
+      msg.includes('socket hang up') ||
+      msg.includes('epipe')
     );
   }
-  return true;
+  return false;
 }

@@ -1,6 +1,6 @@
 import { prisma } from '@/lib/db/prisma';
 import { getEnabledProviders, decryptProviderKey, chatCompletionsUrl, isKeylessProvider } from './providers';
-import { markProviderCircuitCooldown } from './router';
+import { clearProviderCircuitCooldown, markProviderCircuitCooldown } from './router';
 
 export interface ProviderHealthReport {
   name: string;
@@ -14,18 +14,16 @@ export interface ProviderHealthReport {
 
 const probeCache = new Map<string, ProviderHealthReport>();
 let lastGlobalProbeAt = 0;
+let inFlightGlobalProbe: Promise<ProviderHealthReport[]> | null = null;
 const PROBE_TTL_MS = 45_000; // 45 seconds
 
 /**
- * Probes an individual provider's chat completions endpoint with a 3.5s timeout.
- */
-export /**
  * The columns a probe needs from a provider row.
  *
  * This is the shape `getEnabledProviders` already returns, so the probe can
  * take a row it was handed instead of reading the database again.
  */
-type ProbeProviderRow = {
+export type ProbeProviderRow = {
   id: string;
   name: string;
   displayName: string;
@@ -37,10 +35,11 @@ type ProbeProviderRow = {
 
 async function probeProvider(
   name: string,
-  known?: ProbeProviderRow
+  known?: ProbeProviderRow,
+  force = false
 ): Promise<ProviderHealthReport> {
   const cached = probeCache.get(name);
-  if (cached && Date.now() - new Date(cached.checkedAt).getTime() < PROBE_TTL_MS) {
+  if (!force && cached && Date.now() - new Date(cached.checkedAt).getTime() < PROBE_TTL_MS) {
     return cached;
   }
 
@@ -132,20 +131,31 @@ async function probeProvider(
         messages: [{ role: 'user', content: 'ping' }],
         max_tokens: 1,
       }),
+      redirect: 'error',
       signal: controller.signal,
     });
+
+    // Always drain/cancel the response body so sockets are released cleanly
+    void res.body?.cancel().catch(() => {});
 
     clearTimeout(timeoutId);
     const latencyMs = Date.now() - startedAt;
 
     let status: 'HEALTHY' | 'DEGRADED' | 'DOWN' = 'HEALTHY';
-    if (res.status >= 500) status = 'DOWN';
-    else if (res.status === 429 || latencyMs > 2500) status = 'DEGRADED';
-    else if (!res.ok && res.status !== 400) status = 'DOWN';
+    if (res.status >= 500 || res.status === 401 || res.status === 403) {
+      status = 'DOWN';
+    } else if (res.status === 429 || res.status === 404 || latencyMs > 2500) {
+      status = 'DEGRADED';
+    } else if (!res.ok && res.status !== 400 && res.status !== 422) {
+      status = 'DOWN';
+    }
 
-    if (status === 'DOWN') {
+    if (status === 'HEALTHY') {
+      clearProviderCircuitCooldown(provider.name);
+    } else if (status === 'DOWN') {
       markProviderCircuitCooldown(provider.name, 60_000);
-    } else if (status === 'DEGRADED') {
+    } else if (status === 'DEGRADED' && res.status !== 404) {
+      // Do not wildcard-cooldown an entire provider over a model-specific 404
       markProviderCircuitCooldown(provider.name, 30_000);
     }
 
@@ -172,7 +182,7 @@ async function probeProvider(
       latencyMs,
       statusCode: isTimeout ? 408 : 503,
       checkedAt: new Date().toISOString(),
-      errorMessage: isTimeout ? 'Probe timed out after 4000ms' : (err as Error).message,
+      errorMessage: isTimeout ? 'Probe timed out after 4000ms' : 'Upstream probe request failed.',
     };
 
     markProviderCircuitCooldown(provider.name, isTimeout ? 30_000 : 60_000);
@@ -185,27 +195,38 @@ async function probeProvider(
 /**
  * Runs a probe across all enabled providers and caches their health metrics.
  */
-export async function runGlobalHealthProbe(): Promise<ProviderHealthReport[]> {
-  const providers = await getEnabledProviders();
-  // The rows are handed straight to the probe, so the probe does not read
-  // them from the database one at a time.
-  const reports = await Promise.all(providers.map((p) => probeProvider(p.name, p)));
-  lastGlobalProbeAt = Date.now();
-  return reports;
+export async function runGlobalHealthProbe(force = false): Promise<ProviderHealthReport[]> {
+  if (!force && inFlightGlobalProbe) {
+    return inFlightGlobalProbe;
+  }
+
+  const run = (async () => {
+    const providers = await getEnabledProviders();
+    // The rows are handed straight to the probe, so the probe does not read
+    // them from the database one at a time.
+    const reports = await Promise.all(providers.map((p) => probeProvider(p.name, p, force)));
+    lastGlobalProbeAt = Date.now();
+    return reports;
+  })();
+
+  if (!force) {
+    inFlightGlobalProbe = run.finally(() => {
+      inFlightGlobalProbe = null;
+    });
+    return inFlightGlobalProbe;
+  }
+
+  return run;
 }
 
 /**
- * Returns the latest health reports from memory or initiates a fresh background probe.
+ * Reads cached provider health snapshots without triggering live upstream inference probes.
  */
-export async function getProviderHealthStatus(): Promise<{
+export async function getCachedProviderHealthStatus(): Promise<{
   reports: ProviderHealthReport[];
   healthyCount: number;
   total: number;
 }> {
-  if (Date.now() - lastGlobalProbeAt > PROBE_TTL_MS) {
-    void runGlobalHealthProbe();
-  }
-
   const providers = await getEnabledProviders();
   const reports = providers.map((p) => {
     return (
@@ -226,4 +247,19 @@ export async function getProviderHealthStatus(): Promise<{
     healthyCount,
     total: reports.length,
   };
+}
+
+/**
+ * Returns the latest health reports from memory or initiates a fresh background probe.
+ */
+export async function getProviderHealthStatus(): Promise<{
+  reports: ProviderHealthReport[];
+  healthyCount: number;
+  total: number;
+}> {
+  if (Date.now() - lastGlobalProbeAt > PROBE_TTL_MS) {
+    void runGlobalHealthProbe().catch(() => {});
+  }
+
+  return getCachedProviderHealthStatus();
 }

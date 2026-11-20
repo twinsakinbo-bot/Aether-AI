@@ -49,15 +49,44 @@ export interface MediaResult {
 /** The protocol the gateway's own media routes speak. */
 const GATEWAY_PROTOCOL_VERSION = '0.0.1';
 
-/** The origin of a provider's base URL, without the version. */
+/** The origin of a provider's base URL, without any path or version. */
 function originOf(apiUrl: string | null | undefined): string {
-  return (apiUrl || '').trim().replace(/\/v\d+\/?$/, '');
+  const trimmed = (apiUrl || '').trim();
+  if (!trimmed) return '';
+  try {
+    return new URL(trimmed).origin;
+  } catch {
+    return trimmed.replace(/\/chat\/completions\/?$/, '').replace(/\/v\d+\/?$/, '');
+  }
 }
 
 /** The base URL of a provider, without the chat route on the end. */
 function baseOf(row: ProviderRecord): string {
-  const chat = (row.apiUrl || '').replace(/\/chat\/completions\/?$/, '');
+  const chat = (row.apiUrl || '').trim().replace(/\/+$/, '').replace(/\/chat\/completions\/?$/, '');
   return chat;
+}
+
+function extensionForAudioMime(mediaType: string): string {
+  const lower = mediaType.toLowerCase();
+  if (lower.includes('mpeg') || lower.includes('mp3')) return 'mp3';
+  if (lower.includes('webm')) return 'webm';
+  if (lower.includes('ogg') || lower.includes('opus')) return 'ogg';
+  if (lower.includes('mp4') || lower.includes('m4a')) return 'm4a';
+  if (lower.includes('flac')) return 'flac';
+  if (lower.includes('aac')) return 'aac';
+  return 'wav';
+}
+
+function resolveImageDimensions(rawSize?: string): string {
+  const clean = (rawSize || '').trim();
+  if (/^\d{2,4}x\d{2,4}$/i.test(clean)) {
+    return clean.toLowerCase();
+  }
+  if (clean === '16:9') return '1280x720';
+  if (clean === '9:16') return '720x1280';
+  if (clean === '4:3') return '1024x768';
+  if (clean === '3:4') return '768x1024';
+  return '1024x1024';
 }
 
 /**
@@ -93,7 +122,7 @@ export function mediaCalls(
 
   if (kind === 'speech') {
     const calls: MediaCall[] = [];
-    if (row.apiKey) {
+    if (base) {
       calls.push({
         url: `${base}/audio/speech`,
         headers: { 'Content-Type': 'application/json', ...bearer },
@@ -102,9 +131,11 @@ export function mediaCalls(
           input: input.text,
           voice: input.voice || 'alloy',
           response_format: input.format || 'mp3',
-          speed: input.speed,
+          ...(typeof input.speed === 'number' ? { speed: input.speed } : {}),
         },
       });
+    }
+    if (origin) {
       calls.push({
         url: `${origin}/v4/ai/speech-model`,
         headers: {
@@ -119,48 +150,35 @@ export function mediaCalls(
           text: input.text,
           voice: input.voice || 'alloy',
           outputFormat: input.format || 'mp3',
-          speed: input.speed,
+          ...(typeof input.speed === 'number' ? { speed: input.speed } : {}),
         },
       });
     }
-
-    const voiceLower = (input.voice || '').toLowerCase();
-    const lang = voiceLower.includes('vi') || voiceLower.includes('viet')
-      ? 'vi'
-      : voiceLower.includes('fr') || voiceLower.includes('french')
-      ? 'fr'
-      : voiceLower.includes('es') || voiceLower.includes('spanish')
-      ? 'es'
-      : voiceLower.includes('de') || voiceLower.includes('german')
-      ? 'de'
-      : voiceLower.includes('ja') || voiceLower.includes('japan')
-      ? 'ja'
-      : 'en';
-
-    calls.push({
-      url: `https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=${lang}&q=${encodeURIComponent(input.text || '')}`,
-      headers: { 'User-Agent': 'Mozilla/5.0' },
-      body: undefined,
-    });
-
     return calls;
   }
 
   if (kind === 'transcription') {
+    const mediaType = input.audio?.mediaType || 'audio/wav';
+    const ext = extensionForAudioMime(mediaType);
     const form = new FormData();
     form.append('model', model);
-    form.append('file', new Blob([Buffer.from(input.audio?.data || '', 'base64')], {
-      type: input.audio?.mediaType || 'audio/wav',
-    }), 'audio.wav');
+    form.append(
+      'file',
+      new Blob([Buffer.from(input.audio?.data || '', 'base64')], { type: mediaType }),
+      `audio.${ext}`
+    );
 
-    return [
-      {
+    const calls: MediaCall[] = [];
+    if (base) {
+      calls.push({
         url: `${base}/audio/transcriptions`,
         headers: bearer,
         body: form,
-        form: form,
-      },
-      {
+        form,
+      });
+    }
+    if (origin) {
+      calls.push({
         url: `${origin}/v4/ai/transcription-model`,
         headers: {
           'Content-Type': 'application/json',
@@ -172,34 +190,18 @@ export function mediaCalls(
         },
         body: {
           audio: input.audio?.data,
-          mediaType: input.audio?.mediaType || 'audio/wav',
+          mediaType,
         },
-      },
-    ];
+      });
+    }
+    return calls;
   }
 
   if (kind === 'image') {
-    const rawSize = input.size || '1024x1024';
-    let width = 1024;
-    let height = 1024;
-    if (rawSize === '16:9' || rawSize.startsWith('1792') || rawSize.startsWith('1280')) {
-      width = 1280;
-      height = 720;
-    } else if (rawSize === '9:16' || rawSize.includes('1792') || rawSize.startsWith('720')) {
-      width = 720;
-      height = 1280;
-    } else if (rawSize === '4:3') {
-      width = 1024;
-      height = 768;
-    } else if (rawSize === '3:4') {
-      width = 768;
-      height = 1024;
-    }
-
-    const cleanModel = (model || '').toLowerCase().includes('turbo') ? 'turbo' : 'flux';
+    const size = resolveImageDimensions(input.size);
     const calls: MediaCall[] = [];
 
-    if (row.apiKey) {
+    if (base) {
       calls.push({
         url: `${base}/images/generations`,
         headers: { 'Content-Type': 'application/json', ...bearer },
@@ -207,9 +209,11 @@ export function mediaCalls(
           model,
           prompt: input.prompt,
           n: input.count || 1,
-          size: `${width}x${height}`,
+          size,
         },
       });
+    }
+    if (origin) {
       calls.push({
         url: `${origin}/v4/ai/image-model`,
         headers: {
@@ -223,28 +227,29 @@ export function mediaCalls(
         body: {
           prompt: input.prompt,
           n: input.count || 1,
-          size: `${width}x${height}`,
+          size,
           outputFormat: 'base64',
         },
       });
     }
 
-    calls.push({
-      url: `https://image.pollinations.ai/prompt/${encodeURIComponent(input.prompt || '')}?width=${width}&height=${height}&model=${encodeURIComponent(cleanModel)}&nologo=true`,
-      headers: {},
-      body: undefined,
-    });
-
     return calls;
   }
 
-  return [
-    {
+  const videoCalls: MediaCall[] = [];
+  if (base) {
+    videoCalls.push({
       url: `${base}/videos/generations`,
       headers: { 'Content-Type': 'application/json', ...bearer },
-      body: { model, prompt: input.prompt },
-    },
-    {
+      body: {
+        model,
+        prompt: input.prompt,
+        ...(input.size ? { size: input.size } : {}),
+      },
+    });
+  }
+  if (origin) {
+    videoCalls.push({
       url: `${origin}/v4/ai/video-model/start`,
       headers: {
         'Content-Type': 'application/json',
@@ -254,9 +259,13 @@ export function mediaCalls(
         'ai-model-id': model,
         'ai-video-model-specification-version': 'v4',
       },
-      body: { prompt: input.prompt },
-    },
-  ];
+      body: {
+        prompt: input.prompt,
+        ...(input.size ? { size: input.size } : {}),
+      },
+    });
+  }
+  return videoCalls;
 }
 
 export async function readMediaResult(
@@ -265,24 +274,27 @@ export async function readMediaResult(
 ): Promise<MediaResult> {
   const type = (response.headers.get('content-type') || '').toLowerCase();
 
-  // Binary audio comes straight back.
-  if (kind === 'speech' && !type.includes('application/json')) {
+  // Binary audio comes straight back (reject HTML/text error pages served as 200).
+  if (kind === 'speech' && (type.startsWith('audio/') || type.startsWith('application/octet-stream'))) {
     const buffer = Buffer.from(await response.arrayBuffer());
     if (buffer.length === 0) return {};
     return { audio: buffer };
   }
 
-  // Binary image comes straight back.
-  if (kind === 'image' && (type.startsWith('image/') || !type.includes('application/json'))) {
+  // Binary image comes straight back (require image/* or octet-stream MIME).
+  if (kind === 'image' && (type.startsWith('image/') || type.startsWith('application/octet-stream'))) {
     const buffer = Buffer.from(await response.arrayBuffer());
     if (buffer.length === 0) return {};
-    return { images: [`data:${type || 'image/jpeg'};base64,${buffer.toString('base64')}`] };
+    const mime = type.startsWith('image/') ? type.split(';')[0].trim() : 'image/png';
+    return { images: [`data:${mime};base64,${buffer.toString('base64')}`] };
   }
 
   const text = await response.text();
   let json: Record<string, unknown> = {};
   try {
-    json = JSON.parse(text) as Record<string, unknown>;
+    const parsed: unknown = JSON.parse(text);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    json = parsed as Record<string, unknown>;
   } catch {
     return {};
   }
@@ -295,29 +307,31 @@ export async function readMediaResult(
 
   if (kind === 'transcription') {
     const transcript = json.text;
-    return { text: typeof transcript === 'string' ? transcript : '' };
+    if (typeof transcript !== 'string') return {};
+    return { text: transcript };
   }
 
   if (kind === 'image') {
     const data = Array.isArray(json.data) ? json.data : [];
     const images: string[] = [];
     for (const item of data) {
+      if (!item || typeof item !== 'object') continue;
       const entry = item as { b64_json?: string; url?: string };
-      if (typeof entry.b64_json === 'string') {
-        images.push(entry.b64_json.startsWith('data:') ? entry.b64_json : `data:image/png;base64,${entry.b64_json}`);
-      } else if (typeof entry.url === 'string') {
+      if (typeof entry.b64_json === 'string' && entry.b64_json) {
+        images.push(
+          entry.b64_json.startsWith('data:')
+            ? entry.b64_json
+            : `data:image/png;base64,${entry.b64_json}`
+        );
+      } else if (typeof entry.url === 'string' && entry.url) {
         images.push(entry.url);
       }
     }
     return { images };
   }
 
-  const id = typeof json.id === 'string' ? json.id : undefined;
-  const status = typeof json.status === 'string' ? json.status : undefined;
-  // A backend that answers with the finished file rather than a job id is
-  // read by the same rules the status poll uses.
-  const finished = readVideoStatusResult(json);
-  return finished.video ? { id, status: 'succeeded', video: finished.video } : { id, status };
+  // Video start/poll responses share the same status reader.
+  return readVideoStatusResult(json);
 }
 
 /**
@@ -355,14 +369,26 @@ export function readVideoStatusResult(json: Record<string, unknown>): MediaResul
     result.status = 'succeeded';
   }
 
-  // Nested shapes. Some backends answer { data: { video_url } } or
-  // { result: { url } } rather than putting the file at the top level.
+  // Nested shapes. Some backends answer { data: { video_url } }, { data: [{ url }] },
+  // or { result: { status: 'failed' } } rather than putting fields at the top level.
   for (const key of ['data', 'result', 'output', 'video']) {
     const nested = json[key];
-    if (nested && typeof nested === 'object' && !result.video) {
-      const nestedResult = readVideoStatusResult(nested as Record<string, unknown>);
-      if (nestedResult.video) return nestedResult;
+    if (!nested || typeof nested !== 'object') continue;
+    const candidate = Array.isArray(nested)
+      ? nested.find((el) => el && typeof el === 'object')
+      : nested;
+    if (!candidate || typeof candidate !== 'object') continue;
+
+    const nestedResult = readVideoStatusResult(candidate as Record<string, unknown>);
+    if (nestedResult.video && !result.video) {
+      return {
+        id: result.id ?? nestedResult.id,
+        status: 'succeeded',
+        video: nestedResult.video,
+      };
     }
+    if (!result.id && nestedResult.id) result.id = nestedResult.id;
+    if (!result.status && nestedResult.status) result.status = nestedResult.status;
   }
 
   return result;
@@ -379,13 +405,16 @@ export function videoStatusCalls(
     ? { Authorization: `Bearer ${row.apiKey}` }
     : {};
 
-  return [
-    {
+  const calls: MediaCall[] = [];
+  if (base) {
+    calls.push({
       url: `${base}/videos/generations/${encodeURIComponent(jobId)}`,
       headers: bearer,
       body: undefined,
-    },
-    {
+    });
+  }
+  if (origin) {
+    calls.push({
       url: `${origin}/v4/ai/video-model/status`,
       headers: {
         'Content-Type': 'application/json',
@@ -395,6 +424,7 @@ export function videoStatusCalls(
         'ai-video-model-specification-version': 'v4',
       },
       body: { id: jobId },
-    },
-  ];
+    });
+  }
+  return calls;
 }

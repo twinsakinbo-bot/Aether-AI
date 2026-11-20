@@ -23,7 +23,7 @@ import { useTheme } from '@/components/theme/ThemeProvider';
 import { useDashboardSession } from './DashboardSessionProvider';
 import { getUserProfile, saveUserProfile } from '@/lib/auth/user-context';
 import { fetchApiKeys, revokeApiKey } from './api';
-import { signOut } from '@/lib/supabase/client';
+import { getSupabase, signOut } from '@/lib/supabase/client';
 
 type SettingsTab =
   | 'profile'
@@ -148,6 +148,15 @@ export function SettingsManager() {
     }
   };
 
+  const feedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [serverEmail, setServerEmail] = useState('');
+
+  useEffect(() => {
+    return () => {
+      if (feedbackTimerRef.current) clearTimeout(feedbackTimerRef.current);
+    };
+  }, []);
+
   useEffect(() => {
     if (!token) return;
     let cancelled = false;
@@ -163,7 +172,10 @@ export function SettingsManager() {
       if (cancelled) return;
       if (meRes?.data) {
         if (meRes.data.name) setDisplayName(meRes.data.name);
-        if (meRes.data.email) setEmail(meRes.data.email);
+        if (meRes.data.email) {
+          setEmail(meRes.data.email);
+          setServerEmail(meRes.data.email);
+        }
       }
       if (walletRes?.data) {
         setTelegramVerified(Boolean(walletRes.data.telegramVerified));
@@ -180,29 +192,31 @@ export function SettingsManager() {
     setErrorMessage(null);
     setSaved(true);
     setFeedbackMessage(msg);
-    setTimeout(() => {
+    if (feedbackTimerRef.current) clearTimeout(feedbackTimerRef.current);
+    feedbackTimerRef.current = setTimeout(() => {
       setSaved(false);
       setFeedbackMessage(null);
+      feedbackTimerRef.current = null;
     }, ms);
   };
 
   const handleAvatarUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (file.size > 10 * 1024 * 1024) {
-      setErrorMessage('Photo must be smaller than 10 MB.');
+    if (file.size > 200 * 1024) {
+      setErrorMessage('Photo must be smaller than 200 KB to fit in browser storage.');
       return;
     }
     const reader = new FileReader();
     reader.onload = (event) => {
       const res = event.target?.result as string;
       if (res) {
-        setAvatarUrl(res);
-        setErrorMessage(null);
         try {
           localStorage.setItem('aether.profile.avatar', res);
+          setAvatarUrl(res);
+          setErrorMessage(null);
         } catch {
-          // Ignore
+          setErrorMessage('Photo is too large for browser storage. Choose a smaller image.');
         }
       }
     };
@@ -218,12 +232,13 @@ export function SettingsManager() {
     }
   };
 
-  const handleSaveProfile = (e: React.FormEvent) => {
+  const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
+    const trimmedName = displayName.trim() || 'Developer';
     const current = getUserProfile();
     saveUserProfile({
       ...current,
-      name: displayName.trim() || 'Developer',
+      name: trimmedName,
       email: email.trim() || undefined,
     });
 
@@ -236,29 +251,81 @@ export function SettingsManager() {
       // Ignore
     }
 
-    showFeedback('Profile preferences saved to this browser.');
+    if (token) {
+      try {
+        const res = await fetch('/api/auth/sync', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ name: trimmedName }),
+        });
+        if (!res.ok) {
+          setErrorMessage('Saved locally, but failed to sync display name with your account.');
+          return;
+        }
+      } catch {
+        setErrorMessage('Saved locally, but failed to sync display name with your account.');
+        return;
+      }
+    }
+
+    showFeedback('Profile saved.');
   };
 
-  const handleSaveAccount = (e: React.FormEvent) => {
+  const handleSaveAccount = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage(null);
-    if (newPassword && newPassword !== confirmPassword) {
+    const trimmedEmail = email.trim();
+    const emailChanged = Boolean(trimmedEmail && serverEmail && trimmedEmail.toLowerCase() !== serverEmail.toLowerCase());
+    const passwordChanged = Boolean(newPassword);
+
+    if (passwordChanged && newPassword !== confirmPassword) {
       setErrorMessage('New password and confirmation do not match.');
       return;
     }
-    if (newPassword && newPassword.length < 8) {
+    if (passwordChanged && newPassword.length < 8) {
       setErrorMessage('New password must be at least 8 characters.');
       return;
     }
+
+    if (!emailChanged && !passwordChanged) {
+      showFeedback('No account changes to update.');
+      return;
+    }
+
+    const client = getSupabase();
+    if (!client) {
+      setErrorMessage('Authentication service is not configured for account credential updates.');
+      return;
+    }
+
+    const updates: { email?: string; password?: string } = {};
+    if (emailChanged) updates.email = trimmedEmail;
+    if (passwordChanged) updates.password = newPassword;
+
+    const { error } = await client.auth.updateUser(updates);
+    if (error) {
+      setErrorMessage(error.message || 'Could not update account credentials.');
+      return;
+    }
+
     const current = getUserProfile();
     saveUserProfile({
       ...current,
-      email: email.trim() || current.email,
+      email: trimmedEmail || current.email,
     });
     setCurrentPassword('');
     setNewPassword('');
     setConfirmPassword('');
-    showFeedback('Account contact preferences saved.');
+    if (emailChanged && passwordChanged) {
+      showFeedback('Password updated. Check your new email inbox to confirm the address change.', 4000);
+    } else if (emailChanged) {
+      showFeedback('Confirmation link sent to your new email address.', 4000);
+    } else {
+      showFeedback('Password updated.');
+    }
   };
 
   const handleSaveAppearance = (mode: 'system' | 'dark' | 'light') => {
@@ -447,7 +514,7 @@ export function SettingsManager() {
                     )}
                   </div>
                   <p className="text-xs text-[var(--fg-subtle)]">
-                    JPG, PNG, WebP, or GIF up to 10 MB
+                    JPG, PNG, WebP, or GIF up to 200 KB
                   </p>
                 </div>
               </div>

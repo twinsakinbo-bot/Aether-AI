@@ -1,5 +1,9 @@
 import { ToolDefinition } from './types';
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
 /**
  * Tool schema conversion.
  *
@@ -31,20 +35,20 @@ export function toOpenAITools(definitions: unknown[]): Array<{
   }> = [];
 
   for (const raw of definitions) {
-    if (!raw || typeof raw !== 'object') continue;
-    const item = raw as Record<string, unknown>;
+    if (!isPlainObject(raw)) continue;
+    const item = raw;
 
     // 1. Standard OpenAI shape: { type: "function", function: { name, description, parameters } }
-    if (item.function && typeof item.function === 'object') {
-      const fn = item.function as Record<string, unknown>;
+    if (isPlainObject(item.function)) {
+      const fn = item.function;
       if (typeof fn.name === 'string' && fn.name.trim()) {
         out.push({
           type: 'function',
           function: {
             name: fn.name.trim(),
             ...(typeof fn.description === 'string' ? { description: fn.description } : {}),
-            ...(fn.parameters && typeof fn.parameters === 'object'
-              ? { parameters: fn.parameters as Record<string, unknown> }
+            ...(isPlainObject(fn.parameters)
+              ? { parameters: fn.parameters }
               : { parameters: { type: 'object', properties: {} } }),
             ...(typeof fn.strict === 'boolean' ? { strict: fn.strict } : {}),
           },
@@ -54,11 +58,11 @@ export function toOpenAITools(definitions: unknown[]): Array<{
     }
 
     // 2. Flat ToolDefinition or Anthropic shape: { name, description, parameters | input_schema }
-    const def = item as unknown as ToolDefinition & { input_schema?: Record<string, unknown> };
+    const def = item as unknown as ToolDefinition & { input_schema?: unknown };
     if (typeof def.name === 'string' && def.name.trim()) {
       const params =
-        (def.parameters && typeof def.parameters === 'object' ? def.parameters : undefined) ||
-        (def.input_schema && typeof def.input_schema === 'object' ? def.input_schema : undefined) ||
+        (isPlainObject(def.parameters) ? def.parameters : undefined) ||
+        (isPlainObject(def.input_schema) ? def.input_schema : undefined) ||
         { type: 'object', properties: {} };
 
       out.push({
@@ -66,12 +70,48 @@ export function toOpenAITools(definitions: unknown[]): Array<{
         function: {
           name: def.name.trim(),
           ...(typeof def.description === 'string' ? { description: def.description } : {}),
-          parameters: params as Record<string, unknown>,
+          parameters: params,
         },
       });
     }
   }
 
   return out.length > 0 ? out : undefined;
+}
+
+/**
+ * Translates Anthropic or OpenAI `tool_choice` into the OpenAI wire shape
+ * expected by upstream OpenAI-compatible providers.
+ */
+export function toOpenAIToolChoice(raw: unknown): unknown {
+  if (raw === undefined || raw === null) return undefined;
+  if (typeof raw === 'string') {
+    if (raw === 'auto' || raw === 'none' || raw === 'required') return raw;
+    return undefined;
+  }
+  if (!isPlainObject(raw)) return undefined;
+
+  const type = raw.type;
+  if (type === 'auto') return 'auto';
+  if (type === 'any') return 'required';
+  if (type === 'none') return 'none';
+  if (type === 'tool' && typeof raw.name === 'string' && raw.name.trim()) {
+    return {
+      type: 'function',
+      function: { name: raw.name.trim() },
+    };
+  }
+  if (
+    type === 'function' &&
+    isPlainObject(raw.function) &&
+    typeof raw.function.name === 'string' &&
+    raw.function.name.trim()
+  ) {
+    return {
+      type: 'function',
+      function: { name: raw.function.name.trim() },
+    };
+  }
+  return undefined;
 }
 

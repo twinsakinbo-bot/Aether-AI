@@ -7,7 +7,11 @@ const ENC_PREFIX = 'enc:v1:';
 const DEFAULT_ENCRYPTION_SECRET = 'aether-gateway-provider-secret-v1';
 
 function deriveEncryptionKey(): Buffer {
-  const secret = process.env.PROVIDER_ENCRYPTION_KEY || DEFAULT_ENCRYPTION_SECRET;
+  const configured = process.env.PROVIDER_ENCRYPTION_KEY?.trim();
+  if (process.env.NODE_ENV === 'production' && !configured) {
+    throw new Error('PROVIDER_ENCRYPTION_KEY must be configured in production.');
+  }
+  const secret = configured || DEFAULT_ENCRYPTION_SECRET;
   return crypto.createHash('sha256').update(secret).digest();
 }
 
@@ -19,7 +23,6 @@ function deriveCandidateEncryptionKeys(): Buffer[] {
     process.env.AUTH_SECRET,
     process.env.SUPABASE_SERVICE_ROLE_KEY,
     process.env.JWT_SECRET,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
   ].filter((s): s is string => Boolean(s && s.trim()));
 
   const unique = [...new Set(secrets)];
@@ -35,16 +38,12 @@ export function encryptProviderKey(plaintext: string | null | undefined): string
   if (!trimmed) return null;
   if (trimmed.startsWith(ENC_PREFIX)) return trimmed;
 
-  try {
-    const key = deriveEncryptionKey();
-    const iv = crypto.randomBytes(12);
-    const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
-    const encrypted = Buffer.concat([cipher.update(trimmed, 'utf8'), cipher.final()]);
-    const tag = cipher.getAuthTag();
-    return `${ENC_PREFIX}${iv.toString('base64')}:${tag.toString('base64')}:${encrypted.toString('base64')}`;
-  } catch {
-    return trimmed;
-  }
+  const key = deriveEncryptionKey();
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  const encrypted = Buffer.concat([cipher.update(trimmed, 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `${ENC_PREFIX}${iv.toString('base64')}:${tag.toString('base64')}:${encrypted.toString('base64')}`;
 }
 
 /**
@@ -79,6 +78,100 @@ export function decryptProviderKey(stored: string | null | undefined): string | 
   }
 
   return null;
+}
+
+function isPrivateOrRestrictedHost(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  if (!host) return true;
+  if (
+    host === 'localhost' ||
+    host === 'metadata.google.internal' ||
+    host === 'metadata' ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal') ||
+    host.endsWith('.localhost')
+  ) {
+    return true;
+  }
+
+  // IPv6 loopback, link-local, unique-local, unspecified, or IPv4-mapped IPv6
+  if (host.includes(':')) {
+    if (
+      host === '::' ||
+      host === '::1' ||
+      host.startsWith('fe80:') ||
+      host.startsWith('fc') ||
+      host.startsWith('fd') ||
+      host.startsWith('::ffff:')
+    ) {
+      return true;
+    }
+    return false;
+  }
+
+  // IPv4 literal check
+  const ipv4 = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (ipv4) {
+    const octets = ipv4.slice(1).map((n) => Number.parseInt(n, 10));
+    if (octets.some((o) => Number.isNaN(o) || o > 255)) return true;
+    const [a, b] = octets;
+    if (a === 0 || a === 10 || a === 127) return true;
+    if (a === 169 && b === 254) return true; // link-local / cloud metadata
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT
+    if (a >= 224) return true; // multicast / reserved
+  }
+
+  // Reject decimal/hex single-integer IP tricks like http://2130706433
+  if (/^\d+$/.test(host) || /^0x[0-9a-f]+$/i.test(host)) {
+    return true;
+  }
+
+  return false;
+}
+
+/**
+ * Validates a provider API URL against SSRF targets (private networks, loopback,
+ * link-local / cloud metadata hosts, and non-HTTP(S) schemes).
+ */
+export function validateProviderApiUrl(rawUrl: string | null | undefined): {
+  valid: boolean;
+  normalized?: string;
+  error?: string;
+} {
+  const trimmed = (rawUrl || '').trim();
+  if (!trimmed) return { valid: true, normalized: undefined };
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return { valid: false, error: 'Provider API URL must be a valid URL.' };
+  }
+
+  if (parsed.username || parsed.password) {
+    return { valid: false, error: 'Provider API URL must not contain embedded credentials.' };
+  }
+
+  const isProd = process.env.NODE_ENV === 'production';
+  if (parsed.protocol !== 'https:' && (isProd || parsed.protocol !== 'http:')) {
+    return {
+      valid: false,
+      error: isProd
+        ? 'Provider API URL must use HTTPS.'
+        : 'Provider API URL must use HTTP or HTTPS.',
+    };
+  }
+
+  if (isPrivateOrRestrictedHost(parsed.hostname)) {
+    return {
+      valid: false,
+      error: 'Provider API URL cannot point to loopback, link-local, or private network hosts.',
+    };
+  }
+
+  return { valid: true, normalized: trimmed.replace(/\/+$/, '') };
 }
 
 /**
@@ -184,9 +277,9 @@ export function chatCompletionsUrl(apiUrl: string | null | undefined): string | 
   if (!url) return null;
   if (url.includes('gen.pollinations.ai')) {
     url = url.replace(/\/vi\b/i, '/v1');
+    if (/\/chat\/completions$/.test(url)) return url;
     if (!url.includes('/v1')) url = `${url}/v1`;
     if (url.endsWith('/v1')) return `${url}/chat/completions`;
-    if (/\/chat\/completions$/.test(url)) return url;
     return `${url}/chat/completions`;
   }
   if (url.includes('text.pollinations.ai') || url.includes('pollinations.ai')) {
@@ -196,6 +289,7 @@ export function chatCompletionsUrl(apiUrl: string | null | undefined): string | 
     if (url.includes('api-inference.huggingface.co')) {
       url = url.replace('api-inference.huggingface.co', 'router.huggingface.co');
     }
+    if (/\/chat\/completions$/.test(url)) return url;
     if (!url.includes('/v1')) url = `${url}/v1`;
     if (url.endsWith('/v1')) return `${url}/chat/completions`;
   }
@@ -216,11 +310,16 @@ export function chatCompletionsUrl(apiUrl: string | null | undefined): string | 
 export function modelsUrl(apiUrl: string | null | undefined): string | null {
   let url = (apiUrl || '').trim().replace(/\/+$/, '');
   if (!url) return null;
+  // Strip any full chat endpoint suffix before applying provider-specific rules
+  // so `.../v1/chat/completions` cleanly derives `.../v1/models`.
+  if (/\/chat\/completions$/.test(url)) {
+    url = url.replace(/\/chat\/completions$/, '');
+  }
   if (url.includes('gen.pollinations.ai')) {
     url = url.replace(/\/vi\b/i, '/v1');
+    if (/\/models$/.test(url)) return url;
     if (!url.includes('/v1')) url = `${url}/v1`;
     if (url.endsWith('/v1')) return `${url}/models`;
-    if (/\/models$/.test(url)) return url;
     return `${url}/models`;
   }
   if (url.includes('text.pollinations.ai') || url.includes('pollinations.ai')) {
@@ -230,17 +329,16 @@ export function modelsUrl(apiUrl: string | null | undefined): string | null {
     if (url.includes('api-inference.huggingface.co')) {
       url = url.replace('api-inference.huggingface.co', 'router.huggingface.co');
     }
+    if (/\/models$/.test(url)) return url;
     if (!url.includes('/v1')) url = `${url}/v1`;
     if (url.endsWith('/v1')) return `${url}/models`;
   }
   if (url.includes('generativelanguage.googleapis.com')) {
+    if (/\/models$/.test(url)) return url;
     if (url.endsWith('/openai')) return `${url}/models`;
     if (!url.includes('/openai')) return `${url}/openai/models`;
   }
   if (/\/models$/.test(url)) return url;
-  if (/\/chat\/completions$/.test(url)) {
-    return url.replace(/\/chat\/completions$/, '/models');
-  }
   return `${url}/models`;
 }
 
@@ -248,6 +346,7 @@ const REGISTRY_TTL_MS = 15_000;
 let cached: ProviderRecord[] | null = null;
 let cachedAt = 0;
 let inFlight: Promise<ProviderRecord[]> | null = null;
+let cacheEpoch = 0;
 
 /** Environment seeds, in the order they should be tried. */
 const ENV_SEEDS: Array<{
@@ -334,7 +433,7 @@ const ENV_SEEDS: Array<{
     name: 'cohere',
     displayName: 'Cohere',
     type: 'openai-compatible',
-    apiUrl: 'https://api.cohere.com/v2/chat',
+    apiUrl: 'https://api.cohere.ai/compatibility/v1/chat/completions',
     model: 'command-r',
     envKey: 'COHERE_API_KEY',
   },
@@ -366,17 +465,20 @@ export async function seedProvidersFromEnv(): Promise<void> {
     const count = await prisma.provider.count();
     if (count > 0) return;
 
-    const rows = ENV_SEEDS.map((seed, index) => ({
-      name: seed.name,
-      displayName: seed.displayName,
-      type: seed.type,
-      apiUrl: seed.apiUrl,
-      model: seed.model,
-      apiKey: process.env[seed.envKey]?.trim() || null,
-      priority: index,
-      isEnabled: Boolean(process.env[seed.envKey]?.trim()),
-      isSystem: true,
-    }));
+    const rows = ENV_SEEDS.map((seed, index) => {
+      const rawKey = process.env[seed.envKey]?.trim() || null;
+      return {
+        name: seed.name,
+        displayName: seed.displayName,
+        type: seed.type,
+        apiUrl: seed.apiUrl,
+        model: seed.model,
+        apiKey: rawKey ? encryptProviderKey(rawKey) : null,
+        priority: index,
+        isEnabled: Boolean(rawKey),
+        isSystem: true,
+      };
+    });
 
     // Only insert what we have keys for. A provider with no key would be
     // dead weight in the catalogue.
@@ -397,6 +499,7 @@ let cachedAllAt = 0;
 
 /** Drops the in-process cache so the next read hits the database. */
 export function invalidateProviderCache(): void {
+  cacheEpoch += 1;
   cached = null;
   cachedAt = 0;
   cachedAll = null;
@@ -414,6 +517,7 @@ export async function listProviders(): Promise<ProviderRecord[]> {
   if (!process.env.VITEST && cachedAll && Date.now() - cachedAllAt < 30_000) {
     return cachedAll;
   }
+  const epoch = cacheEpoch;
   const rows = await prisma.provider.findMany({
     orderBy: [{ priority: 'asc' }, { isSystem: 'asc' }, { createdAt: 'asc' }],
     select: {
@@ -430,7 +534,7 @@ export async function listProviders(): Promise<ProviderRecord[]> {
     },
   });
   const decrypted = rows.map(withDecryptedKey);
-  if (!process.env.VITEST) {
+  if (!process.env.VITEST && epoch === cacheEpoch) {
     cachedAll = decrypted;
     cachedAllAt = Date.now();
   }
@@ -443,6 +547,7 @@ export async function getEnabledProviders(): Promise<ProviderRecord[]> {
   if (cached && now - cachedAt < REGISTRY_TTL_MS) return cached;
   if (inFlight) return inFlight;
 
+  const epoch = cacheEpoch;
   inFlight = (async () => {
     try {
       const rows = (
@@ -468,8 +573,10 @@ export async function getEnabledProviders(): Promise<ProviderRecord[]> {
       // Do NOT seed from environment variables, because those are meant only
       // for the initial bootstrapping when the table is empty.
       if (rows.length > 0) {
-        cached = rows;
-        cachedAt = Date.now();
+        if (epoch === cacheEpoch) {
+          cached = rows;
+          cachedAt = Date.now();
+        }
         return rows;
       }
 
@@ -477,6 +584,7 @@ export async function getEnabledProviders(): Promise<ProviderRecord[]> {
       // first boot. The seed writes the rows, so the read below finds them.
       await seedProvidersFromEnv();
 
+      const postSeedEpoch = cacheEpoch;
       const seeded = (
         await prisma.provider.findMany({
           where: { isEnabled: true },
@@ -495,8 +603,10 @@ export async function getEnabledProviders(): Promise<ProviderRecord[]> {
           },
         })
       ).map(withDecryptedKey);
-      cached = seeded;
-      cachedAt = Date.now();
+      if (postSeedEpoch === cacheEpoch) {
+        cached = seeded;
+        cachedAt = Date.now();
+      }
       return seeded;
     } catch (err: unknown) {
       console.warn('[Gateway] Could not load providers from database:', (err as Error).message);

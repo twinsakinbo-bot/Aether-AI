@@ -3,7 +3,7 @@ import { ArrowRight } from 'lucide-react';
 import { GatewayShell } from '@/components/site/GatewayShell';
 
 export const metadata = {
-  title: 'Features · Aether',
+  title: 'Features',
   description: 'What the Aether gateway does for every request you send through it.',
 };
 

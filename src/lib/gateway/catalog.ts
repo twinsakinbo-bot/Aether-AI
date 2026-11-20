@@ -143,8 +143,11 @@ export function canonicalSignature(rawId: string): string {
   let id = (rawId || '').toLowerCase().trim();
   if (!id) return '';
 
-  // Drop the vendor routing prefix ("meta-llama/", "openai/", "anthropic/").
-  id = id.replace(/^[^/]+\//, '');
+  // Drop vendor / namespace routing prefixes ("meta-llama/", "accounts/fireworks/models/").
+  const lastSlash = id.lastIndexOf('/');
+  if (lastSlash !== -1) {
+    id = id.slice(lastSlash + 1);
+  }
 
   // Drop price and release tags: ":free", ":nitro", ":online", ":beta".
   id = id.replace(/:(free|paid|nitro|online|beta|extended|thinking)$/i, '');
@@ -340,13 +343,14 @@ export function modelKind(model: LiveModel): ModelKind {
     (model.modalities?.output?.length ? model.modalities.output : undefined);
 
   if (output?.length) {
+    // Multimodal chat models emit text alongside image/audio (e.g. gpt-4o-audio-preview).
+    if (output.includes('text')) return 'chat';
     if (output.includes('audio') || output.includes('speech')) return 'audio';
     if (output.includes('image')) return 'image';
     if (output.includes('video')) return 'video';
     // A transcription is text out, but it is an audio model: the request has
     // audio in it and the answer is not a conversation.
     if (output.includes('transcription')) return 'audio';
-    if (output.includes('text')) return 'chat';
   }
 
   const input =
@@ -529,7 +533,13 @@ function inferCapabilities(model: LiveModel): string[] {
   }
 
   // Fall back to the id when the provider published no metadata at all.
-  if (tags.length === 0 && flags.length === 0 && modalities.length === 0 && parameters.length === 0) {
+  if (
+    tags.length === 0 &&
+    flags.length === 0 &&
+    flagList.length === 0 &&
+    modalities.length === 0 &&
+    parameters.length === 0
+  ) {
     const haystack = `${model.id || ''} ${model.name || ''} ${model.display_name || ''} ${model.architecture?.modality || ''}`.toLowerCase();
     if (/vision|image|[-_]vl|llava|pixtral|gemma-3|gpt-4o/.test(haystack)) caps.add('vision');
     if (/thinking|reason|(^|[-_])o[13]([-_]|$)|deepseek-r/.test(haystack)) caps.add('reasoning');
@@ -568,7 +578,7 @@ const VENDOR_NAMES: Record<string, string> = {
   microsoft: 'Microsoft',
   ibm: 'IBM',
   'ibm-granite': 'IBM',
-  allenai: 'Alibaba',
+  allenai: 'AllenAI',
   'inclusionai': 'InclusionAI',
   'nvidia-nim': 'NVIDIA',
   moonshotai: 'Moonshot',
@@ -1145,8 +1155,15 @@ export async function discoverModels(): Promise<DiscoveryResult> {
           seen.vendor = vendor;
         }
         // If the primary provider omitted pricing, context window, or description,
-        // backfill from this secondary provider's richer metadata.
-        if (seen.inputPricePerMillion === 0 && seen.outputPricePerMillion === 0 && (input > 0 || output > 0)) {
+        // backfill from this secondary provider's richer metadata — unless the
+        // primary listing is an explicitly free `:free` variant.
+        const primaryExplicitlyFree = /:free$/i.test(seen.upstreamModel);
+        if (
+          !primaryExplicitlyFree &&
+          seen.inputPricePerMillion === 0 &&
+          seen.outputPricePerMillion === 0 &&
+          (input > 0 || output > 0)
+        ) {
           seen.inputPricePerMillion = input;
           seen.outputPricePerMillion = output;
           seen.isFree = false;
@@ -1200,18 +1217,34 @@ export async function discoverModels(): Promise<DiscoveryResult> {
     }
   }
 
+  // Deduplicate on final published slug as a belt-and-suspenders guard against
+  // hash/truncation collisions so bulk `ON CONFLICT ("slug")` never fails.
+  const bySlug = new Map<string, DiscoveredModel>();
+  for (const model of bySignature.values()) {
+    const existing = bySlug.get(model.slug);
+    if (!existing) {
+      bySlug.set(model.slug, model);
+    } else {
+      for (const offering of model.offerings) {
+        if (!existing.offerings.some((o) => o.providerId === offering.providerId)) {
+          existing.offerings.push({ ...offering, isPrimary: false });
+        }
+      }
+    }
+  }
+
   // A model that no listing names a maker for takes the maker of its family,
   // when the family has exactly one. A reseller lists a model without a
   // prefix, and the maker lists the same model with one, so the maker is
   // known from the other listing even when the reseller's own is not.
   const makersByGroup = new Map<string, Set<string>>();
-  for (const model of bySignature.values()) {
+  for (const model of bySlug.values()) {
     if (model.vendor === 'Unknown' || !model.group) continue;
     const makers = makersByGroup.get(model.group) || new Set<string>();
     makers.add(model.vendor);
     makersByGroup.set(model.group, makers);
   }
-  for (const model of bySignature.values()) {
+  for (const model of bySlug.values()) {
     if (model.vendor !== 'Unknown' || !model.group) continue;
     const makers = makersByGroup.get(model.group);
     if (makers && makers.size === 1) {
@@ -1219,8 +1252,10 @@ export async function discoverModels(): Promise<DiscoveryResult> {
     }
   }
 
+  const dedupedModels = [...bySlug.values()];
+
   return {
-    models: [...bySignature.values()].sort(
+    models: dedupedModels.sort(
       (a, b) => a.sortOrder - b.sortOrder || a.displayName.localeCompare(b.displayName)
     ),
     answeredProviders: results.filter((r) => r.reached).map((r) => r.row.id),
@@ -1229,12 +1264,14 @@ export async function discoverModels(): Promise<DiscoveryResult> {
     perProvider: results.map(({ row, models, reached, reason }) => ({
       name: row.name,
       listed: models.length,
-      serving: [...bySignature.values()].filter((m) => m.providerId === row.id).length,
+      serving: dedupedModels.filter((m) => m.providerId === row.id).length,
       reachable: reached,
       reason,
     })),
   };
 }
+
+const BULK_INSERT_CHUNK_SIZE = 500;
 
 /**
  * Writes the discovered catalogue into the database.
@@ -1243,10 +1280,8 @@ export async function discoverModels(): Promise<DiscoveryResult> {
  * Models that vanished upstream are disabled rather than deleted, because a
  * key may reference them.
  *
- * The write is one bulk upsert rather than a row at a time. The catalogue runs
- * to several hundred models, and inserting them one by one over a network
- * connection to a pooled database took minutes, which is long enough for the
- * request that triggered it to time out.
+ * The write is chunked into bulk upserts rather than a row at a time so large
+ * catalogues stay well inside Postgres parameter limits and request timeouts.
  */
 export async function syncCatalog(): Promise<{
   added: number;
@@ -1256,9 +1291,6 @@ export async function syncCatalog(): Promise<{
 }> {
   const discovery = await discoverModels();
   const discovered = discovery.models;
-  if (discovered.length === 0) {
-    return { added: 0, updated: 0, disabled: 0, perProvider: discovery.perProvider };
-  }
 
   const existingModels = await prisma.gatewayModel.findMany({
     select: { id: true, slug: true, providerId: true },
@@ -1270,61 +1302,66 @@ export async function syncCatalog(): Promise<{
 
   const now = new Date();
 
-  // One statement for the whole catalogue. `ON CONFLICT` on the slug keeps the
-  // published id stable, which is the whole point of owning the id.
-  const rows = discovered.map((model) => Prisma.sql`(
-    ${crypto.randomUUID()},
-    ${model.slug},
-    ${model.displayName},
-    ${model.description},
-    ${model.providerId},
-    ${model.upstreamModel},
-    ${model.upstreamSignature},
-    ${model.vendor},
-    ${model.group},
-    ${model.kind},
-    ${model.contextWindow},
-    ${model.maxOutputTokens},
-    ${model.inputPricePerMillion},
-    ${model.outputPricePerMillion},
-    ${model.isFree},
-    true,
-    ${model.isAutoSelectable},
-    ${model.tier},
-    ${model.capabilities.join(',')},
-    ${model.sortOrder},
-    ${now},
-    ${now}
-  )`);
+  if (discovered.length > 0) {
+    // Bulk upsert in bounded chunks. `ON CONFLICT` on the slug keeps the
+    // published id stable, which is the whole point of owning the id.
+    for (let i = 0; i < discovered.length; i += BULK_INSERT_CHUNK_SIZE) {
+      const batch = discovered.slice(i, i + BULK_INSERT_CHUNK_SIZE);
+      const rows = batch.map((model) => Prisma.sql`(
+        ${crypto.randomUUID()},
+        ${model.slug},
+        ${model.displayName},
+        ${model.description},
+        ${model.providerId},
+        ${model.upstreamModel},
+        ${model.upstreamSignature},
+        ${model.vendor},
+        ${model.group},
+        ${model.kind},
+        ${model.contextWindow},
+        ${model.maxOutputTokens},
+        ${model.inputPricePerMillion},
+        ${model.outputPricePerMillion},
+        ${model.isFree},
+        true,
+        ${model.isAutoSelectable},
+        ${model.tier},
+        ${model.capabilities.join(',')},
+        ${model.sortOrder},
+        ${now},
+        ${now}
+      )`);
 
-  await prisma.$executeRaw`
-    INSERT INTO "GatewayModel" (
-      "id", "slug", "displayName", "description", "providerId", "upstreamModel",
-      "upstreamSignature", "vendor", "group", "kind", "contextWindow", "maxOutputTokens",
-      "inputPricePerMillion", "outputPricePerMillion", "isFree", "isEnabled",
-      "isAutoSelectable", "tier", "capabilities", "sortOrder", "createdAt", "updatedAt"
-    ) VALUES ${Prisma.join(rows)}
-    ON CONFLICT ("slug") DO UPDATE SET
-      "displayName" = EXCLUDED."displayName",
-      "description" = EXCLUDED."description",
-      "providerId" = EXCLUDED."providerId",
-      "upstreamModel" = EXCLUDED."upstreamModel",
-      "upstreamSignature" = EXCLUDED."upstreamSignature",
-      "vendor" = EXCLUDED."vendor",
-      "group" = EXCLUDED."group",
-      "kind" = EXCLUDED."kind",
-      "contextWindow" = EXCLUDED."contextWindow",
-      "maxOutputTokens" = EXCLUDED."maxOutputTokens",
-      "inputPricePerMillion" = EXCLUDED."inputPricePerMillion",
-      "outputPricePerMillion" = EXCLUDED."outputPricePerMillion",
-      "isFree" = EXCLUDED."isFree",
-      "isEnabled" = true,
-      "isAutoSelectable" = EXCLUDED."isAutoSelectable",
-      "tier" = EXCLUDED."tier",
-      "capabilities" = EXCLUDED."capabilities",
-      "sortOrder" = EXCLUDED."sortOrder",
-      "updatedAt" = EXCLUDED."updatedAt"
-  `;
+      await prisma.$executeRaw`
+        INSERT INTO "GatewayModel" (
+          "id", "slug", "displayName", "description", "providerId", "upstreamModel",
+          "upstreamSignature", "vendor", "group", "kind", "contextWindow", "maxOutputTokens",
+          "inputPricePerMillion", "outputPricePerMillion", "isFree", "isEnabled",
+          "isAutoSelectable", "tier", "capabilities", "sortOrder", "createdAt", "updatedAt"
+        ) VALUES ${Prisma.join(rows)}
+        ON CONFLICT ("slug") DO UPDATE SET
+          "displayName" = EXCLUDED."displayName",
+          "description" = EXCLUDED."description",
+          "providerId" = EXCLUDED."providerId",
+          "upstreamModel" = EXCLUDED."upstreamModel",
+          "upstreamSignature" = EXCLUDED."upstreamSignature",
+          "vendor" = EXCLUDED."vendor",
+          "group" = EXCLUDED."group",
+          "kind" = EXCLUDED."kind",
+          "contextWindow" = EXCLUDED."contextWindow",
+          "maxOutputTokens" = EXCLUDED."maxOutputTokens",
+          "inputPricePerMillion" = EXCLUDED."inputPricePerMillion",
+          "outputPricePerMillion" = EXCLUDED."outputPricePerMillion",
+          "isFree" = EXCLUDED."isFree",
+          "isEnabled" = true,
+          "isAutoSelectable" = EXCLUDED."isAutoSelectable",
+          "tier" = EXCLUDED."tier",
+          "capabilities" = EXCLUDED."capabilities",
+          "sortOrder" = EXCLUDED."sortOrder",
+          "updatedAt" = EXCLUDED."updatedAt"
+      `;
+    }
+  }
 
   // Disable catalogue entries whose upstream model is gone. They stay in the
   // table so existing keys that reference them keep resolving to a clear
@@ -1364,7 +1401,9 @@ export async function syncCatalog(): Promise<{
 
   // Record which providers serve each published model, so the gateway can
   // fail over to the same model on a different backend.
-  await writeOfferings(discovered);
+  if (discovered.length > 0 || switchedOff.size > 0) {
+    await writeOfferings(discovered, [...answered, ...switchedOff]);
+  }
 
   if (discovery.failedProviders.length > 0) {
     console.warn(
@@ -1380,27 +1419,28 @@ export async function syncCatalog(): Promise<{
 /**
  * Writes the list of providers that serve each published model.
  *
- * The published model keeps one catalogue row, so this table is the only
- * record of the other backends that serve the same model. It is what lets the
- * gateway answer a request for one model with the same model on a different
- * backend, rather than with something else entirely.
+ * Only offerings belonging to providers that answered or were explicitly
+ * switched off are replaced, so a temporarily unreachable provider retains its
+ * failover offerings.
  */
-async function writeOfferings(discovered: DiscoveredModel[]): Promise<void> {
-  const synced = await prisma.gatewayModel.findMany({
-    where: { slug: { in: discovered.map((d) => d.slug) } },
-    select: { id: true, slug: true },
-  });
+async function writeOfferings(
+  discovered: DiscoveredModel[],
+  authoritativeProviderIds: string[]
+): Promise<void> {
+  const uniqueProviderIds = [...new Set(authoritativeProviderIds)];
+  const synced =
+    discovered.length > 0
+      ? await prisma.gatewayModel.findMany({
+          where: { slug: { in: discovered.map((d) => d.slug) } },
+          select: { id: true, slug: true },
+        })
+      : [];
   const idBySlug = new Map(synced.map((m) => [m.slug, m.id]));
-  if (idBySlug.size === 0) return;
-
-  // Only the offerings for the models this sync touched are replaced. A
-  // provider that could not be reached keeps the offerings it had.
-  const modelIds = [...idBySlug.values()];
-  await prisma.gatewayOffering.deleteMany({ where: { modelId: { in: modelIds } } });
 
   const rows = discovered.flatMap((model) => {
     const modelId = idBySlug.get(model.slug);
     if (!modelId) return [];
+    const ts = new Date();
     return model.offerings.map((offering) =>
       Prisma.sql`(
         ${crypto.randomUUID()},
@@ -1409,24 +1449,42 @@ async function writeOfferings(discovered: DiscoveredModel[]): Promise<void> {
         ${offering.upstreamModel},
         ${offering.isPrimary},
         true,
-        ${new Date()},
-        ${new Date()}
+        ${ts},
+        ${ts}
       )`
     );
   });
-  if (rows.length === 0) return;
 
-  await prisma.$executeRaw`
-    INSERT INTO "GatewayOffering" (
-      "id", "modelId", "providerId", "upstreamModel", "isPrimary", "isLive",
-      "createdAt", "updatedAt"
-    ) VALUES ${Prisma.join(rows)}
-    ON CONFLICT ("modelId", "providerId") DO UPDATE SET
-      "upstreamModel" = EXCLUDED."upstreamModel",
-      "isPrimary" = EXCLUDED."isPrimary",
-      "isLive" = true,
-      "updatedAt" = EXCLUDED."updatedAt"
-  `;
+  if (uniqueProviderIds.length === 0 && rows.length === 0) return;
+
+  const run = async (db: typeof prisma) => {
+    if (uniqueProviderIds.length > 0) {
+      await db.gatewayOffering.deleteMany({
+        where: { providerId: { in: uniqueProviderIds } },
+      });
+    }
+
+    for (let i = 0; i < rows.length; i += BULK_INSERT_CHUNK_SIZE) {
+      const batch = rows.slice(i, i + BULK_INSERT_CHUNK_SIZE);
+      await db.$executeRaw`
+        INSERT INTO "GatewayOffering" (
+          "id", "modelId", "providerId", "upstreamModel", "isPrimary", "isLive",
+          "createdAt", "updatedAt"
+        ) VALUES ${Prisma.join(batch)}
+        ON CONFLICT ("modelId", "providerId") DO UPDATE SET
+          "upstreamModel" = EXCLUDED."upstreamModel",
+          "isPrimary" = EXCLUDED."isPrimary",
+          "isLive" = true,
+          "updatedAt" = EXCLUDED."updatedAt"
+      `;
+    }
+  };
+
+  if (typeof prisma.$transaction === 'function') {
+    await prisma.$transaction(async (tx) => run((tx ?? prisma) as typeof prisma));
+  } else {
+    await run(prisma);
+  }
 }
 
 export interface ProviderSyncReport {
@@ -1493,14 +1551,16 @@ async function bootstrapCatalogIfEmpty(): Promise<void> {
 
 type CatalogRows = Awaited<ReturnType<typeof fetchCatalogFromDb>>;
 const CATALOG_CACHE_TTL_MS = 30_000;
-let catalogCache: { enabled: CatalogRows | null; all: CatalogRows | null; expiresAt: number } = {
+let catalogCache: {
+  enabled: { rows: CatalogRows; expiresAt: number } | null;
+  all: { rows: CatalogRows; expiresAt: number } | null;
+} = {
   enabled: null,
   all: null,
-  expiresAt: 0,
 };
 
 export function invalidateCatalogCache(): void {
-  catalogCache = { enabled: null, all: null, expiresAt: 0 };
+  catalogCache = { enabled: null, all: null };
 }
 
 function enrichCatalogRow<
@@ -1550,7 +1610,7 @@ function enrichCatalogRow<
         group: row.group || 'Other',
         kind: row.kind || 'chat',
         contextWindow: contextWindowVal,
-        capabilities: (row.capabilities || '').split(',').filter(Boolean),
+        capabilities: (row.capabilities || '').split(',').map((c) => c.trim()).filter(Boolean),
       })
     );
 
@@ -1567,7 +1627,7 @@ function enrichCatalogRow<
 
 async function fetchCatalogFromDb(includeDisabled?: boolean) {
   const rows = await prisma.gatewayModel.findMany({
-    where: includeDisabled ? {} : { isEnabled: true },
+    where: includeDisabled ? {} : { isEnabled: true, provider: { isEnabled: true } },
     orderBy: [{ sortOrder: 'asc' }, { displayName: 'asc' }],
     include: {
       provider: {
@@ -1601,20 +1661,22 @@ export async function listCatalog(options?: { includeDisabled?: boolean }) {
   const includeDisabled = Boolean(options?.includeDisabled);
   const isTest = Boolean(process.env.VITEST);
 
-  if (!isTest && Date.now() < catalogCache.expiresAt) {
-    const cached = includeDisabled ? catalogCache.all : catalogCache.enabled;
-    if (cached) return cached;
+  if (!isTest) {
+    const slot = includeDisabled ? catalogCache.all : catalogCache.enabled;
+    if (slot && Date.now() < slot.expiresAt) {
+      return slot.rows;
+    }
   }
 
   const rows = await fetchCatalogFromDb(includeDisabled);
 
   if (!isTest && rows.length > 0) {
+    const entry = { rows, expiresAt: Date.now() + CATALOG_CACHE_TTL_MS };
     if (includeDisabled) {
-      catalogCache.all = rows;
+      catalogCache.all = entry;
     } else {
-      catalogCache.enabled = rows;
+      catalogCache.enabled = entry;
     }
-    catalogCache.expiresAt = Date.now() + CATALOG_CACHE_TTL_MS;
   } else if (!isTest) {
     // The catalogue is empty, so kick off a build without blocking the read.
     // The row fetch above already told us the table is empty, so this costs

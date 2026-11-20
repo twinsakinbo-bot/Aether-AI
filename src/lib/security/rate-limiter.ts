@@ -52,9 +52,10 @@ function trustingProxy(): boolean {
  * cap is actually exceeded.
  */
 function enforceCap(): void {
-  if (rateLimitMap.size <= MAX_ENTRIES) return;
+  const excess = rateLimitMap.size - MAX_ENTRIES;
+  if (excess <= 0) return;
   const byAge = [...rateLimitMap.entries()].sort((a, b) => a[1].lastSeen - b[1].lastSeen);
-  for (let i = 0; i < rateLimitMap.size - MAX_ENTRIES; i++) {
+  for (let i = 0; i < excess && i < byAge.length; i++) {
     rateLimitMap.delete(byAge[i][0]);
   }
 }
@@ -86,6 +87,11 @@ export function getClientIp(req: {
   }
 
   if (trustingProxy()) {
+    const edgeIp =
+      req.headers.get('x-vercel-forwarded-for')?.split(',')[0]?.trim() ||
+      req.headers.get('cf-connecting-ip')?.trim();
+    if (edgeIp) return edgeIp;
+
     const forwarded = req.headers.get('x-forwarded-for');
     if (forwarded) {
       // Left-most entry is the original client as recorded by the edge proxy.
@@ -104,6 +110,15 @@ export function checkRateLimit(
   limit: number = 15,
   windowMs: number = 60_000
 ): RateLimitResult {
+  if (!Number.isFinite(limit) || limit <= 0) {
+    return {
+      allowed: false,
+      remaining: 0,
+      resetSeconds: Math.max(1, Math.ceil(windowMs / 1000)),
+      limit: Math.max(0, Number.isFinite(limit) ? limit : 0),
+    };
+  }
+
   const now = Date.now();
   sweep(now);
 

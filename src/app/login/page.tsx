@@ -41,7 +41,9 @@ function LoginForm() {
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
   /** Where to go once the session exists. */
-  const nextPath = searchParams.get('next') || '/dashboard';
+  const rawNext = searchParams.get('next');
+  const nextPath =
+    rawNext && rawNext.startsWith('/') && !rawNext.startsWith('//') ? rawNext : '/dashboard';
 
   useEffect(() => {
     const m = searchParams.get('mode');
@@ -151,14 +153,16 @@ function LoginForm() {
 
       if (mode === 'signup') {
         if (password.length < 6) throw new Error('Password must be at least 6 characters');
-        const { user } = await signUpWithEmail(email.trim(), password, fullName.trim());
-        const prof: UserProfile = {
-          id: user?.id,
-          name: fullName.trim() || email.split('@')[0] || 'Aether User',
-          email: user?.email,
-          isGuest: false,
-        };
-        saveUserProfile(prof);
+        const { user, session } = await signUpWithEmail(email.trim(), password, fullName.trim());
+        if (session?.access_token) {
+          persistAndRedirect({
+            id: user?.id,
+            name: fullName.trim() || email.split('@')[0] || 'Aether User',
+            email: user?.email,
+            isGuest: false,
+          });
+          return;
+        }
         setSuccessMessage(
           'Account created. We sent a confirmation link to that address. Open it, then sign in.'
         );

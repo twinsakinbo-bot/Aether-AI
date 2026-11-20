@@ -36,8 +36,16 @@ export default async function PlaygroundPage() {
     vendor: model.vendor,
   }));
 
+  const searchableModels = models.map((model) => ({
+    slug: model.slug,
+    displayName: model.displayName,
+    vendor: model.vendor || 'Aether',
+    group: model.group || 'General',
+    isFree: model.isFree,
+  }));
+
   return (
-    <AppShell fill>
+    <AppShell fill models={searchableModels}>
       <Suspense
         fallback={
           <div className="text-sm p-8" style={{ color: 'var(--text-muted)' }}>

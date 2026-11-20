@@ -368,7 +368,7 @@ export function ProviderFormModal({
               min={0}
               step={1}
               className={`${inputClass} font-mono`}
-              value={values.priority}
+              value={Number.isFinite(values.priority) ? values.priority : ''}
               onChange={(e) => update('priority', Number.parseInt(e.target.value, 10))}
             />
           </Field>

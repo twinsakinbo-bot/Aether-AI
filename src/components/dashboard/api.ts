@@ -1,3 +1,4 @@
+import { onClientSignOut } from '@/lib/supabase/client';
 import type {
   ApiKeyRecord,
   CreatedApiKey,
@@ -239,6 +240,10 @@ export async function revokeApiKey(token: string, id: string): Promise<void> {
 }
 
 let lastUsagePayload: UsagePayload | null = null;
+
+onClientSignOut(() => {
+  lastUsagePayload = null;
+});
 
 /** Returns the most recently fetched usage payload for instant client navigation. */
 export function getCachedUsage(): UsagePayload | null {

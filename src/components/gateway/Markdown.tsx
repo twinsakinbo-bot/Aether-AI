@@ -67,11 +67,11 @@ function CodeBlock({
           )}
         </button>
       </div>
-      <div className="p-3.5 overflow-x-auto text-xs leading-relaxed">
+      <pre className="p-3.5 overflow-x-auto text-xs leading-relaxed whitespace-pre m-0">
         <code className={language ? `language-${language} hljs` : 'hljs'} {...props}>
           {children}
         </code>
-      </div>
+      </pre>
     </div>
   );
 }
@@ -96,7 +96,8 @@ export function Markdown({ content, streaming = false, dir = 'auto' }: MarkdownP
           pre({ children }) {
             return <div className="md-pre-wrap">{children}</div>;
           },
-          code({ className, children, ...props }) {
+          code({ node: _node, className, children, ...props }) {
+            void _node;
             const match = /language-(\w+)/.exec(className || '');
             const isBlock = Boolean(match) || (Boolean(className) && className!.includes('hljs'));
             if (!isBlock) {

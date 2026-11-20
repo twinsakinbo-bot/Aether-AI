@@ -4,6 +4,7 @@ const prismaMock = vi.hoisted(() => ({
   subscriptionPayment: {
     create: vi.fn(),
     update: vi.fn(),
+    updateMany: vi.fn(),
     findFirst: vi.fn(),
   },
   user: {
@@ -49,8 +50,10 @@ const USER = 'user-1';
 
 beforeEach(() => {
   vi.clearAllMocks();
-  prismaMock.$transaction.mockImplementation(async (ops: unknown[]) =>
-    Array.isArray(ops) ? Promise.all(ops) : (ops as () => unknown)()
+  vi.stubEnv('NOWPAYMENTS_API_KEY', 'test-nowpayments-key');
+  prismaMock.subscriptionPayment.updateMany.mockResolvedValue({ count: 1 });
+  prismaMock.$transaction.mockImplementation(async (ops: unknown) =>
+    Array.isArray(ops) ? Promise.all(ops) : (ops as (tx: unknown) => unknown)(prismaMock)
   );
 });
 

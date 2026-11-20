@@ -112,12 +112,9 @@ export function ImageStudio({
   );
 
   const activeModelObj =
-    imageModels.find((m) => m.slug === selectedModel) ||
-    models.find((m) => m.slug === selectedModel) ||
-    imageModels[0] ||
-    models[0];
+    imageModels.find((m) => m.slug === selectedModel) || imageModels[0];
 
-  const activeModelDisplayName = activeModelObj?.displayName || 'FLUX.1 Schnell';
+  const activeModelDisplayName = activeModelObj?.displayName || 'Image model';
 
   // Load history from localStorage
   useEffect(() => {
@@ -129,11 +126,14 @@ export function ImageStudio({
     } catch {}
   }, []);
 
-  const saveImages = (items: GeneratedImageItem[]) => {
-    setImages(items);
-    try {
-      localStorage.setItem('aether.images.history', JSON.stringify(items.slice(0, 40)));
-    } catch {}
+  const prependImages = (newItems: GeneratedImageItem[]) => {
+    setImages((prev) => {
+      const next = [...newItems, ...prev];
+      try {
+        localStorage.setItem('aether.images.history', JSON.stringify(next.slice(0, 40)));
+      } catch {}
+      return next;
+    });
   };
 
   // Timer while generating
@@ -155,6 +155,12 @@ export function ImageStudio({
     const textToRun = (customPrompt || prompt).trim();
     if (!textToRun || generating) return;
 
+    const chosenModelSlug = activeModelObj?.slug || '';
+    if (!chosenModelSlug) {
+      setError('No image generation model is currently available.');
+      return;
+    }
+
     setGenerating(true);
     setGeneratingPrompt(textToRun);
     setError(null);
@@ -165,8 +171,6 @@ export function ImageStudio({
     // Enhance prompt with style if not Auto
     const fullPrompt =
       selectedStyle !== 'Auto' ? `${textToRun}, ${selectedStyle.toLowerCase()} style, high quality` : textToRun;
-
-    const chosenModelSlug = activeModelObj?.slug || 'aether-flux-1-schnell';
 
     try {
       const res = await fetch('/api/playground/media', {
@@ -204,43 +208,10 @@ export function ImageStudio({
         createdAt: Date.now(),
       }));
 
-      saveImages([...newItems, ...images]);
+      prependImages(newItems);
       setPrompt('');
     } catch (err: unknown) {
-      // If error, fall back to direct image synthesis so the user is never left without an image
-      console.warn('Backend image route failed, trying direct image synthesis fallback...', err);
-      try {
-        const cleanPrompt = encodeURIComponent(fullPrompt);
-        const [w, h] =
-          aspectRatio === '16:9'
-            ? [1280, 720]
-            : aspectRatio === '9:16'
-            ? [720, 1280]
-            : aspectRatio === '4:3'
-            ? [1024, 768]
-            : aspectRatio === '3:4'
-            ? [768, 1024]
-            : [1024, 1024];
-
-        const fallbackUrl = `https://image.pollinations.ai/prompt/${cleanPrompt}?width=${w}&height=${h}&model=flux&nologo=true`;
-
-        const fallbackItem: GeneratedImageItem = {
-          id: `img-${Date.now()}`,
-          prompt: textToRun,
-          aspectRatio,
-          modelSlug: chosenModelSlug,
-          modelName: activeModelDisplayName,
-          style: selectedStyle,
-          url: fallbackUrl,
-          createdAt: Date.now(),
-        };
-
-        saveImages([fallbackItem, ...images]);
-        setPrompt('');
-        setError(null);
-      } catch {
-        setError((err as Error).message || 'Failed to generate image.');
-      }
+      setError(err instanceof Error ? err.message : 'Failed to generate image.');
     } finally {
       setGenerating(false);
     }

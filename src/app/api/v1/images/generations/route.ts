@@ -5,10 +5,13 @@ import {
   checkQuota,
   estimateRequestTokens,
   planCanUsePaidModels,
+  rateLimitsFor,
   recordRequest,
   userHasWalletBalance,
 } from '@/lib/gateway/usage';
+import { parsePlanOverride, touchApiKey } from '@/lib/gateway/keys';
 import { resolvePlanId } from '@/lib/billing/plans';
+import { checkRateLimit } from '@/lib/security/rate-limiter';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -17,29 +20,62 @@ export const dynamic = 'force-dynamic';
  * Image generation.
  *
  * The body and the answer are OpenAI's, because that is what a client
- * already knows how to send and read. The images come back base64 encoded,
- * which is what the OpenAI endpoint does when it is asked for them that way.
+ * already knows how to send and read. The images come back base64 encoded
+ * (or as URLs when an upstream returns hosted image URLs).
  */
 
 interface ImageBody {
-  model?: string;
-  prompt?: string;
-  n?: number;
-  size?: string;
+  model?: unknown;
+  prompt?: unknown;
+  n?: unknown;
+  size?: unknown;
 }
 
 export async function POST(req: NextRequest) {
   const client = await authenticateGatewayClient(req);
   if (!client) {
     return NextResponse.json(
-      { error: { message: 'A valid API key is required.', type: 'invalid_request_error' } },
+      { error: { message: 'A valid API key is required.', type: 'authentication_error' } },
       { status: 401 }
+    );
+  }
+
+  const { planSlug: overridePlan, budgetTokens: keyBudget } = parsePlanOverride(client.planOverride);
+  const plan = resolvePlanId(overridePlan || client.user.plan || 'free');
+
+  const limits = await rateLimitsFor(plan);
+  const rateLimit = checkRateLimit(`gateway:${client.userId}`, limits.requestsPerMinute, 60_000);
+  if (!rateLimit.allowed) {
+    return NextResponse.json(
+      {
+        error: {
+          message: `Rate limit exceeded. Retry in ${rateLimit.resetSeconds} seconds.`,
+          type: 'rate_limit_error',
+          code: 'rate_limited',
+        },
+      },
+      {
+        status: 429,
+        headers: {
+          'Retry-After': String(rateLimit.resetSeconds),
+          'X-RateLimit-Limit': String(limits.requestsPerMinute),
+          'X-RateLimit-Remaining': String(rateLimit.remaining),
+          'X-RateLimit-Reset': String(rateLimit.resetSeconds),
+        },
+      }
     );
   }
 
   let body: ImageBody;
   try {
-    body = (await req.json()) as ImageBody;
+    const raw: unknown = await req.json();
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      return NextResponse.json(
+        { error: { message: 'The request body must be a JSON object.', type: 'invalid_request_error' } },
+        { status: 400 }
+      );
+    }
+    body = raw as ImageBody;
   } catch {
     return NextResponse.json(
       { error: { message: 'The request body is not valid JSON.', type: 'invalid_request_error' } },
@@ -47,16 +83,38 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  if (!body.prompt?.trim()) {
+  if (typeof body.prompt !== 'string' || !body.prompt.trim()) {
     return NextResponse.json(
       { error: { message: 'A prompt is required.', type: 'invalid_request_error' } },
       { status: 400 }
     );
   }
+  if (body.model !== undefined && typeof body.model !== 'string') {
+    return NextResponse.json(
+      { error: { message: '`model` must be a string when provided.', type: 'invalid_request_error' } },
+      { status: 400 }
+    );
+  }
+  if (body.size !== undefined && typeof body.size !== 'string') {
+    return NextResponse.json(
+      { error: { message: '`size` must be a string when provided.', type: 'invalid_request_error' } },
+      { status: 400 }
+    );
+  }
 
-  const plan = resolvePlanId(client.planOverride || client.user.plan || 'free');
+  let count = 1;
+  if (body.n !== undefined) {
+    if (typeof body.n !== 'number' || !Number.isInteger(body.n) || body.n < 1 || body.n > 4) {
+      return NextResponse.json(
+        { error: { message: '`n` must be an integer between 1 and 4.', type: 'invalid_request_error' } },
+        { status: 400 }
+      );
+    }
+    count = body.n;
+  }
+
   const canUsePaid = planCanUsePaidModels(plan) || (await userHasWalletBalance(client.userId));
-  const requested = (body.model || 'auto').trim();
+  const requested = (typeof body.model === 'string' && body.model.trim() ? body.model : 'auto').trim();
   const autoRequested = isAutoModelSlug(requested);
 
   const model = autoRequested
@@ -120,19 +178,24 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const count = Math.min(Math.max(body.n || 1, 1), 4);
-  const estimate = estimateRequestTokens([{ content: body.prompt }]) * count;
-  const { allowed, quota, limit } = await checkQuota(client.userId, plan, estimate);
+  const prompt = body.prompt.trim();
+  const estimate = estimateRequestTokens([{ content: prompt }]) * count;
+  const { allowed, quota, limit } = await checkQuota(client.userId, plan, estimate, {
+    apiKeyId: client.id,
+    keyBudgetTokens: keyBudget,
+  });
   if (!allowed) {
     return NextResponse.json(
       {
         error: {
           message:
-            limit === 'daily'
-              ? "You have used today's token allowance for this plan."
-              : 'Your token allowance is used up.',
+            limit === 'key_budget'
+              ? `This API key has exceeded its monthly token budget (${keyBudget ? keyBudget.toLocaleString() : 'set'} tokens).`
+              : limit === 'daily'
+                ? "You have used today's token allowance for this plan."
+                : 'Your token allowance is used up.',
           type: 'insufficient_quota',
-          code: 'insufficient_quota',
+          code: limit === 'key_budget' ? 'key_budget_exceeded' : 'insufficient_quota',
         },
         usage: { plan: quota.planSlug, remaining_tokens: quota.remainingTokens },
       },
@@ -140,12 +203,13 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  void touchApiKey(client.id);
   const startedAt = Date.now();
 
   try {
     const result = await routeMedia(model, 'image', {
-      prompt: body.prompt,
-      size: body.size,
+      prompt,
+      size: typeof body.size === 'string' ? body.size : undefined,
       count,
     });
 
@@ -171,10 +235,18 @@ export async function POST(req: NextRequest) {
       endpoint: '/api/v1/images/generations',
     });
 
+    const data = images.map((img) => {
+      if (img.startsWith('http://') || img.startsWith('https://')) {
+        return { url: img };
+      }
+      const stripped = img.replace(/^data:[^;]+;base64,/i, '');
+      return { b64_json: stripped };
+    });
+
     return NextResponse.json(
       {
         created: Math.floor(Date.now() / 1000),
-        data: images.map((b64) => ({ b64_json: b64 })),
+        data,
       },
       {
         headers: {

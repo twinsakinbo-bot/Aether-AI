@@ -19,7 +19,8 @@ export function AuthGate({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (session.status !== 'signed-out') return;
-    const next = pathname && pathname.startsWith('/dashboard') ? pathname : '/dashboard';
+    const search = typeof window !== 'undefined' ? window.location.search : '';
+    const next = pathname && pathname.startsWith('/dashboard') ? `${pathname}${search}` : '/dashboard';
     router.replace(`/login?next=${encodeURIComponent(next)}`);
   }, [session.status, router, pathname]);
 

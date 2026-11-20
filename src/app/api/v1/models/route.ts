@@ -92,7 +92,10 @@ export async function GET(req: NextRequest) {
             group: model.group,
             tier: model.tier,
             kind: model.kind,
-            capabilities: (model.capabilities || '').split(',').filter(Boolean),
+            capabilities: (model.capabilities || '')
+              .split(',')
+              .map((c) => c.trim())
+              .filter(Boolean),
             context_window: model.contextWindow,
             max_output_tokens: model.maxOutputTokens,
             input_price_per_million: model.inputPricePerMillion,

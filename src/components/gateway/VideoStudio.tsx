@@ -111,6 +111,8 @@ export function VideoStudio({
 
   const timerRef = useRef<NodeJS.Timeout | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
+  const mountedRef = useRef(true);
+  const pollTimersRef = useRef<Map<string, number>>(new Map());
 
   // Filter video models
   const videoModels = models.filter(
@@ -125,29 +127,146 @@ export function VideoStudio({
   );
 
   const activeModelObj =
-    videoModels.find((m) => m.slug === selectedModel) ||
-    models.find((m) => m.slug === selectedModel) ||
-    videoModels[0] ||
-    models[0];
+    videoModels.find((m) => m.slug === selectedModel) || videoModels[0];
 
-  const activeModelDisplayName = activeModelObj?.displayName || 'Wan 2.6 T2V';
+  const activeModelDisplayName = activeModelObj?.displayName || 'Video model';
 
-  // Load history from localStorage
-  useEffect(() => {
-    try {
-      const saved = localStorage.getItem('aether.videos.history');
-      if (saved) {
-        setVideos(JSON.parse(saved));
-      }
-    } catch {}
-  }, []);
-
-  const saveVideos = (items: GeneratedVideoItem[]) => {
-    setVideos(items);
+  /** Writes the updated list to storage, keeping it in sync after polls. */
+  const persistVideos = (items: GeneratedVideoItem[]) => {
     try {
       localStorage.setItem('aether.videos.history', JSON.stringify(items.slice(0, 30)));
     } catch {}
   };
+
+  const prependVideo = (item: GeneratedVideoItem) => {
+    setVideos((prev) => {
+      const next = [item, ...prev];
+      persistVideos(next);
+      return next;
+    });
+  };
+
+  const clearPollTimer = (id: string) => {
+    const existing = pollTimersRef.current.get(id);
+    if (existing !== undefined) {
+      window.clearTimeout(existing);
+      pollTimersRef.current.delete(id);
+    }
+  };
+
+  /** Polls a running job until the backend reports the file or a failure. */
+  const pollJob = (item: GeneratedVideoItem) => {
+    if (!item.jobId || pollTimersRef.current.has(item.id)) return;
+    const startedAt = item.createdAt || Date.now();
+    const maxWaitMs = 10 * 60 * 1000; // ten minutes
+
+    const markFailed = () => {
+      clearPollTimer(item.id);
+      if (!mountedRef.current) return;
+      setVideos((prev) => {
+        const next = prev.map((v) => (v.id === item.id ? { ...v, status: 'failed' } : v));
+        persistVideos(next);
+        return next;
+      });
+    };
+
+    const tick = async () => {
+      if (!mountedRef.current) return;
+      try {
+        const session = await getSession();
+        const token = session?.access_token;
+        const res = await fetch(
+          `/api/playground/video-status?id=${encodeURIComponent(item.jobId || '')}&model=${encodeURIComponent(item.modelSlug)}`,
+          { headers: token ? { Authorization: `Bearer ${token}` } : {} }
+        );
+        if (!mountedRef.current) return;
+
+        if (res.status === 401 || res.status === 403 || res.status === 404) {
+          if (res.status === 401 || res.status === 403) {
+            setError('Sign in to check video render status.');
+          }
+          markFailed();
+          return;
+        }
+
+        const payload = await res.json().catch(() => ({}));
+        const data = payload.data;
+
+        if (data?.video) {
+          clearPollTimer(item.id);
+          setVideos((prev) => {
+            const next = prev.map((v) =>
+              v.id === item.id ? { ...v, url: data.video, status: 'succeeded' } : v
+            );
+            persistVideos(next);
+            return next;
+          });
+          return;
+        }
+
+        if (data?.status === 'failed' || data?.status === 'error' || data?.status === 'canceled') {
+          markFailed();
+          return;
+        }
+
+        // Still running. Show the latest status and keep waiting.
+        if (data?.status) {
+          setVideos((prev) =>
+            prev.map((v) =>
+              v.id === item.id ? { ...v, status: data.status } : v
+            )
+          );
+        }
+      } catch {
+        // A missed poll is not fatal; the next one may land.
+      }
+
+      if (!mountedRef.current) return;
+      if (Date.now() - startedAt > maxWaitMs) {
+        markFailed();
+        return;
+      }
+
+      const handle = window.setTimeout(tick, 5000);
+      pollTimersRef.current.set(item.id, handle);
+    };
+
+    void tick();
+  };
+
+  // Load history from localStorage and resume any in-flight jobs
+  useEffect(() => {
+    mountedRef.current = true;
+    try {
+      const saved = localStorage.getItem('aether.videos.history');
+      if (saved) {
+        const parsed = JSON.parse(saved) as GeneratedVideoItem[];
+        if (Array.isArray(parsed)) {
+          setVideos(parsed);
+          for (const item of parsed) {
+            if (
+              item.jobId &&
+              !item.url &&
+              item.status !== 'succeeded' &&
+              item.status !== 'failed'
+            ) {
+              pollJob(item);
+            }
+          }
+        }
+      }
+    } catch {}
+
+    const timers = pollTimersRef.current;
+    return () => {
+      mountedRef.current = false;
+      for (const handle of timers.values()) {
+        window.clearTimeout(handle);
+      }
+      timers.clear();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Timer while generating
   useEffect(() => {
@@ -168,6 +287,12 @@ export function VideoStudio({
     const textToRun = (customPrompt || prompt).trim();
     if (!textToRun || generating) return;
 
+    const chosenModelSlug = activeModelObj?.slug || '';
+    if (!chosenModelSlug) {
+      setError('No video model is currently available.');
+      return;
+    }
+
     setGenerating(true);
     setGeneratingPrompt(textToRun);
     setError(null);
@@ -176,13 +301,6 @@ export function VideoStudio({
     const token = session?.access_token;
 
     const fullPrompt = `${textToRun}, ${selectedStyle.toLowerCase()} style, high quality video`;
-    const chosenModelSlug = activeModelObj?.slug || '';
-
-    if (!chosenModelSlug) {
-      setError('Pick a video model first.');
-      setGenerating(false);
-      return;
-    }
 
     const itemId = `video-${Date.now()}`;
     const pendingItem: GeneratedVideoItem = {
@@ -223,7 +341,7 @@ export function VideoStudio({
 
       // Some backends answer with the finished file straight away.
       if (data.video) {
-        saveVideos([{ ...pendingItem, url: data.video, status: 'succeeded' }, ...videos]);
+        prependVideo({ ...pendingItem, url: data.video, status: 'succeeded' });
         setPrompt('');
         return;
       }
@@ -236,7 +354,7 @@ export function VideoStudio({
       }
 
       const jobItem: GeneratedVideoItem = { ...pendingItem, jobId: String(jobId), status: data.status || 'queued' };
-      saveVideos([jobItem, ...videos]);
+      prependVideo(jobItem);
       setPrompt('');
 
       // Poll the job until it finishes. The poll runs in the background so
@@ -248,78 +366,6 @@ export function VideoStudio({
     } finally {
       setGenerating(false);
     }
-  };
-
-  /** Polls a running job until the backend reports the file or a failure. */
-  const pollJob = (item: GeneratedVideoItem) => {
-    const startedAt = Date.now();
-    const maxWaitMs = 10 * 60 * 1000; // ten minutes
-
-    const tick = async () => {
-      try {
-        const session = await getSession();
-        const token = session?.access_token;
-        const res = await fetch(
-          `/api/playground/video-status?id=${encodeURIComponent(item.jobId || '')}&model=${encodeURIComponent(item.modelSlug)}`,
-          { headers: token ? { Authorization: `Bearer ${token}` } : {} }
-        );
-        const payload = await res.json().catch(() => ({}));
-        const data = payload.data;
-
-      if (data?.video) {
-          setVideos((prev) => {
-            const next = prev.map((v) =>
-              v.id === item.id ? { ...v, url: data.video, status: 'succeeded' } : v
-            );
-            persistVideos(next);
-            return next;
-          });
-          return;
-        }
-
-        if (data?.status === 'failed' || data?.status === 'error' || data?.status === 'canceled') {
-          setVideos((prev) => {
-            const next = prev.map((v) =>
-              v.id === item.id ? { ...v, status: 'failed' } : v
-            );
-            persistVideos(next);
-            return next;
-          });
-          return;
-        }
-
-        // Still running. Show the latest status and keep waiting.
-        if (data?.status) {
-          setVideos((prev) =>
-            prev.map((v) =>
-              v.id === item.id ? { ...v, status: data.status } : v
-            )
-          );
-        }
-      } catch {
-        // A missed poll is not fatal; the next one may land.
-      }
-
-      if (Date.now() - startedAt > maxWaitMs) {
-        setVideos((prev) => {
-          const next = prev.map((v) => (v.id === item.id ? { ...v, status: 'failed' } : v));
-          persistVideos(next);
-          return next;
-        });
-        return;
-      }
-
-      window.setTimeout(tick, 5000);
-    };
-
-    tick();
-  };
-
-  /** Writes the updated list to storage, keeping it in sync after polls. */
-  const persistVideos = (items: GeneratedVideoItem[]) => {
-    try {
-      localStorage.setItem('aether.videos.history', JSON.stringify(items.slice(0, 30)));
-    } catch {}
   };
 
   const copyUrl = (item: GeneratedVideoItem) => {

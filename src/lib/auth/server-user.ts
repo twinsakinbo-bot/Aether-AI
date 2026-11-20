@@ -9,16 +9,18 @@ export interface ServerUser {
 
 export async function upsertUser(id: string, email: string | null, name?: string): Promise<ServerUser | null> {
   try {
+    const normalizedEmail = email ? email.trim().toLowerCase() : null;
+    const normalizedName = name ? name.trim().slice(0, 120) : undefined;
     const user = await prisma.user.upsert({
       where: { id },
       update: {
-        email: email ?? undefined,
-        name: name || undefined,
+        email: normalizedEmail ?? undefined,
+        name: normalizedName || undefined,
       },
       create: {
         id,
-        email: email ?? undefined,
-        name: name || 'Aether User',
+        email: normalizedEmail ?? undefined,
+        name: normalizedName || 'Aether User',
       },
     });
     return { id: user.id, email: user.email, name: user.name, plan: user.plan };

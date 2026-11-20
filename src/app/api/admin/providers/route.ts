@@ -7,6 +7,7 @@ import {
   baseUrlOf,
   sanitizeProviderApiKey,
   encryptProviderKey,
+  validateProviderApiUrl,
 } from '@/lib/gateway/providers';
 import { syncCatalog } from '@/lib/gateway/catalog';
 
@@ -22,6 +23,16 @@ export const dynamic = 'force-dynamic';
  */
 
 const NAME_PATTERN = /^[a-z0-9][a-z0-9_-]{1,48}[a-z0-9]$/;
+
+function isSafeLogoUrl(url: string): boolean {
+  if (url.startsWith('/') && !url.startsWith('//')) return true;
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
 
 /** Strips the secret from a provider row before it goes over the wire. */
 function redact<T extends { apiKey: string | null }>(provider: T) {
@@ -76,17 +87,21 @@ export async function POST(req: NextRequest) {
   };
 
   try {
-    body = await req.json();
+    const raw: unknown = await req.json();
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      return NextResponse.json({ error: 'The request body must be a JSON object.' }, { status: 400 });
+    }
+    body = raw as typeof body;
   } catch {
     return NextResponse.json({ error: 'The request body is not valid JSON.' }, { status: 400 });
   }
 
-  const name = (body.name || '').trim().toLowerCase();
-  const displayName = (body.displayName || '').trim();
-  const apiUrl = (body.apiUrl || '').trim();
-  const model = (body.model || '').trim();
-  const type = (body.type || 'openai-compatible').trim();
-  const keyCheck = sanitizeProviderApiKey(body.apiKey);
+  const name = typeof body.name === 'string' ? body.name.trim().toLowerCase() : '';
+  const displayName = typeof body.displayName === 'string' ? body.displayName.trim() : '';
+  const apiUrl = typeof body.apiUrl === 'string' ? body.apiUrl.trim() : '';
+  const model = typeof body.model === 'string' ? body.model.trim() : '';
+  const type = typeof body.type === 'string' && body.type.trim() ? body.type.trim() : 'openai-compatible';
+  const keyCheck = sanitizeProviderApiKey(typeof body.apiKey === 'string' ? body.apiKey : null);
 
   if (!keyCheck.valid) {
     return NextResponse.json(
@@ -108,17 +123,32 @@ export async function POST(req: NextRequest) {
   if (!model) {
     return NextResponse.json({ error: 'A default model is required.' }, { status: 400 });
   }
-  if (apiUrl && !/^https?:\/\//i.test(apiUrl)) {
-    return NextResponse.json(
-      { error: 'The API URL must start with http:// or https://' },
-      { status: 400 }
-    );
+  if (apiUrl) {
+    const urlCheck = validateProviderApiUrl(apiUrl);
+    if (!urlCheck.valid) {
+      return NextResponse.json(
+        { error: urlCheck.error || 'The API URL is not valid.' },
+        { status: 400 }
+      );
+    }
   }
   if (!['openai-compatible', 'vercel-gateway'].includes(type)) {
     return NextResponse.json(
       { error: 'Type must be "openai-compatible" or "vercel-gateway".' },
       { status: 400 }
     );
+  }
+
+  let logoUrl: string | null = null;
+  if (typeof body.logoUrl === 'string' && body.logoUrl.trim()) {
+    const candidateLogo = body.logoUrl.trim();
+    if (!isSafeLogoUrl(candidateLogo)) {
+      return NextResponse.json(
+        { error: 'Logo URL must be an HTTPS URL or a relative path starting with "/".' },
+        { status: 400 }
+      );
+    }
+    logoUrl = candidateLogo;
   }
 
   const existing = await prisma.provider.findUnique({ where: { name } });
@@ -151,7 +181,7 @@ export async function POST(req: NextRequest) {
       priority,
       isEnabled,
       isSystem: false,
-      logoUrl: body.logoUrl?.trim() || null,
+      logoUrl,
     },
   });
 

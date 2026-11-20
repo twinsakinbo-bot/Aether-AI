@@ -1,10 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/db/prisma';
 import { requireAdmin } from '@/lib/gateway/auth';
-import { canonicalSignature } from '@/lib/gateway/catalog';
+import { canonicalSignature, invalidateCatalogCache } from '@/lib/gateway/catalog';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
+
+const TIERS = ['fast', 'balanced', 'quality', 'vision', 'reasoning'];
 
 /**
  * Admin model catalogue management.
@@ -36,33 +38,37 @@ export async function POST(req: NextRequest) {
   }
 
   let body: {
-    slug?: string;
-    displayName?: string;
-    description?: string | null;
-    providerId?: string;
-    upstreamModel?: string;
-    contextWindow?: number;
-    maxOutputTokens?: number;
-    inputPricePerMillion?: number;
-    outputPricePerMillion?: number;
-    isFree?: boolean;
-    isEnabled?: boolean;
-    isAutoSelectable?: boolean;
-    tier?: string;
-    capabilities?: string;
-    sortOrder?: number;
+    slug?: unknown;
+    displayName?: unknown;
+    description?: unknown;
+    providerId?: unknown;
+    upstreamModel?: unknown;
+    contextWindow?: unknown;
+    maxOutputTokens?: unknown;
+    inputPricePerMillion?: unknown;
+    outputPricePerMillion?: unknown;
+    isFree?: unknown;
+    isEnabled?: unknown;
+    isAutoSelectable?: unknown;
+    tier?: unknown;
+    capabilities?: unknown;
+    sortOrder?: unknown;
   };
 
   try {
-    body = await req.json();
+    const raw: unknown = await req.json();
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      return NextResponse.json({ error: 'The request body must be a JSON object.' }, { status: 400 });
+    }
+    body = raw as typeof body;
   } catch {
     return NextResponse.json({ error: 'The request body is not valid JSON.' }, { status: 400 });
   }
 
-  const slug = (body.slug || '').trim().toLowerCase();
-  const displayName = (body.displayName || '').trim();
-  const providerId = (body.providerId || '').trim();
-  const upstreamModel = (body.upstreamModel || '').trim();
+  const slug = typeof body.slug === 'string' ? body.slug.trim().toLowerCase() : '';
+  const displayName = typeof body.displayName === 'string' ? body.displayName.trim() : '';
+  const providerId = typeof body.providerId === 'string' ? body.providerId.trim() : '';
+  const upstreamModel = typeof body.upstreamModel === 'string' ? body.upstreamModel.trim() : '';
   if (!/^[a-z0-9][a-z0-9-]{1,62}[a-z0-9]$/.test(slug)) {
     return NextResponse.json(
       { error: 'The model id must be 3 to 64 lowercase letters, digits or dashes.' },
@@ -79,6 +85,39 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'An upstream model id is required.' }, { status: 400 });
   }
 
+  const tier = typeof body.tier === 'string' && body.tier.trim() ? body.tier.trim() : 'balanced';
+  if (!TIERS.includes(tier)) {
+    return NextResponse.json(
+      { error: `Tier must be one of: ${TIERS.join(', ')}.` },
+      { status: 400 }
+    );
+  }
+
+  const contextWindow =
+    typeof body.contextWindow === 'number' && Number.isFinite(body.contextWindow) && body.contextWindow >= 1
+      ? Math.trunc(body.contextWindow)
+      : 128000;
+  const maxOutputTokens =
+    typeof body.maxOutputTokens === 'number' && Number.isFinite(body.maxOutputTokens) && body.maxOutputTokens >= 1
+      ? Math.trunc(body.maxOutputTokens)
+      : 4096;
+  const inputPricePerMillion =
+    typeof body.inputPricePerMillion === 'number' &&
+    Number.isFinite(body.inputPricePerMillion) &&
+    body.inputPricePerMillion >= 0
+      ? body.inputPricePerMillion
+      : 0;
+  const outputPricePerMillion =
+    typeof body.outputPricePerMillion === 'number' &&
+    Number.isFinite(body.outputPricePerMillion) &&
+    body.outputPricePerMillion >= 0
+      ? body.outputPricePerMillion
+      : 0;
+  const sortOrder =
+    typeof body.sortOrder === 'number' && Number.isFinite(body.sortOrder)
+      ? Math.trunc(body.sortOrder)
+      : 100;
+
   const provider = await prisma.provider.findUnique({ where: { id: providerId } });
   if (!provider) {
     return NextResponse.json({ error: 'That provider does not exist.' }, { status: 400 });
@@ -92,31 +131,44 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const model = await prisma.gatewayModel.create({
-    data: {
-      slug,
-      displayName,
-      description: body.description?.trim() || null,
-      providerId,
-      upstreamModel,
-      // The canonical signature is what the deduplication logic matches on, so
-      // a model published by hand is collapsed with the same model discovered
-      // from a provider's live list.
-      upstreamSignature: canonicalSignature(upstreamModel),
-      contextWindow: typeof body.contextWindow === 'number' ? body.contextWindow : 128000,
-      maxOutputTokens: typeof body.maxOutputTokens === 'number' ? body.maxOutputTokens : 4096,
-      inputPricePerMillion:
-        typeof body.inputPricePerMillion === 'number' ? body.inputPricePerMillion : 0,
-      outputPricePerMillion:
-        typeof body.outputPricePerMillion === 'number' ? body.outputPricePerMillion : 0,
-      isFree: body.isFree !== false,
-      isEnabled: body.isEnabled !== false,
-      isAutoSelectable: body.isAutoSelectable !== false,
-      tier: body.tier || 'balanced',
-      capabilities: body.capabilities || 'chat',
-      sortOrder: typeof body.sortOrder === 'number' ? body.sortOrder : 100,
-    },
-  });
+  try {
+    const model = await prisma.gatewayModel.create({
+      data: {
+        slug,
+        displayName,
+        description: typeof body.description === 'string' ? body.description.trim() || null : null,
+        providerId,
+        upstreamModel,
+        // The canonical signature is what the deduplication logic matches on, so
+        // a model published by hand is collapsed with the same model discovered
+        // from a provider's live list.
+        upstreamSignature: canonicalSignature(upstreamModel),
+        contextWindow,
+        maxOutputTokens,
+        inputPricePerMillion,
+        outputPricePerMillion,
+        isFree: body.isFree !== false,
+        isEnabled: body.isEnabled !== false,
+        isAutoSelectable: body.isAutoSelectable !== false,
+        tier,
+        capabilities:
+          typeof body.capabilities === 'string' && body.capabilities.trim()
+            ? body.capabilities.trim()
+            : 'chat',
+        sortOrder,
+      },
+    });
 
-  return NextResponse.json({ data: model }, { status: 201 });
+    invalidateCatalogCache();
+    return NextResponse.json({ data: model }, { status: 201 });
+  } catch (err: unknown) {
+    const code = (err as { code?: string })?.code;
+    if (code === 'P2002') {
+      return NextResponse.json(
+        { error: `A model with the id "${slug}" is already published.` },
+        { status: 409 }
+      );
+    }
+    return NextResponse.json({ error: 'Could not publish model.' }, { status: 500 });
+  }
 }

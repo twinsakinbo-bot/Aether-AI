@@ -16,29 +16,27 @@ export async function POST(req: NextRequest) {
   try {
     const session = await resolveSession(req);
 
-    if (!session.userId) {
+    if (session.isGuest || !session.userId) {
       return NextResponse.json({ error: 'Authentication required.' }, { status: 401 });
     }
 
-    const body = await req.json().catch(() => ({}) as Record<string, unknown>);
-    const email =
-      typeof body.email === 'string' && body.email.trim()
-        ? body.email.trim()
-        : session.email;
-    const name =
-      typeof body.name === 'string' && body.name.trim()
-        ? body.name.trim()
-        : email
-          ? email.split('@')[0]
-          : undefined;
+    const rawBody: unknown = await req.json().catch(() => ({}));
+    const body =
+      rawBody && typeof rawBody === 'object' && !Array.isArray(rawBody)
+        ? (rawBody as Record<string, unknown>)
+        : {};
+
+    // Email is strictly derived from the verified identity token, never the request body.
+    const email = session.email ? session.email.trim().toLowerCase() : null;
+    const rawName = typeof body.name === 'string' ? body.name.trim().slice(0, 120) : '';
+    const name = rawName || (email ? email.split('@')[0] : undefined);
 
     const user = await upsertUser(session.userId, email, name);
     if (!user) {
-      return NextResponse.json({ synced: false });
+      return NextResponse.json({ error: 'Could not sync user profile.' }, { status: 503 });
     }
     return NextResponse.json({ synced: true, user });
-  } catch (err: unknown) {
-    const error = err as Error;
-    return NextResponse.json({ error: error.message }, { status: 500 });
+  } catch {
+    return NextResponse.json({ error: 'Could not sync user profile.' }, { status: 500 });
   }
 }

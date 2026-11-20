@@ -203,7 +203,7 @@ describe('redeeming a code', () => {
     const result = await redeemCode(USER, 'AETHR-AAAAAA');
     expect(result.ok).toBe(false);
     expect(prismaMock.user.update).not.toHaveBeenCalled();
-    expect(prismaMock.$transaction).not.toHaveBeenCalled();
+    expect(prismaMock.walletTransaction.create).not.toHaveBeenCalled();
   });
 
   it('does not let another account redeem a code it does not own', async () => {
@@ -217,7 +217,8 @@ describe('redeeming a code', () => {
 
     const result = await redeemCode(OTHER_USER, 'AETHR-AAAAAA');
     expect(result.ok).toBe(false);
-    expect(prismaMock.$transaction).not.toHaveBeenCalled();
+    expect(prismaMock.user.update).not.toHaveBeenCalled();
+    expect(prismaMock.walletTransaction.create).not.toHaveBeenCalled();
   });
 
   it('two racers cannot both redeem: the loser sees count 0', async () => {

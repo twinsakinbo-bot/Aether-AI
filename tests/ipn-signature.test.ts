@@ -113,13 +113,13 @@ describe('the signature gate', () => {
   });
 });
 
-describe('dev mode: no secret configured', () => {
-  it('passes without a signature but flags the deployment', async () => {
+describe('fail-closed: no secret configured', () => {
+  it('rejects unsigned webhooks when no IPN secret is configured', async () => {
     vi.stubEnv('NOWPAYMENTS_IPN_SECRET', '');
     const { verifyNowPaymentsSignature, ipnSignatureRequired } = await import(
       '@/lib/billing/ipn-signature'
     );
     expect(ipnSignatureRequired()).toBe(false);
-    expect(verifyNowPaymentsSignature(JSON.stringify(IPN_BODY), null)).toBe(true);
+    expect(verifyNowPaymentsSignature(JSON.stringify(IPN_BODY), null)).toBe(false);
   });
 });

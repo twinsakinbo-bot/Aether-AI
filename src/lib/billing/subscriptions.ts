@@ -1,6 +1,8 @@
+import crypto from 'crypto';
 import { prisma } from '@/lib/db/prisma';
 import { getPlan, PLANS } from '@/lib/billing/plans';
 import { invalidateUserUsageCache } from '@/lib/gateway/usage';
+import { SITE_URL } from '@/lib/config/site';
 
 /**
  * Crypto subscriptions.
@@ -16,8 +18,9 @@ import { invalidateUserUsageCache } from '@/lib/gateway/usage';
  * the same transaction, so an account is never half-upgraded.
  */
 
-export const NOWPAYMENTS_API_KEY =
-  process.env.NOWPAYMENTS_API_KEY || 'K5MAMMZ-ZGGMR20-PR428V0-FVGXN9M';
+export function nowPaymentsApiKey(): string {
+  return (process.env.NOWPAYMENTS_API_KEY || '').trim();
+}
 
 const NOWPAYMENTS_INVOICE_URL = 'https://api.nowpayments.io/v1/invoice';
 
@@ -74,15 +77,20 @@ export async function createSubscriptionInvoice(
     throw new Error('This plan has no price to pay.');
   }
 
-  // Create the payment row first. The order id is the row's own id, which is
-  // what the webhook will match on.
+  const apiKey = nowPaymentsApiKey();
+  if (!apiKey) {
+    throw new Error('Crypto billing is not configured on this deployment.');
+  }
+
+  // Use a unique temporary orderId so concurrent checkouts never collide on
+  // the unique constraint before updating to `sub_<id>`.
   const payment = await prisma.subscriptionPayment.create({
     data: {
       userId,
       planId: plan.id,
       billingInterval: interval,
       amountCents,
-      orderId: 'pending',
+      orderId: `pending_${crypto.randomUUID()}`,
       status: 'pending',
     },
   });
@@ -93,17 +101,13 @@ export async function createSubscriptionInvoice(
     data: { orderId },
   });
 
-  const base = (
-    originUrl ||
-    process.env.NEXT_PUBLIC_SITE_URL ||
-    'https://obasi-ai.vercel.app'
-  ).replace(/\/$/, '');
+  const base = (originUrl || SITE_URL).replace(/\/$/, '');
 
   const response = await fetch(NOWPAYMENTS_INVOICE_URL, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      'x-api-key': NOWPAYMENTS_API_KEY,
+      'x-api-key': apiKey,
     },
     body: JSON.stringify({
       price_amount: amountCents / 100,
@@ -117,14 +121,13 @@ export async function createSubscriptionInvoice(
   });
 
   if (!response.ok) {
-    const errorText = await response.text();
-    // The invoice failed, so the pending row is dead weight. Mark it rather
-    // than delete it, so there is still a record of the attempt.
+    const errorText = await response.text().catch(() => '');
+    console.error('[Subscriptions] NOWPayments invoice error:', response.status, errorText.slice(0, 300));
     await prisma.subscriptionPayment.update({
       where: { id: payment.id },
       data: { status: 'failed' },
     }).catch(() => undefined);
-    throw new Error(`Failed to create crypto invoice: ${errorText}`);
+    throw new Error('Failed to create crypto invoice. Please try again.');
   }
 
   const data = (await response.json()) as { invoice_url?: string; id?: string | number };
@@ -133,7 +136,7 @@ export async function createSubscriptionInvoice(
       where: { id: payment.id },
       data: { status: 'failed' },
     }).catch(() => undefined);
-    throw new Error('NOWPayments did not return an invoice URL.');
+    throw new Error('Payment provider did not return an invoice URL.');
   }
 
   const invoiceId = String(data.id);
@@ -210,6 +213,7 @@ interface IpnPayload {
   pay_currency?: string;
   pay_amount?: number;
   price_amount?: number;
+  price_currency?: string;
 }
 
 /**
@@ -217,8 +221,8 @@ interface IpnPayload {
  *
  * The payment is matched by its order id, which is the payment row's own id,
  * so the account being credited is the account that started the checkout.
- * Success states are terminal for the invoice and idempotent: a second
- * delivery of the same webhook does nothing.
+ * Settlement uses an atomic `pending -> paid` transition so concurrent or
+ * replayed webhooks can never double-extend a subscription.
  */
 export async function processSubscriptionWebhook(
   payload: Record<string, unknown>
@@ -226,7 +230,6 @@ export async function processSubscriptionWebhook(
   const ipn = payload as IpnPayload;
   const status = String(ipn.payment_status || '').toLowerCase();
   const orderId = String(ipn.order_id || '');
-  const paymentId = String(ipn.payment_id || ipn.invoice_id || '');
 
   if (!orderId.startsWith('sub_')) {
     return { handled: false };
@@ -240,7 +243,30 @@ export async function processSubscriptionWebhook(
     return { handled: false };
   }
 
-  // Terminal failure states close the attempt out. The user can start again.
+  // Never let an out-of-order expired/failed IPN revert a settled payment and
+  // re-open it for replay. A refund on a paid payment revokes the plan.
+  if (payment.status === 'paid') {
+    if (status === 'refunded') {
+      await prisma.$transaction([
+        prisma.subscriptionPayment.update({
+          where: { id: payment.id },
+          data: { status: 'refunded' },
+        }),
+        prisma.user.update({
+          where: { id: payment.userId },
+          data: { plan: 'free', planCurrentPeriodEnd: null },
+        }),
+      ]);
+      invalidateUserUsageCache(payment.userId);
+      return { handled: true, status: 'refunded' };
+    }
+    if (status === 'finished' || status === 'confirmed') {
+      return { handled: true, status: 'already_paid' };
+    }
+    return { handled: true, status: 'already_paid' };
+  }
+
+  // Terminal failure states close a pending attempt out.
   if (['expired', 'failed', 'refunded'].includes(status)) {
     await prisma.subscriptionPayment.update({
       where: { id: payment.id },
@@ -253,28 +279,71 @@ export async function processSubscriptionWebhook(
     return { handled: true, status };
   }
 
-  // Idempotency. A paid payment is never applied twice.
-  if (payment.status === 'paid') {
-    return { handled: true, status: 'already_paid' };
+  // Reject currency or amount mismatches when reported by the processor.
+  if (
+    typeof ipn.price_currency === 'string' &&
+    ipn.price_currency.trim() &&
+    ipn.price_currency.trim().toLowerCase() !== 'usd'
+  ) {
+    return { handled: false, status: 'invalid_currency' };
+  }
+  if (
+    ipn.price_amount !== undefined &&
+    payment.amountCents > 0 &&
+    (!Number.isFinite(Number(ipn.price_amount)) ||
+      Number(ipn.price_amount) < (payment.amountCents / 100) * 0.99)
+  ) {
+    return { handled: false, status: 'amount_mismatch' };
   }
 
   const payCurrency = String(ipn.pay_currency || 'crypto').toUpperCase();
-  const payAmount = Number(ipn.pay_amount) || null;
+  const payAmount = Number.isFinite(Number(ipn.pay_amount)) ? Number(ipn.pay_amount) : null;
+  const plan = getPlan(payment.planId);
+  const interval: BillingInterval = payment.billingInterval === 'yearly' ? 'yearly' : 'monthly';
+  const now = new Date();
 
-  await prisma.$transaction([
-    prisma.subscriptionPayment.update({
-      where: { id: payment.id },
+  const settled = await prisma.$transaction(async (tx) => {
+    const db = (tx ?? prisma) as typeof prisma;
+    const claimed = await db.subscriptionPayment.updateMany({
+      where: { id: payment.id, status: 'pending' },
       data: { status: 'paid', payCurrency, payAmount },
-    }),
-  ]);
+    });
+    if (claimed.count === 0) {
+      return false;
+    }
 
-  await activateSubscription({
-    userId: payment.userId,
-    planId: payment.planId,
-    interval: payment.billingInterval === 'yearly' ? 'yearly' : 'monthly',
-    reference: `sub_${payment.id}_${paymentId || 'ipn'}`,
-    description: `${payment.planId} plan (${payment.billingInterval}) paid in ${payCurrency}`,
+    const user = await db.user.findUnique({
+      where: { id: payment.userId },
+      select: { planCurrentPeriodEnd: true, plan: true },
+    });
+    const currentEnd = user?.planCurrentPeriodEnd;
+    const from =
+      currentEnd && currentEnd > now && user?.plan === plan.id ? currentEnd : now;
+
+    await db.user.update({
+      where: { id: payment.userId },
+      data: {
+        plan: plan.id,
+        planCurrentPeriodEnd: periodEndFrom(interval, from),
+      },
+    });
+    await db.walletTransaction.create({
+      data: {
+        userId: payment.userId,
+        type: 'SUBSCRIPTION',
+        amountCents: 0,
+        tokensGranted: 0,
+        description: `${payment.planId} plan (${payment.billingInterval}) paid in ${payCurrency}`,
+        reference: `sub_${payment.id}`,
+      },
+    });
+    return true;
   });
 
+  if (!settled) {
+    return { handled: true, status: 'already_paid' };
+  }
+
+  invalidateUserUsageCache(payment.userId);
   return { handled: true, status: 'paid' };
 }

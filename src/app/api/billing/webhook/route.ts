@@ -1,26 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createHmac, timingSafeEqual } from 'crypto';
 import { prisma } from '@/lib/db/prisma';
+import { invalidateUserUsageCache } from '@/lib/gateway/usage';
+import { getPlan } from '@/lib/billing/plans';
+import { periodEndFrom } from '@/lib/billing/subscriptions';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 
-/**
- * Stripe webhook receiver.
- *
- * The previous implementation read the body and threw it away, never checking
- * the Stripe signature. It was inert while it was a stub, but the moment anyone
- * filled in plan-upgrade logic on top of it, anyone could POST a forged
- * `checkout.session.completed` event and grant themselves the Pro plan — the
- * plan lookup that everything else trusts.
- *
- * Stripe's signature is now verified with HMAC-SHA256 over
- * `${timestamp}.${rawBody}` and rejected on mismatch or stale timestamp, before
- * any payload is interpreted. Verified with the Web Crypto-free Node path so no
- * extra dependency is required.
- */
-
 const TOLERANCE_SECONDS = 300;
+const processedStripeEvents = new Set<string>();
+const MAX_PROCESSED_EVENTS = 1000;
 
 function verifyStripeSignature(rawBody: string, header: string | null, secret: string): boolean {
   if (!header) return false;
@@ -54,26 +44,37 @@ function planFromPrice(priceId: string | undefined | null): string | null {
   if (!priceId) return null;
   if (priceId === process.env.STRIPE_PRICE_PRO) return 'pro';
   if (priceId === process.env.STRIPE_PRICE_PRO_MONTHLY) return 'pro';
+  if (priceId === process.env.STRIPE_PRICE_STARTER) return 'starter';
+  if (priceId === process.env.STRIPE_PRICE_BUSINESS) return 'business';
+  if (priceId === process.env.STRIPE_PRICE_UNLIMITED) return 'unlimited';
   return null;
 }
 
-async function upgradeUserForPrice(userId: string, priceId: string | null | undefined): Promise<void> {
-  const plan = planFromPrice(priceId);
+async function applyUserPlan(
+  userId: string,
+  plan: string,
+  periodEnd?: Date | null
+): Promise<void> {
   if (!plan || !userId) return;
-  await prisma.user.update({ where: { id: userId }, data: { plan } });
+  const updated = await prisma.user.updateMany({
+    where: { id: userId },
+    data: {
+      plan,
+      ...(periodEnd !== undefined ? { planCurrentPeriodEnd: periodEnd } : {}),
+    },
+  });
+  if (updated.count > 0) {
+    invalidateUserUsageCache(userId);
+  }
 }
 
 export async function POST(req: NextRequest) {
   const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
 
   if (!process.env.STRIPE_SECRET_KEY || !webhookSecret) {
-    // No Stripe configured: this is a dev/demo deployment. Nothing to verify
-    // and nothing to grant, so this is inert rather than bypassable.
     return NextResponse.json({ received: true, mode: 'demo' });
   }
 
-  // The raw body is required verbatim for the signature — a parsed/re-encoded
-  // body will not match. Read it before touching anything else.
   const rawBody = await req.text();
   const signature = req.headers.get('stripe-signature');
 
@@ -81,11 +82,19 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Invalid signature' }, { status: 400 });
   }
 
-  let event: { type?: string; data?: { object?: Record<string, unknown> } };
+  let event: { id?: string; type?: string; data?: { object?: Record<string, unknown> } };
   try {
-    event = JSON.parse(rawBody);
+    const parsed: unknown = JSON.parse(rawBody);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return NextResponse.json({ error: 'Invalid payload' }, { status: 400 });
+    }
+    event = parsed as { id?: string; type?: string; data?: { object?: Record<string, unknown> } };
   } catch {
     return NextResponse.json({ error: 'Invalid payload' }, { status: 400 });
+  }
+
+  if (event.id && processedStripeEvents.has(event.id)) {
+    return NextResponse.json({ received: true, duplicate: true });
   }
 
   try {
@@ -95,16 +104,23 @@ export async function POST(req: NextRequest) {
       case 'checkout.session.completed': {
         const sessionObj = object as {
           client_reference_id?: string;
-          metadata?: { userId?: string };
-          mode?: string;
+          payment_status?: string;
+          metadata?: { userId?: string; planId?: string; interval?: string };
+          price?: { id?: string };
+          price_id?: string;
         };
+        if (sessionObj.payment_status && sessionObj.payment_status !== 'paid') {
+          break;
+        }
         const userId = sessionObj.client_reference_id || sessionObj.metadata?.userId;
-        if (userId) {
-          await upgradeUserForPrice(
-            userId,
-            (object as { price?: { id?: string } }).price?.id ??
-              (object as { price_id?: string }).price_id
-          );
+        const mappedPlan =
+          planFromPrice(sessionObj.price?.id ?? sessionObj.price_id) ||
+          (sessionObj.metadata?.planId && getPlan(sessionObj.metadata.planId).id !== 'free'
+            ? getPlan(sessionObj.metadata.planId).id
+            : null);
+        if (userId && mappedPlan) {
+          const interval = sessionObj.metadata?.interval === 'yearly' ? 'yearly' : 'monthly';
+          await applyUserPlan(userId, mappedPlan, periodEndFrom(interval));
         }
         break;
       }
@@ -114,34 +130,55 @@ export async function POST(req: NextRequest) {
         const sub = object as {
           customer?: string;
           status?: string;
-          metadata?: { userId?: string };
+          current_period_end?: number;
+          metadata?: { userId?: string; planId?: string };
           items?: { data?: { price?: { id?: string } }[] };
         };
         const userId = sub.metadata?.userId;
         if (!userId) break;
 
-        if (event.type === 'customer.subscription.deleted' || sub.status === 'canceled') {
-          await prisma.user.update({ where: { id: userId }, data: { plan: 'free' } });
+        if (
+          event.type === 'customer.subscription.deleted' ||
+          sub.status === 'canceled' ||
+          sub.status === 'unpaid' ||
+          sub.status === 'incomplete_expired'
+        ) {
+          await applyUserPlan(userId, 'free', null);
           break;
         }
 
         const priceId = sub.items?.data?.[0]?.price?.id;
-        if (sub.status === 'active' || sub.status === 'trialing') {
-          await upgradeUserForPrice(userId, priceId);
+        const mappedPlan =
+          planFromPrice(priceId) ||
+          (sub.metadata?.planId && getPlan(sub.metadata.planId).id !== 'free'
+            ? getPlan(sub.metadata.planId).id
+            : null);
+        if ((sub.status === 'active' || sub.status === 'trialing') && mappedPlan) {
+          const periodEnd =
+            typeof sub.current_period_end === 'number' && Number.isFinite(sub.current_period_end)
+              ? new Date(sub.current_period_end * 1000)
+              : periodEndFrom('monthly');
+          await applyUserPlan(userId, mappedPlan, periodEnd);
         }
         break;
       }
 
       default:
-        // Unhandled event types are acknowledged so Stripe stops retrying them.
         break;
+    }
+
+    if (event.id) {
+      if (processedStripeEvents.size >= MAX_PROCESSED_EVENTS) {
+        const first = processedStripeEvents.values().next().value;
+        if (first) processedStripeEvents.delete(first);
+      }
+      processedStripeEvents.add(event.id);
     }
 
     return NextResponse.json({ received: true });
   } catch (err: unknown) {
     const error = err as Error;
     console.error('[Stripe Webhook] handler failed:', error.message);
-    // 500 tells Stripe to retry — the signature was valid, so this is our bug.
     return NextResponse.json({ error: 'Webhook handler failed' }, { status: 500 });
   }
 }

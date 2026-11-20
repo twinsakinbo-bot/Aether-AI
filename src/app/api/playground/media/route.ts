@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { resolveSession } from '@/lib/auth/session';
-import { isAutoModelSlug, resolveMediaModel, routeMedia } from '@/lib/gateway/router';
+import { isAutoModelSlug, resolveMediaModel, resolveModel, routeMedia } from '@/lib/gateway/router';
 import {
   checkQuota,
   estimateRequestTokens,
@@ -16,6 +16,8 @@ import type { MediaKind } from '@/lib/gateway/media';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
+const MAX_AUDIO_BASE64_LENGTH = 35 * 1024 * 1024; // ~25 MiB decoded audio
+
 /**
  * The playground's media endpoint.
  *
@@ -30,14 +32,15 @@ export const dynamic = 'force-dynamic';
 
 interface MediaPlaygroundBody {
   /** 'image' | 'speech' | 'transcription' | 'video' */
-  kind?: string;
-  model?: string;
-  prompt?: string;
-  voice?: string;
-  format?: string;
-  size?: string;
+  kind?: unknown;
+  model?: unknown;
+  prompt?: unknown;
+  voice?: unknown;
+  format?: unknown;
+  size?: unknown;
+  speed?: unknown;
   /** Base64 audio and its media type, for a transcription. */
-  audio?: { data: string; mediaType: string };
+  audio?: { data?: unknown; mediaType?: unknown };
 }
 
 const KINDS: MediaKind[] = ['image', 'speech', 'transcription', 'video'];
@@ -58,12 +61,16 @@ export async function POST(req: NextRequest) {
 
   let body: MediaPlaygroundBody;
   try {
-    body = (await req.json()) as MediaPlaygroundBody;
+    const raw: unknown = await req.json();
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      return NextResponse.json({ error: 'The request body must be a JSON object.' }, { status: 400 });
+    }
+    body = raw as MediaPlaygroundBody;
   } catch {
     return NextResponse.json({ error: 'The request body is not valid JSON.' }, { status: 400 });
   }
 
-  const kind = body.kind as MediaKind | undefined;
+  const kind = typeof body.kind === 'string' ? (body.kind as MediaKind) : undefined;
   if (!kind || !KINDS.includes(kind)) {
     return NextResponse.json(
       { error: '`kind` must be one of image, speech, transcription, video.' },
@@ -71,20 +78,46 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const requested = (body.model || 'auto').trim();
+  if (body.model !== undefined && typeof body.model !== 'string') {
+    return NextResponse.json({ error: '`model` must be a string when provided.' }, { status: 400 });
+  }
+
+  const requested = (typeof body.model === 'string' && body.model.trim() ? body.model : 'auto').trim();
   const autoRequested = isAutoModelSlug(requested);
 
-  if (kind === 'transcription' ? !body.audio?.data : !body.prompt?.trim()) {
-    return NextResponse.json(
-      {
-        error:
-          kind === 'transcription'
-            ? 'An audio file is required.'
-            : 'A prompt is required.',
-      },
-      { status: 400 }
-    );
+  let audioPayload: { data: string; mediaType: string } | undefined;
+  let promptText = '';
+
+  if (kind === 'transcription') {
+    if (
+      !body.audio ||
+      typeof body.audio !== 'object' ||
+      typeof body.audio.data !== 'string' ||
+      !body.audio.data.trim()
+    ) {
+      return NextResponse.json({ error: 'An audio file is required.' }, { status: 400 });
+    }
+    if (body.audio.data.length > MAX_AUDIO_BASE64_LENGTH) {
+      return NextResponse.json({ error: 'Audio file exceeds the 25 MB limit.' }, { status: 413 });
+    }
+    audioPayload = {
+      data: body.audio.data,
+      mediaType:
+        typeof body.audio.mediaType === 'string' && body.audio.mediaType.trim()
+          ? body.audio.mediaType.trim()
+          : 'audio/wav',
+    };
+  } else {
+    if (typeof body.prompt !== 'string' || !body.prompt.trim()) {
+      return NextResponse.json({ error: 'A prompt is required.' }, { status: 400 });
+    }
+    promptText = body.prompt.trim();
   }
+
+  const speed =
+    typeof body.speed === 'number' && Number.isFinite(body.speed) && body.speed >= 0.25 && body.speed <= 4
+      ? body.speed
+      : undefined;
 
   const plan = resolvePlanId(session.plan || 'free');
   const limits = await rateLimitsFor(plan);
@@ -107,9 +140,9 @@ export async function POST(req: NextRequest) {
   }
 
   const canUsePaid = planCanUsePaidModels(plan) || (await userHasWalletBalance(session.userId));
-  const model = await resolveMediaModel(requested, kind, {
-    prefersFree: autoRequested ? !canUsePaid : false,
-  });
+  const model = autoRequested
+    ? await resolveMediaModel(requested, kind, { prefersFree: !canUsePaid })
+    : await resolveModel(requested);
 
   if (!model && autoRequested) {
     if (!canUsePaid) {
@@ -156,7 +189,10 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const estimate = estimateRequestTokens([{ content: body.prompt || '' }]);
+  const estimate =
+    kind === 'transcription' && audioPayload
+      ? Math.max(1, Math.ceil((audioPayload.data.length * 0.75) / 1000))
+      : estimateRequestTokens([{ content: promptText }]);
   const { allowed, quota, limit } = await checkQuota(session.userId, plan, estimate);
   if (!allowed) {
     const message =
@@ -173,16 +209,18 @@ export async function POST(req: NextRequest) {
   }
 
   const startedAt = Date.now();
+  const format = typeof body.format === 'string' && body.format.trim() ? body.format.trim() : undefined;
 
   try {
     const result = await routeMedia(model, kind, {
-      prompt: body.prompt,
-      text: body.prompt,
-      voice: body.voice,
-      format: body.format,
-      size: body.size,
+      prompt: promptText || undefined,
+      text: promptText || undefined,
+      voice: typeof body.voice === 'string' ? body.voice : undefined,
+      format,
+      size: typeof body.size === 'string' ? body.size : undefined,
+      speed,
       count: 1,
-      audio: body.audio,
+      audio: audioPayload,
     });
 
     const payload: Record<string, unknown> = { model: model.slug, kind };
@@ -193,7 +231,7 @@ export async function POST(req: NextRequest) {
     } else if (kind === 'speech') {
       if (!result.audio?.length) throw new Error('The backend returned no audio.');
       payload.audio = result.audio.toString('base64');
-      payload.format = body.format || 'mp3';
+      payload.format = format || 'mp3';
     } else if (kind === 'transcription') {
       payload.text = result.text ?? '';
     } else {

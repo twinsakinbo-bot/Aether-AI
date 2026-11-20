@@ -33,17 +33,19 @@ export const dynamic = 'force-dynamic';
  */
 
 interface PlaygroundBody {
-  model?: string;
-  messages?: Array<{ role: string; content: string }>;
-  temperature?: number;
-  maxTokens?: number;
+  model?: unknown;
+  messages?: unknown;
+  temperature?: unknown;
+  maxTokens?: unknown;
   /** The conversation to append to. A new one is started when it is absent. */
-  conversationId?: string;
+  conversationId?: unknown;
   /** The system prompt in force for this conversation. */
-  systemPrompt?: string;
+  systemPrompt?: unknown;
   /** The saved prompt this conversation was started from. */
-  presetId?: string;
+  presetId?: unknown;
 }
+
+const VALID_PLAYGROUND_ROLES = new Set(['system', 'user', 'assistant']);
 
 export async function POST(req: NextRequest) {
   const session = await resolveSession(req);
@@ -56,11 +58,18 @@ export async function POST(req: NextRequest) {
 
   let body: PlaygroundBody;
   try {
-    body = (await req.json()) as PlaygroundBody;
+    const raw: unknown = await req.json();
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      return NextResponse.json({ error: 'The request body must be a JSON object.' }, { status: 400 });
+    }
+    body = raw as PlaygroundBody;
   } catch {
     return NextResponse.json({ error: 'The request body is not valid JSON.' }, { status: 400 });
   }
 
+  if (body.model !== undefined && typeof body.model !== 'string') {
+    return NextResponse.json({ error: '`model` must be a string when provided.' }, { status: 400 });
+  }
   if (!Array.isArray(body.messages) || body.messages.length === 0) {
     return NextResponse.json(
       { error: 'A prompt is required.' },
@@ -68,8 +77,33 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  const incomingMessages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }> = [];
+  for (const item of body.messages) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      return NextResponse.json(
+        { error: 'Each message must be an object with `role` and `content`.' },
+        { status: 400 }
+      );
+    }
+    const msg = item as { role?: unknown; content?: unknown };
+    if (
+      typeof msg.role !== 'string' ||
+      !VALID_PLAYGROUND_ROLES.has(msg.role) ||
+      typeof msg.content !== 'string'
+    ) {
+      return NextResponse.json(
+        { error: 'Each message must have a valid `role` and string `content`.' },
+        { status: 400 }
+      );
+    }
+    incomingMessages.push({
+      role: msg.role as 'system' | 'user' | 'assistant',
+      content: msg.content,
+    });
+  }
+
   const plan = resolvePlanId(session.plan || 'free');
-  const requested = (body.model || 'auto').trim();
+  const requested = (typeof body.model === 'string' && body.model.trim() ? body.model : 'auto').trim();
   const isAuto = isAutoModelSlug(requested);
   // Captured here because the narrowing does not survive into the closure
   // below, and the closure is where the messages are written.
@@ -137,7 +171,40 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const estimate = estimateRequestTokens(body.messages);
+  // Load any existing conversation so quota estimation covers full history + system prompt.
+  const requestedConversationId =
+    typeof body.conversationId === 'string' ? body.conversationId.trim() : '';
+  let conversationId = requestedConversationId;
+  let existingConversation: Awaited<ReturnType<typeof getConversation>> = null;
+  if (conversationId) {
+    existingConversation = await getConversation(userId, conversationId);
+    if (!existingConversation) conversationId = '';
+  }
+
+  const messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }> = [];
+
+  // Include prior conversation history when the caller only sent the newest user turn.
+  if (existingConversation && incomingMessages.length === 1 && existingConversation.messages.length > 0) {
+    for (const prev of existingConversation.messages) {
+      if (prev.role === 'user' || prev.role === 'assistant' || prev.role === 'system') {
+        messages.push({ role: prev.role, content: prev.content });
+      }
+    }
+  }
+
+  for (const m of incomingMessages) {
+    messages.push(m);
+  }
+
+  // The system prompt in force, if the conversation has one.
+  const bodySystemPrompt = typeof body.systemPrompt === 'string' ? body.systemPrompt.trim() : '';
+  const systemPrompt =
+    bodySystemPrompt || existingConversation?.conversation.systemPrompt?.trim();
+  if (systemPrompt && !messages.some((m) => m.role === 'system')) {
+    messages.unshift({ role: 'system', content: systemPrompt });
+  }
+
+  const estimate = estimateRequestTokens(messages);
   const { allowed, quota, limit } = await checkQuota(session.userId, plan, estimate);
 
   if (!allowed) {
@@ -159,59 +226,34 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  // The conversation this belongs to. A new one is started when the caller
-  // did not name one, so a first prompt always has somewhere to live.
-  let conversationId = body.conversationId?.trim() || '';
-  let existingConversation: Awaited<ReturnType<typeof getConversation>> = null;
-  if (conversationId) {
-    existingConversation = await getConversation(userId, conversationId);
-    if (!existingConversation) conversationId = '';
-  }
+  // Only create a new conversation after quota and model validation pass.
   if (!conversationId) {
     const created = await createConversation(userId, {
       model: isAuto ? 'auto' : requested,
-      systemPrompt: body.systemPrompt?.trim(),
-      presetId: body.presetId,
+      systemPrompt: bodySystemPrompt || undefined,
+      presetId: typeof body.presetId === 'string' ? body.presetId : undefined,
     });
     conversationId = created?.id || '';
   }
 
-  const messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }> = [];
-
-  // Include prior conversation history when the caller only sent the newest user turn.
-  if (existingConversation && body.messages.length === 1 && existingConversation.messages.length > 0) {
-    for (const prev of existingConversation.messages) {
-      if (prev.role === 'user' || prev.role === 'assistant' || prev.role === 'system') {
-        messages.push({ role: prev.role, content: prev.content });
-      }
-    }
-  }
-
-  for (const m of body.messages) {
-    messages.push({
-      role: m.role as 'system' | 'user' | 'assistant',
-      content: m.content,
-    });
-  }
-
-  // The system prompt in force, if the conversation has one.
-  const systemPrompt =
-    body.systemPrompt?.trim() || existingConversation?.conversation.systemPrompt?.trim();
-  if (systemPrompt && !messages.some((m) => m.role === 'system')) {
-    messages.unshift({ role: 'system', content: systemPrompt });
-  }
-
   const options = {
-    temperature: typeof body.temperature === 'number' ? body.temperature : undefined,
-    maxTokens: typeof body.maxTokens === 'number' ? body.maxTokens : 16384,
+    temperature:
+      typeof body.temperature === 'number' && Number.isFinite(body.temperature)
+        ? body.temperature
+        : undefined,
+    maxTokens:
+      typeof body.maxTokens === 'number' && Number.isFinite(body.maxTokens) && body.maxTokens >= 1
+        ? Math.floor(body.maxTokens)
+        : 16384,
     timeoutMs: 120_000,
+    signal: req.signal,
     allowSubstitute: isAuto,
     prefersFree: !canUsePaid,
   };
 
   // The user's own message is kept, so the conversation reads back the way it
   // was had.
-  const lastUserMessage = [...body.messages].reverse().find((m) => m.role === 'user');
+  const lastUserMessage = [...incomingMessages].reverse().find((m) => m.role === 'user');
   if (conversationId && lastUserMessage) {
     await addMessage(userId, conversationId, {
       role: 'user',
@@ -248,14 +290,14 @@ export async function POST(req: NextRequest) {
           }
           if (event.substituted) usedSubstitute = true;
 
-          if (event.type === 'text' && (event.content || event.reasoning)) {
-            const textChunk = event.content || event.reasoning || '';
+          if (event.type === 'text') {
+            if (event.reasoning) {
+              send({ type: 'reasoning', content: event.reasoning });
+            }
             if (event.content) {
               answer += event.content;
               // The backend that served the text is not sent to the browser.
               send({ type: 'text', content: event.content });
-            } else if (textChunk) {
-              send({ type: 'reasoning', content: textChunk });
             }
           } else if (event.type === 'tool_call') {
             send({ type: 'tool_call', toolCalls: event.toolCalls });
@@ -288,13 +330,21 @@ export async function POST(req: NextRequest) {
         });
       }
 
-      // The provider's numbers are authoritative. A provider that sends no
-      // usage block would otherwise record zero, which makes the caller's
-      // usage read as nothing when they spent something.
+      // The provider's numbers are authoritative. Failed streams that produced
+      // no output are recorded with 0 tokens so the caller's quota is not burned.
       const reported = inputTokens + outputTokens;
-      const countedInput = reported > 0 ? inputTokens : estimate;
-      const countedOutput = reported > 0 ? outputTokens : Math.ceil(answer.length / 4);
-      const countedTotal = reported > 0 ? reported : countedInput + countedOutput;
+      const failedWithNoOutput = Boolean(failure) && !answer && reported === 0;
+      const countedInput = failedWithNoOutput ? 0 : reported > 0 ? inputTokens : estimate;
+      const countedOutput = failedWithNoOutput
+        ? 0
+        : reported > 0
+          ? outputTokens
+          : Math.ceil(answer.length / 4);
+      const countedTotal = failedWithNoOutput
+        ? 0
+        : reported > 0
+          ? reported
+          : countedInput + countedOutput;
 
       if (!failure) {
         send({

@@ -52,12 +52,20 @@ interface UsageQuota {
 
 export function WalletManager() {
   const searchParams = useSearchParams();
-  const initialTab = searchParams.get('tab') === 'plans' || searchParams.get('tab') === 'billing'
-    ? 'plans'
-    : 'topup';
+  const tabParam = searchParams.get('tab');
+  const resolvedTab: 'topup' | 'plans' | 'ledger' =
+    tabParam === 'plans' || tabParam === 'billing'
+      ? 'plans'
+      : tabParam === 'ledger' || tabParam === 'transactions'
+        ? 'ledger'
+        : 'topup';
 
-  const [activeTab, setActiveTab] = useState<'topup' | 'plans' | 'ledger'>(initialTab);
+  const [activeTab, setActiveTab] = useState<'topup' | 'plans' | 'ledger'>(resolvedTab);
   const [billingInterval, setBillingInterval] = useState<'monthly' | 'yearly'>('monthly');
+
+  useEffect(() => {
+    if (tabParam) setActiveTab(resolvedTab);
+  }, [tabParam, resolvedTab]);
 
   const session = useDashboardSession();
   const token = session.status === 'ready' ? session.token : null;
@@ -83,11 +91,16 @@ export function WalletManager() {
   const [voucherCode, setVoucherCode] = useState<string>('');
 
   const parsedCustom = parseFloat(customDollars);
+  const rawDollars = isCustomAmount ? parsedCustom : selectedCents / 100;
   const effectiveCents =
-    isCustomAmount && Number.isFinite(parsedCustom) && parsedCustom > 0
-      ? Math.max(100, Math.min(100_000, Math.round(parsedCustom * 100)))
-      : selectedCents;
-  const effectiveDollars = effectiveCents / 100;
+    isCustomAmount && Number.isFinite(parsedCustom) && parsedCustom >= 1 && parsedCustom <= 1000
+      ? Math.round(parsedCustom * 100)
+      : isCustomAmount
+        ? 0
+        : selectedCents;
+  const effectiveDollars = isCustomAmount
+    ? (Number.isFinite(parsedCustom) ? parsedCustom : 0)
+    : selectedCents / 100;
   const calculatedTokens = effectiveCents === 300 ? 30_000_000 : effectiveCents * 50_000;
 
   useEffect(() => {
@@ -146,6 +159,10 @@ export function WalletManager() {
       setError(
         'Enter a verified voucher code, or choose Crypto top-up to fund your wallet.'
       );
+      return;
+    }
+    if (!Number.isFinite(rawDollars) || rawDollars < 1 || rawDollars > 1000) {
+      setError('Amount must be between $1.00 and $1,000.00.');
       return;
     }
     setBusyAction('topup');
@@ -525,7 +542,7 @@ export function WalletManager() {
               <button
                 type="button"
                 disabled={busyAction === 'crypto'}
-                onClick={() => handleCryptoCheckout(effectiveDollars)}
+                onClick={() => handleCryptoCheckout(rawDollars)}
                 className="btn btn-primary btn-lg w-full tabular-nums"
               >
                 <Zap className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
@@ -645,7 +662,7 @@ export function WalletManager() {
                   <span>
                     {isFreePlan
                       ? 'Sign-up grant never expires · Bonus reserve expands both pools'
-                      : `Resets on: ${billingState.currentPeriodEnd ? new Date(billingState.currentPeriodEnd).toLocaleDateString() : '1st of next month (UTC)'}`}
+                      : `Resets on: ${quota?.periodEnd ? new Date(quota.periodEnd).toLocaleDateString() : billingState.currentPeriodEnd ? new Date(billingState.currentPeriodEnd).toLocaleDateString() : '1st of next month (UTC)'}`}
                   </span>
                   <span>Falls back to wallet balance automatically</span>
                 </div>

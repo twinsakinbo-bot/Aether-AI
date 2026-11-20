@@ -122,13 +122,13 @@ export function ModelCompareClient({
 
       {/* Comparison Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-        {selectedModels.map((model) => {
+        {selectedModels.map((model, idx) => {
           const costInput = (inputTokens / 1_000_000) * model.inputPricePerMillion;
           const costOutput = (outputTokens / 1_000_000) * model.outputPricePerMillion;
           const totalCost = costInput + costOutput;
 
           return (
-            <div key={model.slug} className="aether-card p-5 flex flex-col justify-between">
+            <div key={`${model.slug}-${idx}`} className="aether-card p-5 flex flex-col justify-between">
               <div>
                 <div className="flex items-start gap-3 mb-4">
                   <VendorMark vendor={model.vendor} size={32} />

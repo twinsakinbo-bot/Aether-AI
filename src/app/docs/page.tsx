@@ -21,7 +21,7 @@ import { listCatalog } from '@/lib/gateway/catalog';
 export const dynamic = 'force-dynamic';
 
 export const metadata = {
-  title: 'Developer Documentation · Aether AI Gateway',
+  title: 'Developer Documentation',
   description:
     'Complete developer documentation and API reference for the Aether AI gateway: OpenAI & Anthropic wire compatibility, streaming, multimodal endpoints, failover routing, and rate limits.',
 };

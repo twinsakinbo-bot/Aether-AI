@@ -28,11 +28,11 @@ function adminAllowlist(): string[] {
     .filter(Boolean);
 }
 
-/** True when the session's user may reach the admin surface. */
+/** True when the session's verified email is on the operator allowlist. */
 export function isAdminSession(session: Session | null): boolean {
   if (!session || session.isGuest || !session.userId) return false;
-  if (session.plan === 'admin') return true;
-  return false;
+  const email = (session.email || '').trim().toLowerCase();
+  return Boolean(email && adminAllowlist().includes(email));
 }
 
 /**
@@ -40,7 +40,7 @@ export function isAdminSession(session: Session | null): boolean {
  *
  * The role lives in the database, so a lookup is required. The allowlist is a
  * fallback for the operator's first sign-in, before they have been given the
- * role in the database.
+ * role in the database — matched strictly against the verified token email.
  */
 export async function requireAdmin(req: NextRequest): Promise<Session | null> {
   const session = await resolveSession(req);
@@ -49,13 +49,13 @@ export async function requireAdmin(req: NextRequest): Promise<Session | null> {
   try {
     const user = await prisma.user.findUnique({
       where: { id: session.userId },
-      select: { role: true, email: true },
+      select: { role: true },
     });
 
     if (user?.role === 'ADMIN') return session;
 
-    const email = (user?.email || session.email || '').toLowerCase();
-    if (email && adminAllowlist().includes(email)) return session;
+    const verifiedEmail = (session.email || '').trim().toLowerCase();
+    if (verifiedEmail && adminAllowlist().includes(verifiedEmail)) return session;
   } catch {
     // A database error must not grant access.
     return null;
@@ -64,17 +64,17 @@ export async function requireAdmin(req: NextRequest): Promise<Session | null> {
   return null;
 }
 
-/** True when the session's user is an admin, without the database hit. */
+/** True when the session's user is an admin. */
 export async function checkIsAdmin(session: Session): Promise<boolean> {
   if (session.isGuest || !session.userId) return false;
   try {
     const user = await prisma.user.findUnique({
       where: { id: session.userId },
-      select: { role: true, email: true },
+      select: { role: true },
     });
     if (user?.role === 'ADMIN') return true;
-    const email = (user?.email || session.email || '').toLowerCase();
-    return Boolean(email && adminAllowlist().includes(email));
+    const verifiedEmail = (session.email || '').trim().toLowerCase();
+    return Boolean(verifiedEmail && adminAllowlist().includes(verifiedEmail));
   } catch {
     return false;
   }

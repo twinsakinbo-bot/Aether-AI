@@ -25,38 +25,53 @@ export async function GET(req: NextRequest) {
     );
   }
 
-  const completions = await prisma.questCompletion.findMany({
-    where: { userId: session.userId },
-    select: { questId: true, completedAt: true },
-  });
-  const codes = await prisma.redeemCode.findMany({
-    where: { userId: session.userId },
-    select: { code: true, questId: true, tokens: true, status: true, createdAt: true },
-    orderBy: { createdAt: 'desc' },
-    take: 50,
-  });
+  const rateLimit = checkRateLimit(`quests-read:${session.userId}`, 60, 60_000);
+  if (!rateLimit.allowed) {
+    return NextResponse.json(
+      { error: 'Too many requests. Please wait a moment.' },
+      { status: 429 }
+    );
+  }
 
-  const dailyToday = await prisma.dailyCheckin.findUnique({
-    where: {
-      userId_day: {
-        userId: session.userId,
-        day: new Date(new Date().toISOString().slice(0, 10) + 'T00:00:00.000Z'),
+  try {
+    const today = new Date(new Date().toISOString().slice(0, 10) + 'T00:00:00.000Z');
+    const yesterday = new Date(today);
+    yesterday.setUTCDate(yesterday.getUTCDate() - 1);
+
+    const [completions, codes, dailyToday, dailyYesterday] = await Promise.all([
+      prisma.questCompletion.findMany({
+        where: { userId: session.userId },
+        select: { questId: true, completedAt: true },
+      }),
+      prisma.redeemCode.findMany({
+        where: { userId: session.userId },
+        select: { code: true, questId: true, tokens: true, status: true, createdAt: true },
+        orderBy: { createdAt: 'desc' },
+        take: 50,
+      }),
+      prisma.dailyCheckin.findUnique({
+        where: { userId_day: { userId: session.userId, day: today } },
+      }),
+      prisma.dailyCheckin.findUnique({
+        where: { userId_day: { userId: session.userId, day: yesterday } },
+      }),
+    ]);
+
+    return NextResponse.json({
+      data: {
+        quests: QUESTS,
+        completions: completions.map((c) => ({
+          questId: c.questId,
+          completedAt: c.completedAt.toISOString(),
+        })),
+        codes,
+        dailyCheckedInToday: Boolean(dailyToday),
+        dailyStreak: dailyToday?.streak ?? dailyYesterday?.streak ?? 0,
       },
-    },
-  });
-
-  return NextResponse.json({
-    data: {
-      quests: QUESTS,
-      completions: completions.map((c) => ({
-        questId: c.questId,
-        completedAt: c.completedAt.toISOString(),
-      })),
-      codes,
-      dailyCheckedInToday: Boolean(dailyToday),
-      dailyStreak: dailyToday?.streak ?? 0,
-    },
-  });
+    });
+  } catch {
+    return NextResponse.json({ error: 'Could not load quests right now.' }, { status: 503 });
+  }
 }
 
 export async function POST(req: NextRequest) {
@@ -76,27 +91,30 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  let body: { action?: string; code?: string; questId?: string };
+  let parsed: unknown;
   try {
-    body = await req.json();
+    parsed = await req.json();
   } catch {
     return NextResponse.json({ error: 'Invalid JSON request body.' }, { status: 400 });
   }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return NextResponse.json({ error: 'Request body must be a JSON object.' }, { status: 400 });
+  }
+  const body = parsed as { action?: unknown; code?: unknown; questId?: unknown };
 
   try {
     switch (body.action) {
       case 'complete_quest': {
-        const result = await completeQuest(session.userId, body.questId || '');
+        const questId = typeof body.questId === 'string' ? body.questId.trim() : '';
+        const result = await completeQuest(session.userId, questId, {
+          enforcePrerequisites: true,
+        });
         if (!result.ok) {
           return NextResponse.json({ error: result.reason }, { status: 400 });
         }
         return NextResponse.json({ data: result.code });
       }
       case 'claim_daily': {
-        // Complete the check-in and redeem the code it issues in one step,
-        // because the site's daily button is a single press. The code path is
-        // the same one the Telegram bot walks, so the site and the bot cannot
-        // drift apart.
         const completed = await completeQuest(session.userId, 'daily_checkin');
         if (!completed.ok) {
           return NextResponse.json({ error: completed.reason }, { status: 400 });
@@ -106,8 +124,6 @@ export async function POST(req: NextRequest) {
         }
         const redeemed = await redeemCode(session.userId, completed.code.code);
         if (!redeemed.ok) {
-          // The quest is done, so the code stays issued and redeemable even
-          // if the redeem step could not run right now.
           return NextResponse.json({ data: { code: completed.code, alreadyClaimed: false } });
         }
         return NextResponse.json({
@@ -115,7 +131,8 @@ export async function POST(req: NextRequest) {
         });
       }
       case 'redeem_code': {
-        const result = await redeemCode(session.userId, body.code || '');
+        const code = typeof body.code === 'string' ? body.code : '';
+        const result = await redeemCode(session.userId, code);
         if (!result.ok) {
           return NextResponse.json({ error: result.message }, { status: 400 });
         }
@@ -127,7 +144,7 @@ export async function POST(req: NextRequest) {
   } catch (err: unknown) {
     console.error('[Quests] failed:', (err as Error).message);
     return NextResponse.json(
-      { error: (err as Error).message || 'Quest operation failed.' },
+      { error: 'Quest operation failed. Please try again.' },
       { status: 500 }
     );
   }

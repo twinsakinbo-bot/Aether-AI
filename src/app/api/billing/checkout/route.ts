@@ -1,9 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { resolveSession } from '@/lib/auth/session';
 import { getPlan } from '@/lib/billing/plans';
 import { createSubscriptionInvoice, BillingInterval } from '@/lib/billing/subscriptions';
 import { guardExpensiveRequest } from '@/lib/security/request-guard';
-import { checkRateLimit } from '@/lib/security/rate-limiter';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -29,7 +27,19 @@ export async function POST(req: NextRequest) {
     });
     if (!guard.ok) return guard.response;
 
-    const body = await req.json().catch(() => ({}));
+    const { session } = guard.result;
+    if (session.isGuest || !session.userId) {
+      return NextResponse.json(
+        { error: 'Sign in to start a subscription.' },
+        { status: 401 }
+      );
+    }
+
+    const rawBody: unknown = await req.json().catch(() => ({}));
+    const body =
+      rawBody && typeof rawBody === 'object' && !Array.isArray(rawBody)
+        ? (rawBody as Record<string, unknown>)
+        : {};
     const planId = typeof body.planId === 'string' ? body.planId : 'pro';
     const interval: BillingInterval =
       body.interval === 'yearly' ? 'yearly' : 'monthly';
@@ -42,29 +52,11 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // A session is required so a plan is never attached to an anonymous chat.
-    const session = await resolveSession(req);
-    if (session.isGuest || !session.userId) {
-      return NextResponse.json(
-        { error: 'Sign in to start a subscription.' },
-        { status: 401 }
-      );
-    }
-
-    const rateLimit = checkRateLimit(`checkout:${session.userId}`, 5, 60_000);
-    if (!rateLimit.allowed) {
-      return NextResponse.json(
-        { error: 'Too many checkout attempts. Please wait a moment.' },
-        { status: 429 }
-      );
-    }
-
-    const origin = req.headers.get('origin') || undefined;
+    // Never derive webhook or redirect URLs from client-controlled Origin headers.
     const invoice = await createSubscriptionInvoice(
       session.userId,
       plan.id,
-      interval,
-      origin
+      interval
     );
 
     return NextResponse.json({
@@ -79,7 +71,7 @@ export async function POST(req: NextRequest) {
   } catch (err: unknown) {
     console.error('[Checkout] failed:', (err as Error).message);
     return NextResponse.json(
-      { error: (err as Error).message || 'Checkout is unavailable.' },
+      { error: 'Checkout is temporarily unavailable. Please try again.' },
       { status: 500 }
     );
   }

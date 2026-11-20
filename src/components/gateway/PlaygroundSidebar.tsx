@@ -33,6 +33,7 @@ export function PlaygroundSidebar({
   onOpen,
   onNew,
   onDelete,
+  onDeleteAll,
   onUsePreset,
   onSavePreset,
   onDeletePreset,
@@ -44,6 +45,7 @@ export function PlaygroundSidebar({
   onOpen: (id: string) => void;
   onNew: () => void;
   onDelete: (id: string) => void;
+  onDeleteAll?: () => void;
   onUsePreset: (preset: PresetSummary) => void;
   onSavePreset: () => void;
   onDeletePreset: (id: string) => void;
@@ -51,6 +53,7 @@ export function PlaygroundSidebar({
 }) {
   const [search, setSearch] = useState('');
   const [confirming, setConfirming] = useState<string | null>(null);
+  const [confirmDeleteAll, setConfirmDeleteAll] = useState(false);
 
   const filteredConversations = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -242,15 +245,25 @@ export function PlaygroundSidebar({
           <button
             type="button"
             onClick={() => {
-              for (const c of conversations) {
-                onDelete(c.id);
+              if (!confirmDeleteAll) {
+                setConfirmDeleteAll(true);
+                return;
+              }
+              setConfirmDeleteAll(false);
+              if (onDeleteAll) {
+                onDeleteAll();
+              } else {
+                for (const c of conversations) {
+                  onDelete(c.id);
+                }
               }
             }}
+            onBlur={() => setConfirmDeleteAll(false)}
             className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs transition-colors hover:bg-[var(--bg-surface)]"
-            style={{ color: 'var(--text-muted)' }}
+            style={{ color: confirmDeleteAll ? 'var(--danger)' : 'var(--text-muted)' }}
           >
             <Trash2 className="w-3.5 h-3.5" strokeWidth={1.5} aria-hidden="true" />
-            <span>Delete all chats</span>
+            <span>{confirmDeleteAll ? 'Click again to delete all chats' : 'Delete all chats'}</span>
           </button>
         </div>
       )}

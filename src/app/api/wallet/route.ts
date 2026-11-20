@@ -22,8 +22,9 @@ export async function GET(req: NextRequest) {
     const state = await getWalletState(session.userId);
     return NextResponse.json({ data: state });
   } catch (err: unknown) {
+    console.error('[Wallet GET] failed:', (err as Error).message);
     return NextResponse.json(
-      { error: (err as Error).message || 'Failed to load wallet state.' },
+      { error: 'Failed to load wallet state.' },
       { status: 500 }
     );
   }
@@ -43,51 +44,65 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  let body: {
-    action?: string;
-    amountCents?: number;
-    amountDollars?: number;
-    paymentMethod?: string;
-    reference?: string;
-    referralCode?: string;
-    telegramHandle?: string;
-    verificationCode?: string;
-  };
+  let parsed: unknown;
   try {
-    body = await req.json();
+    parsed = await req.json();
   } catch {
     return NextResponse.json({ error: 'Invalid JSON request body.' }, { status: 400 });
   }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return NextResponse.json({ error: 'Request body must be a JSON object.' }, { status: 400 });
+  }
+
+  const body = parsed as {
+    action?: unknown;
+    amountCents?: unknown;
+    amountDollars?: unknown;
+    paymentMethod?: unknown;
+    reference?: unknown;
+    referralCode?: unknown;
+    telegramHandle?: unknown;
+    verificationCode?: unknown;
+  };
 
   try {
     switch (body.action) {
       case 'topup': {
+        const cents = typeof body.amountCents === 'number' ? body.amountCents : Number(body.amountCents);
         const state = await topUpWallet(
           session.userId,
-          Number(body.amountCents || 0),
-          body.paymentMethod || 'card',
-          body.reference
+          cents,
+          typeof body.paymentMethod === 'string' ? body.paymentMethod : 'voucher',
+          typeof body.reference === 'string' ? body.reference : undefined
         );
         return NextResponse.json({ data: state });
       }
       case 'create_crypto_invoice': {
-        const origin = req.headers.get('origin') || undefined;
-        const result = await createCryptoTopupInvoice(
-          session.userId,
-          Number(body.amountDollars || 3.0),
-          origin
-        );
+        if (body.amountDollars === undefined || body.amountDollars === null || body.amountDollars === '') {
+          return NextResponse.json({ error: 'An amount in USD is required.' }, { status: 400 });
+        }
+        const amountDollars = Number(body.amountDollars);
+        if (!Number.isFinite(amountDollars) || amountDollars < 1 || amountDollars > 1000) {
+          return NextResponse.json(
+            { error: 'Top-up amount must be between $1.00 and $1,000.00.' },
+            { status: 400 }
+          );
+        }
+        const result = await createCryptoTopupInvoice(session.userId, amountDollars);
         return NextResponse.json({ data: result });
       }
       case 'redeem_referral': {
-        const state = await redeemReferralCode(session.userId, body.referralCode || '');
+        const state = await redeemReferralCode(
+          session.userId,
+          typeof body.referralCode === 'string' ? body.referralCode : ''
+        );
         return NextResponse.json({ data: state });
       }
       case 'verify_telegram': {
         const state = await verifyTelegramReward(
           session.userId,
-          body.telegramHandle || '',
-          body.verificationCode || ''
+          typeof body.telegramHandle === 'string' ? body.telegramHandle : '',
+          typeof body.verificationCode === 'string' ? body.verificationCode : ''
         );
         return NextResponse.json({ data: state });
       }

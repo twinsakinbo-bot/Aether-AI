@@ -4,13 +4,18 @@ import { isAutoModelSlug, resolveMediaModel, resolveModel, routeMedia } from '@/
 import {
   checkQuota,
   planCanUsePaidModels,
+  rateLimitsFor,
   recordRequest,
   userHasWalletBalance,
 } from '@/lib/gateway/usage';
+import { parsePlanOverride, touchApiKey } from '@/lib/gateway/keys';
 import { resolvePlanId } from '@/lib/billing/plans';
+import { checkRateLimit } from '@/lib/security/rate-limiter';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
+
+const MAX_AUDIO_BYTES = 25 * 1024 * 1024; // 25 MiB cap
 
 /**
  * Speech to text.
@@ -23,8 +28,34 @@ export async function POST(req: NextRequest) {
   const client = await authenticateGatewayClient(req);
   if (!client) {
     return NextResponse.json(
-      { error: { message: 'A valid API key is required.', type: 'invalid_request_error' } },
+      { error: { message: 'A valid API key is required.', type: 'authentication_error' } },
       { status: 401 }
+    );
+  }
+
+  const { planSlug: overridePlan, budgetTokens: keyBudget } = parsePlanOverride(client.planOverride);
+  const plan = resolvePlanId(overridePlan || client.user.plan || 'free');
+
+  const limits = await rateLimitsFor(plan);
+  const rateLimit = checkRateLimit(`gateway:${client.userId}`, limits.requestsPerMinute, 60_000);
+  if (!rateLimit.allowed) {
+    return NextResponse.json(
+      {
+        error: {
+          message: `Rate limit exceeded. Retry in ${rateLimit.resetSeconds} seconds.`,
+          type: 'rate_limit_error',
+          code: 'rate_limited',
+        },
+      },
+      {
+        status: 429,
+        headers: {
+          'Retry-After': String(rateLimit.resetSeconds),
+          'X-RateLimit-Limit': String(limits.requestsPerMinute),
+          'X-RateLimit-Remaining': String(rateLimit.remaining),
+          'X-RateLimit-Reset': String(rateLimit.resetSeconds),
+        },
+      }
     );
   }
 
@@ -49,10 +80,19 @@ export async function POST(req: NextRequest) {
   }
 
   const audioFile = file as File;
-  const mediaType = audioFile.type || 'audio/wav';
-  const data = Buffer.from(await audioFile.arrayBuffer()).toString('base64');
+  if (audioFile.size <= 0) {
+    return NextResponse.json(
+      { error: { message: 'The uploaded audio file is empty.', type: 'invalid_request_error' } },
+      { status: 400 }
+    );
+  }
+  if (audioFile.size > MAX_AUDIO_BYTES) {
+    return NextResponse.json(
+      { error: { message: 'Audio file exceeds the 25 MB limit.', type: 'invalid_request_error' } },
+      { status: 413 }
+    );
+  }
 
-  const plan = resolvePlanId(client.planOverride || client.user.plan || 'free');
   const canUsePaid = planCanUsePaidModels(plan) || (await userHasWalletBalance(client.userId));
   const autoRequested = isAutoModelSlug(requested);
 
@@ -121,17 +161,22 @@ export async function POST(req: NextRequest) {
   // counts characters rather than milliseconds, so the estimate is rough. The
   // provider's own count is what gets recorded when it sends one.
   const estimate = Math.max(1, Math.ceil(audioFile.size / 1000));
-  const { allowed, quota, limit } = await checkQuota(client.userId, plan, estimate);
+  const { allowed, quota, limit } = await checkQuota(client.userId, plan, estimate, {
+    apiKeyId: client.id,
+    keyBudgetTokens: keyBudget,
+  });
   if (!allowed) {
     return NextResponse.json(
       {
         error: {
           message:
-            limit === 'daily'
-              ? "You have used today's token allowance for this plan."
-              : 'Your token allowance is used up.',
+            limit === 'key_budget'
+              ? `This API key has exceeded its monthly token budget (${keyBudget ? keyBudget.toLocaleString() : 'set'} tokens).`
+              : limit === 'daily'
+                ? "You have used today's token allowance for this plan."
+                : 'Your token allowance is used up.',
           type: 'insufficient_quota',
-          code: 'insufficient_quota',
+          code: limit === 'key_budget' ? 'key_budget_exceeded' : 'insufficient_quota',
         },
         usage: { plan: quota.planSlug, remaining_tokens: quota.remainingTokens },
       },
@@ -139,6 +184,9 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  void touchApiKey(client.id);
+  const mediaType = audioFile.type || 'audio/wav';
+  const data = Buffer.from(await audioFile.arrayBuffer()).toString('base64');
   const startedAt = Date.now();
 
   try {

@@ -28,6 +28,17 @@ interface RuleEntry {
 const KNOWN_MODELS: RuleEntry[] = [
   // Anthropic Claude 4 / 3.7 / 3.5 / 3
   {
+    match: /claude[-_.]?opus[-_.]?4/i,
+    contextWindow: 200_000,
+    maxOutputTokens: 32_000,
+    inputPricePerMillion: 15.0,
+    outputPricePerMillion: 75.0,
+    isPaidCommercial: true,
+    capabilities: ['chat', 'vision', 'tools', 'reasoning'],
+    description:
+      'Anthropic Claude Opus 4 flagship intelligence model built for long-horizon coding agents, complex scientific analysis, and deep reasoning across a 200K token context window.',
+  },
+  {
     match: /claude[-_.]?(4|3[-_.]?7|3[-_.]?5)?[-_.]?opus/i,
     contextWindow: 200_000,
     maxOutputTokens: 32_000,
@@ -59,17 +70,6 @@ const KNOWN_MODELS: RuleEntry[] = [
     capabilities: ['chat', 'vision', 'tools', 'reasoning'],
     description:
       'Anthropic Claude Sonnet 4 frontier model delivering state-of-the-art software engineering, autonomous agent workflows, visual understanding, and extended thinking over a 200K token context window.',
-  },
-  {
-    match: /claude[-_.]?opus[-_.]?4/i,
-    contextWindow: 200_000,
-    maxOutputTokens: 32_000,
-    inputPricePerMillion: 15.0,
-    outputPricePerMillion: 75.0,
-    isPaidCommercial: true,
-    capabilities: ['chat', 'vision', 'tools', 'reasoning'],
-    description:
-      'Anthropic Claude Opus 4 flagship intelligence model built for long-horizon coding agents, complex scientific analysis, and deep reasoning across a 200K token context window.',
   },
   {
     match: /claude[-_.]?(3[-_.]?5|3)?[-_.]?sonnet/i,

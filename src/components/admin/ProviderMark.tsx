@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { resolveProviderLogo } from '@/lib/gateway/provider-logos';
 
 interface ProviderMarkProps {
@@ -22,6 +22,10 @@ export function ProviderMark({
 }: ProviderMarkProps) {
   const [failed, setFailed] = useState(false);
   const resolved = resolveProviderLogo(name, displayName, apiUrl, logoUrl);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [resolved.url]);
 
   if (resolved.url && !failed) {
     return (

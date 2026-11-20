@@ -1,10 +1,31 @@
-import { timingSafeEqual } from 'crypto';
+import { createHash, timingSafeEqual } from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { runGlobalHealthProbe } from '@/lib/gateway/health-probe';
 import { syncCatalog } from '@/lib/gateway/catalog';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
+
+interface CronSyncSummary {
+  ok: true;
+  syncedAt: string;
+  durationMs: number;
+  probe: {
+    total: number;
+    healthy: number;
+    degraded: number;
+    down: number;
+  };
+  catalog: {
+    added: number;
+    updated: number;
+    disabled: number;
+    providersTotal: number;
+    providersReachable: number;
+  };
+}
+
+let inFlightSync: Promise<CronSyncSummary> | null = null;
 
 function extractProvidedSecret(req: NextRequest): string | null {
   const auth = req.headers.get('authorization');
@@ -20,10 +41,40 @@ function extractProvidedSecret(req: NextRequest): string | null {
 }
 
 function constantTimeEquals(a: string, b: string): boolean {
-  const bufA = Buffer.from(a, 'utf8');
-  const bufB = Buffer.from(b, 'utf8');
-  if (bufA.length !== bufB.length) return false;
-  return timingSafeEqual(bufA, bufB);
+  const hashA = createHash('sha256').update(a, 'utf8').digest();
+  const hashB = createHash('sha256').update(b, 'utf8').digest();
+  return timingSafeEqual(hashA, hashB);
+}
+
+async function runMaintenanceSync(): Promise<CronSyncSummary> {
+  const startedAt = Date.now();
+  const reports = await runGlobalHealthProbe();
+  const catalogResult = await syncCatalog();
+
+  const healthy = reports.filter((r) => r.status === 'HEALTHY').length;
+  const degraded = reports.filter((r) => r.status === 'DEGRADED').length;
+  const down = reports.filter((r) => r.status === 'DOWN').length;
+  const providersTotal = catalogResult.perProvider.length;
+  const providersReachable = catalogResult.perProvider.filter((p) => p.reachable).length;
+
+  return {
+    ok: true,
+    syncedAt: new Date().toISOString(),
+    durationMs: Date.now() - startedAt,
+    probe: {
+      total: reports.length,
+      healthy,
+      degraded,
+      down,
+    },
+    catalog: {
+      added: catalogResult.added,
+      updated: catalogResult.updated,
+      disabled: catalogResult.disabled,
+      providersTotal,
+      providersReachable,
+    },
+  };
 }
 
 /**
@@ -47,36 +98,16 @@ async function handleCronSync(req: NextRequest) {
     return NextResponse.json({ error: 'Unauthorized.' }, { status: 401 });
   }
 
-  const startedAt = Date.now();
   try {
-    const reports = await runGlobalHealthProbe();
-    const catalogResult = await syncCatalog();
-
-    const healthy = reports.filter((r) => r.status === 'HEALTHY').length;
-    const degraded = reports.filter((r) => r.status === 'DEGRADED').length;
-    const down = reports.filter((r) => r.status === 'DOWN').length;
-    const providersTotal = catalogResult.perProvider.length;
-    const providersReachable = catalogResult.perProvider.filter((p) => p.reachable).length;
-
-    return NextResponse.json({
-      ok: true,
-      syncedAt: new Date().toISOString(),
-      durationMs: Date.now() - startedAt,
-      probe: {
-        total: reports.length,
-        healthy,
-        degraded,
-        down,
-      },
-      catalog: {
-        added: catalogResult.added,
-        updated: catalogResult.updated,
-        disabled: catalogResult.disabled,
-        providersTotal,
-        providersReachable,
-      },
-    });
-  } catch {
+    if (!inFlightSync) {
+      inFlightSync = runMaintenanceSync().finally(() => {
+        inFlightSync = null;
+      });
+    }
+    const summary = await inFlightSync;
+    return NextResponse.json(summary);
+  } catch (err) {
+    console.warn('[Cron] scheduled sync failed:', err instanceof Error ? err.name : 'unknown');
     return NextResponse.json(
       { error: 'Scheduled gateway sync encountered an upstream failure.' },
       { status: 502 }

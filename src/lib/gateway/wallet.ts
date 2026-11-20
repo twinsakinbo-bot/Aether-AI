@@ -1,7 +1,8 @@
-import { createHash } from 'crypto';
+import { createHash, timingSafeEqual } from 'crypto';
 import { prisma } from '@/lib/db/prisma';
 import { invalidateUserUsageCache } from './usage';
 import { linkTelegramChat } from './quests';
+import { SITE_URL } from '@/lib/config/site';
 
 /** 50,000,000 bonus tokens granted when a user verifies their Telegram account. */
 export const TELEGRAM_BONUS_TOKENS = 50_000_000;
@@ -11,6 +12,12 @@ export const REFERRAL_BONUS_TOKENS = 5_000_000;
 
 /** $1.00 (100 cents) = 5,000,000 pay-as-you-go tokens (50,000 tokens per cent). */
 export const TOKENS_PER_CENT = 50_000;
+
+function constantTimeEquals(a: string, b: string): boolean {
+  const hashA = createHash('sha256').update(a).digest();
+  const hashB = createHash('sha256').update(b).digest();
+  return timingSafeEqual(hashA, hashB);
+}
 
 export interface WalletTransactionItem {
   id: string;
@@ -55,7 +62,7 @@ export const TELEGRAM_CHANNEL_USERNAME =
 
 /** Deterministic Telegram verification token for the user's account. */
 export function buildTelegramVerificationCode(userId: string): string {
-  const secret = 'aether-tg-verify-v1';
+  const secret = (process.env.TELEGRAM_VERIFY_SECRET || 'aether-tg-verify-v1').trim();
   const digest = createHash('sha256').update(`${secret}:${userId}`).digest('hex').slice(0, 6).toUpperCase();
   return `TG-${digest}`;
 }
@@ -146,7 +153,7 @@ export async function topUpWallet(
   const configuredSecret = process.env.WALLET_TOPUP_SECRET?.trim();
   const providedVoucher = reference?.trim();
 
-  if (!configuredSecret || !providedVoucher || providedVoucher !== configuredSecret) {
+  if (!configuredSecret || !providedVoucher || !constantTimeEquals(providedVoucher, configuredSecret)) {
     throw new Error(
       'Card payments are currently closed. Use Telegram Verification (+50M tokens) or Referrals (+5M tokens) to earn free tokens, or contact @Aether_AI_Gateway_Bot for a verified top-up voucher.'
     );
@@ -158,7 +165,6 @@ export async function topUpWallet(
   }
 
   await ensureUserWalletRecord(userId);
-  // Flash Deal: $3.00 (300 cents) grants 30,000,000 tokens (2x standard rate) + metered model access!
   const tokensGranted = cents === 300 ? 30_000_000 : cents * TOKENS_PER_CENT;
   const ref = `voucher_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
   const dollars = (cents / 100).toFixed(2);
@@ -188,7 +194,6 @@ export async function topUpWallet(
   ]);
 
   invalidateUserUsageCache(userId);
-  invalidateUserUsageCache(userId);
   return getWalletState(userId);
 }
 
@@ -216,8 +221,8 @@ export function extractReferralCode(rawInput: string): string {
  */
 export async function redeemReferralCode(userId: string, rawCode: string): Promise<WalletState> {
   const code = extractReferralCode(rawCode);
-  if (!code) {
-    throw new Error('Please enter a referral code.');
+  if (!code || !/^AETHER-[A-F0-9]{6}$/i.test(code)) {
+    throw new Error('Enter a valid referral code (e.g. AETHER-XXXXXX).');
   }
 
   const user = await ensureUserWalletRecord(userId);
@@ -233,17 +238,15 @@ export async function redeemReferralCode(userId: string, rawCode: string): Promi
     where: { referralCode: { equals: code, mode: 'insensitive' } },
   });
 
-  // Backfill lookup: if the referrer has not visited /dashboard/wallet yet,
-  // their deterministic code `buildReferralCode(u.id)` may not be saved to `referralCode` column yet.
+  // Bounded backfill lookup only for users without referralCode populated yet.
   if (!referrer) {
     const candidates = await prisma.user.findMany({
-      where: { NOT: { id: userId } },
-      select: { id: true, name: true, referralCode: true },
+      where: { referralCode: null, NOT: { id: userId } },
+      select: { id: true },
+      take: 2000,
     });
     const matched = candidates.find(
-      (candidate) =>
-        (candidate.referralCode && candidate.referralCode.toUpperCase() === code) ||
-        buildReferralCode(candidate.id).toUpperCase() === code
+      (candidate) => buildReferralCode(candidate.id).toUpperCase() === code
     );
     if (matched) {
       referrer = await prisma.user.update({
@@ -257,21 +260,29 @@ export async function redeemReferralCode(userId: string, rawCode: string): Promi
     throw new Error('Referral code not found. Double-check the code and try again.');
   }
 
-  await prisma.$transaction([
-    prisma.user.update({
-      where: { id: userId },
+  // Prevent mutual referral loops (A refers B, B refers A).
+  if (referrer.referredById === userId) {
+    throw new Error('Mutual referrals between the same two accounts are not permitted.');
+  }
+
+  const referrerId = referrer.id;
+  const redeemed = await prisma.$transaction(async (tx) => {
+    const claimed = await tx.user.updateMany({
+      where: { id: userId, referredById: null },
       data: {
-        referredById: referrer.id,
+        referredById: referrerId,
         bonusTokens: { increment: REFERRAL_BONUS_TOKENS },
       },
-    }),
-    prisma.user.update({
-      where: { id: referrer.id },
+    });
+    if (claimed.count === 0) return false;
+
+    await tx.user.update({
+      where: { id: referrerId },
       data: {
         bonusTokens: { increment: REFERRAL_BONUS_TOKENS },
       },
-    }),
-    prisma.walletTransaction.create({
+    });
+    await tx.walletTransaction.create({
       data: {
         userId,
         type: 'REFERRAL_BONUS',
@@ -280,86 +291,48 @@ export async function redeemReferralCode(userId: string, rawCode: string): Promi
         description: `Redeemed referral code ${code} (+5M bonus tokens)`,
         reference: `ref_redeem_${userId}`,
       },
-    }),
-    prisma.walletTransaction.create({
+    });
+    await tx.walletTransaction.create({
       data: {
-        userId: referrer.id,
+        userId: referrerId,
         type: 'REFERRAL_BONUS',
         amountCents: 0,
         tokensGranted: REFERRAL_BONUS_TOKENS,
         description: `Referral reward from ${user.name || 'a new developer'} (+5M bonus tokens)`,
-        reference: `ref_reward_${referrer.id}_${userId}`,
+        reference: `ref_reward_${referrerId}_${userId}`,
       },
-    }),
-  ]);
+    });
+    return true;
+  });
+
+  if (!redeemed) {
+    throw new Error('You have already redeemed a referral code on this account.');
+  }
 
   invalidateUserUsageCache(userId);
-  invalidateUserUsageCache(referrer.id);
-  invalidateUserUsageCache(userId);
+  invalidateUserUsageCache(referrerId);
   return getWalletState(userId);
 }
 
 /**
- * Verifies a user's Telegram membership/handle and grants 50,000,000 bonus tokens
- * once per account and once per unique Telegram username.
+ * Checks whether Telegram verification has been completed via the official bot webhook.
+ * Self-service crediting from the browser is disabled so rewards can only be granted
+ * after the bot verifies channel membership and chat ownership.
  */
 export async function verifyTelegramReward(
   userId: string,
-  rawHandle: string,
-  verificationCode: string
+  _rawHandle: string,
+  _verificationCode: string
 ): Promise<WalletState> {
   const user = await ensureUserWalletRecord(userId);
   if (user.telegramVerifiedAt) {
     return getWalletState(userId);
   }
 
-  const handle = normalizeTelegramHandle(rawHandle);
-  if (!handle || !/^@[a-z0-9_]{3,32}$/i.test(handle)) {
-    throw new Error('Enter a valid Telegram username (e.g. @yourhandle).');
-  }
-
   const expectedCode = buildTelegramVerificationCode(userId);
-  const cleanedCode = verificationCode.trim().replace(/^\/verify\s+/i, '').replace(/^\/start\s+/i, '').trim().toUpperCase();
-  if (cleanedCode !== expectedCode) {
-    throw new Error(`Invalid verification code. Copy your code (${expectedCode}) and send it to @Aether_AI_Gateway_Bot.`);
-  }
-
-  const handleTaken = await prisma.user.findFirst({
-    where: {
-      telegramUsername: { equals: handle, mode: 'insensitive' },
-      NOT: { id: userId },
-    },
-  });
-
-  if (handleTaken) {
-    throw new Error(
-      'That Telegram account is already linked to a different Aether account. One Telegram can be linked to one account.'
-    );
-  }
-
-  await prisma.$transaction([
-    prisma.user.update({
-      where: { id: userId },
-      data: {
-        telegramUsername: handle,
-        telegramVerifiedAt: new Date(),
-        bonusTokens: { increment: TELEGRAM_BONUS_TOKENS },
-      },
-    }),
-    prisma.walletTransaction.create({
-      data: {
-        userId,
-        type: 'TELEGRAM_BONUS',
-        amountCents: 0,
-        tokensGranted: TELEGRAM_BONUS_TOKENS,
-        description: `Telegram verification bonus for ${handle} (+50M free-tier tokens)`,
-        reference: `tg_bonus_${userId}`,
-      },
-    }),
-  ]);
-
-  invalidateUserUsageCache(userId);
-  return getWalletState(userId);
+  throw new Error(
+    `Send your verification code (${expectedCode}) directly to @${TELEGRAM_BOT_USERNAME} on Telegram after joining ${TELEGRAM_CHANNEL_USERNAME}. Your +50M bonus activates automatically once the bot verifies your account.`
+  );
 }
 
 /**
@@ -371,12 +344,13 @@ export async function verifyTelegramByBotWebhook(input: {
   telegramUserId: number | string;
   telegramUsername?: string | null;
   firstName?: string | null;
-}): Promise<{ ok: boolean; alreadyVerified?: boolean; message: string }> {
+}): Promise<{ ok: boolean; userId?: string; alreadyVerified?: boolean; message: string }> {
   const normalizedCode = input.code.trim().toUpperCase();
+  const walletUrl = `${SITE_URL.replace(/\/$/, '')}/dashboard/wallet`;
   if (!/^TG-[A-F0-9]{6}$/.test(normalizedCode)) {
     return {
       ok: false,
-      message: '❌ Invalid verification code format. Copy your TG-XXXXXX code from https://obasi-ai.vercel.app/dashboard/wallet and send `/verify TG-XXXXXX`.',
+      message: `❌ Invalid verification code format. Copy your TG-XXXXXX code from ${walletUrl} and send \`/verify TG-XXXXXX\`.`,
     };
   }
 
@@ -386,8 +360,10 @@ export async function verifyTelegramByBotWebhook(input: {
       name: true,
       email: true,
       telegramUsername: true,
+      telegramChatId: true,
       telegramVerifiedAt: true,
     },
+    take: 5000,
   });
 
   let matchedUser = allUsers.find(
@@ -398,7 +374,7 @@ export async function verifyTelegramByBotWebhook(input: {
   if (!matchedUser) {
     try {
       const authRows = await prisma.$queryRawUnsafe<Array<{ id: string; email: string | null }>>(
-        'SELECT id, email FROM auth.users'
+        'SELECT id, email FROM auth.users LIMIT 5000'
       );
       const authMatch = authRows.find(
         (u) => buildTelegramVerificationCode(u.id).toUpperCase() === normalizedCode
@@ -410,6 +386,7 @@ export async function verifyTelegramByBotWebhook(input: {
           name: created.name,
           email: created.email,
           telegramUsername: created.telegramUsername,
+          telegramChatId: created.telegramChatId,
           telegramVerifiedAt: created.telegramVerifiedAt,
         };
       }
@@ -421,22 +398,21 @@ export async function verifyTelegramByBotWebhook(input: {
   if (!matchedUser) {
     return {
       ok: false,
-      message: `❌ Could not find an Aether account matching code \`${normalizedCode}\`. Make sure you are signed in at https://obasi-ai.vercel.app/dashboard/wallet and copy your exact code.`,
+      message: `❌ Could not find an Aether account matching code \`${normalizedCode}\`. Make sure you are signed in at ${walletUrl} and copy your exact code.`,
     };
   }
 
+  const telegramChatId = String(input.telegramUserId);
+
   if (matchedUser.telegramVerifiedAt) {
-    // Already verified, but the bot still needs to remember which chat this
-    // account lives in, otherwise it cannot find the account to issue quest
-    // rewards later. Record the chat id without granting the bonus twice.
     try {
-      await linkTelegramChat(matchedUser.id, String(input.telegramUserId));
+      await linkTelegramChat(matchedUser.id, telegramChatId);
     } catch {
-      // The chat may already belong to another account; the verification
-      // itself still stands.
+      // Chat may belong to another account; existing verification still stands.
     }
     return {
       ok: true,
+      userId: matchedUser.id,
       alreadyVerified: true,
       message: `✅ Your Aether account is already verified (${matchedUser.telegramUsername || 'Telegram linked'}) and your +50,000,000 bonus tokens are active!`,
     };
@@ -444,53 +420,81 @@ export async function verifyTelegramByBotWebhook(input: {
 
   const handle = input.telegramUsername
     ? normalizeTelegramHandle(input.telegramUsername)
-    : `@tg_${input.telegramUserId}`;
+    : `@tg_${telegramChatId}`;
 
-  const handleTaken = await prisma.user.findFirst({
-    where: {
-      telegramUsername: { equals: handle, mode: 'insensitive' },
-      NOT: { id: matchedUser.id },
-    },
-  });
+  // Check both telegramChatId and telegramUsername uniqueness so changing a
+  // username on Telegram cannot be used to claim +50M tokens across accounts.
+  const [chatTaken, handleTaken] = await Promise.all([
+    prisma.user.findFirst({
+      where: {
+        telegramChatId,
+        NOT: { id: matchedUser.id },
+      },
+      select: { id: true },
+    }),
+    prisma.user.findFirst({
+      where: {
+        telegramUsername: { equals: handle, mode: 'insensitive' },
+        NOT: { id: matchedUser.id },
+      },
+      select: { id: true },
+    }),
+  ]);
 
-  if (handleTaken) {
+  if (chatTaken || handleTaken) {
     return {
       ok: false,
       message: `❌ This Telegram account (${handle}) has already been used to verify another Aether account.`,
     };
   }
 
-  await prisma.$transaction([
-    prisma.user.update({
-      where: { id: matchedUser.id },
+  const matchedUserId = matchedUser.id;
+  const credited = await prisma.$transaction(async (tx) => {
+    const claimed = await tx.user.updateMany({
+      where: { id: matchedUserId, telegramVerifiedAt: null },
       data: {
         telegramUsername: handle,
+        telegramChatId,
         telegramVerifiedAt: new Date(),
         bonusTokens: { increment: TELEGRAM_BONUS_TOKENS },
       },
-    }),
-    prisma.walletTransaction.create({
+    });
+    if (claimed.count === 0) return false;
+
+    await tx.walletTransaction.create({
       data: {
-        userId: matchedUser.id,
+        userId: matchedUserId,
         type: 'TELEGRAM_BONUS',
         amountCents: 0,
         tokensGranted: TELEGRAM_BONUS_TOKENS,
-        description: `Telegram verification bonus for ${handle} via @Aether_AI_Gateway_Bot (+50M free-tier tokens)`,
-        reference: `tg_bonus_${matchedUser.id}`,
+        description: `Telegram verification bonus for ${handle} via @${TELEGRAM_BOT_USERNAME} (+50M free-tier tokens)`,
+        reference: `tg_bonus_${matchedUserId}`,
       },
-    }),
-  ]);
+    });
+    return true;
+  });
 
-  invalidateUserUsageCache(matchedUser.id);
+  if (!credited) {
+    return {
+      ok: true,
+      userId: matchedUserId,
+      alreadyVerified: true,
+      message: `✅ Your Aether account is already verified and your +50,000,000 bonus tokens are active!`,
+    };
+  }
+
+  invalidateUserUsageCache(matchedUserId);
 
   return {
     ok: true,
-    message: `✅ Verified! Your Telegram account (${handle}) is now linked to Aether AI Gateway.\n\n🎁 +50,000,000 bonus tokens have been added to your usage allowance!\n\n👉 Return to your dashboard: https://obasi-ai.vercel.app/dashboard/wallet`,
+    userId: matchedUserId,
+    message: `✅ Verified! Your Telegram account (${handle}) is now linked to Aether AI Gateway.\n\n🎁 +50,000,000 bonus tokens have been added to your usage allowance!\n\n👉 Return to your dashboard: ${walletUrl}`,
   };
 }
 
-export const NOWPAYMENTS_API_KEY =
-  process.env.NOWPAYMENTS_API_KEY || 'K5MAMMZ-ZGGMR20-PR428V0-FVGXN9M';
+export function walletNowPaymentsApiKey(): string {
+  return (process.env.NOWPAYMENTS_API_KEY || '').trim();
+}
 
 /**
  * Creates a NOWPayments hosted checkout invoice for a user to top up their wallet with crypto.
@@ -505,18 +509,19 @@ export async function createCryptoTopupInvoice(
     throw new Error('Top-up amount must be between $1.00 and $1,000.00.');
   }
 
-  const base = (
-    originUrl ||
-    process.env.NEXT_PUBLIC_SITE_URL ||
-    'https://obasi-ai.vercel.app'
-  ).replace(/\/$/, '');
+  const apiKey = walletNowPaymentsApiKey();
+  if (!apiKey) {
+    throw new Error('Crypto top-ups are not configured on this deployment.');
+  }
+
+  const base = (originUrl || SITE_URL).replace(/\/$/, '');
 
   const orderId = `aether_${userId.slice(0, 8)}_${Date.now()}`;
   const response = await fetch('https://api.nowpayments.io/v1/invoice', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      'x-api-key': NOWPAYMENTS_API_KEY,
+      'x-api-key': apiKey,
     },
     body: JSON.stringify({
       price_amount: amount,
@@ -530,13 +535,14 @@ export async function createCryptoTopupInvoice(
   });
 
   if (!response.ok) {
-    const errorText = await response.text();
-    throw new Error(`Failed to create crypto invoice: ${errorText}`);
+    const errorText = await response.text().catch(() => '');
+    console.error('[Wallet] NOWPayments invoice error:', response.status, errorText.slice(0, 300));
+    throw new Error('Failed to create crypto invoice. Please try again.');
   }
 
   const data = (await response.json()) as { invoice_url?: string; id?: string | number };
   if (!data.invoice_url) {
-    throw new Error('NOWPayments did not return an invoice URL.');
+    throw new Error('Payment provider did not return an invoice URL.');
   }
 
   return {
@@ -554,49 +560,66 @@ export async function processCryptoPaymentWebhook(payload: Record<string, unknow
   amountCents?: number;
 }> {
   const status = String(payload.payment_status || '').toLowerCase();
-  const paymentId = String(payload.payment_id || payload.invoice_id || '');
+  const paymentId = String(payload.payment_id || payload.invoice_id || '').trim();
   const orderDescription = String(payload.order_description || '');
-  const orderId = String(payload.order_id || '');
+  const orderId = String(payload.order_id || '').trim();
 
   // Only credit on terminal success states: 'finished' or 'confirmed'
   if (status !== 'finished' && status !== 'confirmed') {
     return { credited: false };
   }
 
-  // Extract userId from order_description or order_id
+  if (
+    typeof payload.price_currency === 'string' &&
+    payload.price_currency.trim() &&
+    payload.price_currency.trim().toLowerCase() !== 'usd'
+  ) {
+    return { credited: false };
+  }
+
+  const priceAmount = Number(payload.price_amount);
+  const cents = Math.round(priceAmount * 100);
+  if (!Number.isFinite(priceAmount) || cents < 100 || cents > 100_000) {
+    console.warn('[NOWPayments Webhook] Rejected invalid price_amount:', payload.price_amount);
+    return { credited: false };
+  }
+
+  // Extract userId from order_description or strict 8-char order_id prefix
   let userId = '';
-  const descMatch = orderDescription.match(/-\s*([a-f0-9-]+)$/i);
+  const descMatch = orderDescription.match(/-\s*([a-f0-9-]{8,64})$/i);
   if (descMatch) {
     userId = descMatch[1].trim();
   }
 
   if (!userId && orderId.startsWith('aether_')) {
     const prefix = orderId.replace(/^aether_/, '').split('_')[0];
-    const userMatch = await prisma.user.findFirst({
-      where: {
-        id: { startsWith: prefix },
-      },
-      select: { id: true },
-    });
-    if (userMatch) userId = userMatch.id;
+    if (prefix && /^[a-f0-9-]{8,}$/i.test(prefix)) {
+      const userMatch = await prisma.user.findFirst({
+        where: { id: { startsWith: prefix } },
+        select: { id: true },
+      });
+      if (userMatch) userId = userMatch.id;
+    }
   }
 
   if (!userId) {
-    console.error('[NOWPayments Webhook] Could not match userId for order:', orderId, orderDescription);
+    console.error('[NOWPayments Webhook] Could not match userId for order:', orderId);
     return { credited: false };
   }
 
-  // Idempotency: verify this payment has not already been credited
-  const refKey = `crypto_${paymentId || orderId}`;
+  // Deterministic order-level idempotency key so alternating payment_id / invoice_id
+  // deliveries for the same order cannot double-credit the wallet.
+  const refKey = orderId ? `crypto_order_${orderId}` : `crypto_${paymentId}`;
+  const legacyRefKey = paymentId ? `crypto_${paymentId}` : null;
   const existing = await prisma.walletTransaction.findFirst({
-    where: { reference: refKey },
+    where: {
+      reference: legacyRefKey ? { in: [refKey, legacyRefKey] } : refKey,
+    },
   });
   if (existing) {
     return { credited: true, userId, amountCents: existing.amountCents };
   }
 
-  const priceAmount = Number(payload.price_amount) || 0;
-  const cents = Math.max(100, Math.round(priceAmount * 100));
   const tokensGranted = cents === 300 ? 30_000_000 : cents * TOKENS_PER_CENT;
   const dollars = (cents / 100).toFixed(2);
   const payCurrency = String(payload.pay_currency || 'crypto').toUpperCase();

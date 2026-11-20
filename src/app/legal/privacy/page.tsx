@@ -170,7 +170,7 @@ const SECTIONS: { title: string; body: React.ReactNode }[] = [
     ),
   },
   {
-    title: '9. Children&apos;s privacy',
+    title: "9. Children's privacy",
     body: (
       <>
         <p>

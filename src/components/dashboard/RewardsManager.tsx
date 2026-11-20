@@ -72,13 +72,33 @@ export function RewardsManager() {
     setLoading(true);
     setError(null);
 
-    fetch('/api/wallet', {
-      headers: { Authorization: `Bearer ${token}` },
-      cache: 'no-store',
-    })
-      .then((res) => res.json())
-      .then(async (payload) => {
+    Promise.all([
+      fetch('/api/wallet', {
+        headers: { Authorization: `Bearer ${token}` },
+        cache: 'no-store',
+      }).then((res) => res.json()),
+      fetch('/api/quests', {
+        headers: { Authorization: `Bearer ${token}` },
+        cache: 'no-store',
+      })
+        .then((res) => (res.ok ? res.json() : null))
+        .catch(() => null),
+    ])
+      .then(async ([payload, questsPayload]) => {
         if (cancelled) return;
+        if (questsPayload?.data && typeof questsPayload.data.dailyCheckedInToday === 'boolean') {
+          setDailyClaimed(questsPayload.data.dailyCheckedInToday);
+          try {
+            const today = new Date().toISOString().slice(0, 10);
+            if (questsPayload.data.dailyCheckedInToday) {
+              localStorage.setItem('aether.daily_claim_date', today);
+            } else {
+              localStorage.removeItem('aether.daily_claim_date');
+            }
+          } catch {
+            // Ignore storage errors
+          }
+        }
         if (payload?.data) {
           setState(payload.data);
           setVerificationCode(payload.data.telegramVerificationCode || '');
@@ -128,14 +148,16 @@ export function RewardsManager() {
   // Poll wallet state while unverified so Telegram bot action updates automatically
   useEffect(() => {
     if (!token || !state || state.telegramVerified) return;
+    let cancelled = false;
     const interval = setInterval(async () => {
       try {
         const res = await fetch('/api/wallet', {
           headers: { Authorization: `Bearer ${token}` },
           cache: 'no-store',
         });
+        if (cancelled) return;
         const payload = await res.json();
-        if (payload?.data?.telegramVerified) {
+        if (!cancelled && payload?.data?.telegramVerified) {
           setState(payload.data);
           setSuccess(
             'Telegram verified via @Aether_AI_Gateway_Bot. +50,000,000 bonus tokens unlocked on your account.'
@@ -145,7 +167,10 @@ export function RewardsManager() {
         // Transient poll error
       }
     }, 5000);
-    return () => clearInterval(interval);
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+    };
   }, [token, state]);
 
   const copyText = (key: string, value: string) => {
@@ -275,8 +300,17 @@ export function RewardsManager() {
         // Ignore
       }
       const tokens = payload?.data?.tokens;
+      const unredeemedCode =
+        typeof payload?.data?.code === 'object' && payload?.data?.code?.code
+          ? String(payload.data.code.code)
+          : null;
       if (payload?.data?.alreadyClaimed) {
         setDailyClaimed(true);
+      } else if (unredeemedCode && typeof tokens !== 'number') {
+        setRedeemInput(unredeemedCode);
+        setSuccess(
+          `Daily bonus code issued (${unredeemedCode}). Click "Redeem code" to credit it to your balance.`
+        );
       } else {
         setSuccess(
           `Daily bonus claimed. ${(tokens ?? 0).toLocaleString()} tokens added to your balance.`

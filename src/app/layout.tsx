@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from 'next';
 import localFont from 'next/font/local';
 import './globals.css';
 import { ThemeProvider } from '@/components/theme/ThemeProvider';
+import { BuildGuard } from '@/components/gateway/BuildGuard';
 import { SITE_URL } from '@/lib/config/site';
 
 const geistSans = localFont({
@@ -98,7 +99,10 @@ export default function RootLayout({
         <script dangerouslySetInnerHTML={{ __html: themeInit }} />
       </head>
       <body className="antialiased">
-        <ThemeProvider>{children}</ThemeProvider>
+        <ThemeProvider>
+          <BuildGuard />
+          {children}
+        </ThemeProvider>
       </body>
     </html>
   );

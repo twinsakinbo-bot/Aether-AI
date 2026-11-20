@@ -10,10 +10,11 @@ import {
   ResolvedModel,
 } from '@/lib/gateway/router';
 import { checkQuota, estimateRequestTokens, planCanUsePaidModels, rateLimitsFor, recordRequest, userHasWalletBalance } from '@/lib/gateway/usage';
-import { touchApiKey } from '@/lib/gateway/keys';
+import { touchApiKey, parsePlanOverride } from '@/lib/gateway/keys';
 import { resolvePlanId } from '@/lib/billing/plans';
-import { getClientIp, checkRateLimit } from '@/lib/security/rate-limiter';
+import { checkRateLimit } from '@/lib/security/rate-limiter';
 import { Message } from '@/lib/ai/types';
+import { toOpenAIToolChoice } from '@/lib/ai/tool-schema';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -53,10 +54,10 @@ interface AnthropicMessage {
 }
 
 interface MessagesRequestBody {
-  model?: string;
-  messages?: AnthropicMessage[];
-  system?: string | Array<{ type: 'text'; text: string }>;
-  max_tokens?: number;
+  model?: unknown;
+  messages?: unknown;
+  system?: string | Array<{ type: 'text'; text?: string }>;
+  max_tokens?: unknown;
   temperature?: number;
   top_p?: number;
   stop_sequences?: string[];
@@ -76,20 +77,39 @@ function errorResponse(message: string, status: number, type = 'invalid_request_
 
 /** Translates Anthropic content blocks into the gateway's message shape. */
 function normaliseMessages(
-  messages: AnthropicMessage[],
+  rawMessages: unknown[],
   system: MessagesRequestBody['system']
-): { messages: Message[]; images: string[] } {
+): { messages: Message[]; images: string[] } | null {
   const images: string[] = [];
   const out: Message[] = [];
 
-  if (system) {
-    const text = typeof system === 'string'
-      ? system
-      : system.map((block) => block.text).join('\n');
-    if (text.trim()) out.push({ role: 'system', content: text });
+  if (system !== undefined && system !== null) {
+    if (typeof system === 'string') {
+      if (system.trim()) out.push({ role: 'system', content: system });
+    } else if (Array.isArray(system)) {
+      const text = system
+        .map((block) =>
+          block && typeof block === 'object' && typeof (block as { text?: unknown }).text === 'string'
+            ? (block as { text: string }).text
+            : ''
+        )
+        .filter(Boolean)
+        .join('\n');
+      if (text.trim()) out.push({ role: 'system', content: text });
+    } else {
+      return null;
+    }
   }
 
-  for (const message of messages) {
+  for (const item of rawMessages) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      return null;
+    }
+    const message = item as AnthropicMessage;
+    if (message.role !== 'user' && message.role !== 'assistant') {
+      return null;
+    }
+
     if (typeof message.content === 'string') {
       out.push({ role: message.role, content: message.content });
       continue;
@@ -101,31 +121,43 @@ function normaliseMessages(
       const toolResults: Array<{ tool_call_id: string; content: string }> = [];
 
       for (const block of message.content) {
+        if (!block || typeof block !== 'object') continue;
         if (block.type === 'text' && typeof block.text === 'string') {
           textParts.push(block.text);
-        } else if (block.type === 'image' && block.source) {
-          if (block.source.type === 'base64' && block.source.data) {
-            images.push(`data:${block.source.media_type};base64,${block.source.data}`);
+        } else if (block.type === 'image' && block.source && typeof block.source === 'object') {
+          if (block.source.type === 'base64' && typeof block.source.data === 'string' && block.source.data) {
+            const mediaType = typeof block.source.media_type === 'string' && block.source.media_type
+              ? block.source.media_type
+              : 'image/png';
+            images.push(`data:${mediaType};base64,${block.source.data}`);
             textParts.push('[image attached]');
-          } else if (block.source.type === 'url' && block.source.url) {
+          } else if (block.source.type === 'url' && typeof block.source.url === 'string' && block.source.url) {
             images.push(block.source.url);
             textParts.push('[image attached]');
           }
-        } else if (block.type === 'tool_use' && block.name) {
+        } else if (block.type === 'tool_use' && typeof block.name === 'string' && block.name.trim()) {
           toolCalls.push({
-            id: block.id || `toolu_${crypto.randomUUID().slice(0, 8)}`,
+            id:
+              typeof block.id === 'string' && block.id.trim()
+                ? block.id
+                : `toolu_${crypto.randomUUID().slice(0, 8)}`,
             type: 'function',
             function: {
-              name: block.name,
-              arguments: JSON.stringify(block.input || {}),
+              name: block.name.trim(),
+              arguments: JSON.stringify(
+                block.input && typeof block.input === 'object' ? block.input : {}
+              ),
             },
           });
-        } else if (block.type === 'tool_result' && block.tool_use_id) {
+        } else if (block.type === 'tool_result' && typeof block.tool_use_id === 'string' && block.tool_use_id) {
           const resultText =
             typeof block.content === 'string'
               ? block.content
               : Array.isArray(block.content)
-                ? block.content.map((b) => b.text || '').join('\n')
+                ? block.content
+                    .map((b) => (b && typeof b === 'object' && typeof b.text === 'string' ? b.text : ''))
+                    .filter(Boolean)
+                    .join('\n')
                 : '';
           toolResults.push({ tool_call_id: block.tool_use_id, content: resultText });
         }
@@ -170,9 +202,6 @@ function stopReason(finishReason: string | undefined): string {
 }
 
 export async function POST(req: NextRequest) {
-  const clientIp = getClientIp(req as unknown as Parameters<typeof getClientIp>[0]);
-  void clientIp;
-
   const client = await authenticateGatewayClient(req);
   if (!client) {
     return errorResponse(
@@ -182,10 +211,11 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const plan = resolvePlanId(client.planOverride || client.user.plan || 'free');
+  const { planSlug: overridePlan, budgetTokens: keyBudget } = parsePlanOverride(client.planOverride);
+  const plan = resolvePlanId(overridePlan || client.user.plan || 'free');
 
   const limits = await rateLimitsFor(plan);
-  const rateKey = `messages:${client.id}`;
+  const rateKey = `gateway:${client.userId}`;
   const rateLimit = checkRateLimit(rateKey, limits.requestsPerMinute, 60_000);
 
   if (!rateLimit.allowed) {
@@ -211,24 +241,41 @@ export async function POST(req: NextRequest) {
 
   let body: MessagesRequestBody;
   try {
-    body = (await req.json()) as MessagesRequestBody;
+    const raw: unknown = await req.json();
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      return errorResponse('The request body must be a JSON object.', 400);
+    }
+    body = raw as MessagesRequestBody;
   } catch {
     return errorResponse('The request body is not valid JSON.', 400);
   }
 
-  if (!body.max_tokens || typeof body.max_tokens !== 'number') {
-    return errorResponse('`max_tokens` is required and must be a number.', 400);
+  if (body.model !== undefined && typeof body.model !== 'string') {
+    return errorResponse('`model` must be a string when provided.', 400);
+  }
+
+  if (
+    typeof body.max_tokens !== 'number' ||
+    !Number.isFinite(body.max_tokens) ||
+    !Number.isInteger(body.max_tokens) ||
+    body.max_tokens < 1
+  ) {
+    return errorResponse('`max_tokens` is required and must be a positive integer.', 400);
   }
 
   if (!body.messages || !Array.isArray(body.messages) || body.messages.length === 0) {
     return errorResponse('`messages` is required and must contain at least one message.', 400);
   }
 
-  const { messages, images } = normaliseMessages(body.messages, body.system);
+  const normalised = normaliseMessages(body.messages, body.system);
+  if (!normalised) {
+    return errorResponse('`messages` and `system` must match the Anthropic Messages schema.', 400);
+  }
+  const { messages, images } = normalised;
 
   // Resolve the model. `auto` is supported here as well, because a client
   // that speaks Anthropic's format should not lose the gateway's routing.
-  const requested = (body.model || 'auto').trim();
+  const requested = (typeof body.model === 'string' && body.model.trim() ? body.model : 'auto').trim();
   const isAuto = isAutoModelSlug(requested);
   const needsTools = Array.isArray(body.tools) && body.tools.length > 0;
   const wantsReasoning = Boolean(body.thinking);
@@ -292,34 +339,47 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const estimate = estimateRequestTokens(body.messages as Array<{ content?: unknown }>);
-  const { allowed, quota, limit } = await checkQuota(client.userId, plan, estimate);
+  const estimateInput: Array<{ content?: unknown }> = [
+    ...(body.system ? [{ content: body.system }] : []),
+    ...(body.messages as Array<{ content?: unknown }>),
+  ];
+  const estimate = estimateRequestTokens(estimateInput);
+  const { allowed, limit } = await checkQuota(client.userId, plan, estimate, {
+    apiKeyId: client.id,
+    keyBudgetTokens: keyBudget,
+  });
 
   if (!allowed) {
     const message =
-      limit === 'daily'
-        ? "You have used today's token allowance for this plan. It resets at midnight UTC."
-        : limit === 'signup'
-          ? 'You have used the tokens your account was given when you signed up. Choose a plan to keep going.'
-          : 'Your monthly token allowance for this plan is used up.';
+      limit === 'key_budget'
+        ? `This API key has exceeded its monthly token budget (${keyBudget ? keyBudget.toLocaleString() : 'set'} tokens). Adjust or create a new key.`
+        : limit === 'daily'
+          ? "You have used today's token allowance for this plan. It resets at midnight UTC."
+          : limit === 'signup'
+            ? 'You have used the tokens your account was given when you signed up. Choose a plan to keep going.'
+            : 'Your monthly token allowance for this plan is used up.';
 
     return NextResponse.json(
       {
         type: 'error',
-        error: { type: 'insufficient_quota', message },
+        error: {
+          type: limit === 'key_budget' ? 'key_budget_exceeded' : 'insufficient_quota',
+          message,
+        },
       },
       { status: 402 }
     );
   }
 
   const options = {
-    temperature: typeof body.temperature === 'number' ? body.temperature : undefined,
-    topP: typeof body.top_p === 'number' ? body.top_p : undefined,
+    temperature: typeof body.temperature === 'number' && Number.isFinite(body.temperature) ? body.temperature : undefined,
+    topP: typeof body.top_p === 'number' && Number.isFinite(body.top_p) ? body.top_p : undefined,
     stop: Array.isArray(body.stop_sequences) ? body.stop_sequences : undefined,
     maxTokens: body.max_tokens,
     images: images.length > 0 ? images : undefined,
     tools: Array.isArray(body.tools) ? (body.tools as never[]) : undefined,
-    toolChoice: body.tool_choice,
+    toolChoice: toOpenAIToolChoice(body.tool_choice),
+    signal: req.signal,
     allowSubstitute: isAuto,
     prefersFree: !canUsePaid,
     wantsReasoning,
@@ -336,6 +396,7 @@ export async function POST(req: NextRequest) {
       options,
       estimate,
       substituted,
+      wantsReasoning,
     });
   }
 
@@ -374,7 +435,10 @@ export async function POST(req: NextRequest) {
       for (const tc of outcome.response.toolCalls) {
         let parsedInput: Record<string, unknown> = {};
         try {
-          parsedInput = JSON.parse(tc.arguments || '{}');
+          const parsed: unknown = JSON.parse(tc.arguments || '{}');
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+            parsedInput = parsed as Record<string, unknown>;
+          }
         } catch {
           parsedInput = {};
         }
@@ -416,6 +480,10 @@ export async function POST(req: NextRequest) {
   } catch (err: unknown) {
     const error = err as Error & { statusCode?: number };
     const latencyMs = Date.now() - startedAt;
+    const status =
+      typeof error.statusCode === 'number' && error.statusCode >= 400 && error.statusCode < 600
+        ? error.statusCode
+        : 502;
 
     await recordRequest({
       userId: client.userId,
@@ -424,15 +492,11 @@ export async function POST(req: NextRequest) {
       provider: model.providerName,
       upstreamModel: model.upstreamModel,
       status: 'FAILURE',
-      statusCode: 502,
+      statusCode: status,
       latencyMs,
       errorMessage: error.message,
       endpoint: '/api/v1/messages',
     });
-
-    const status = typeof error.statusCode === 'number' && error.statusCode >= 400 && error.statusCode < 600
-      ? error.statusCode
-      : 502;
 
     return errorResponse(
       `Model "${model.slug}" returned an error (HTTP ${status}) and could not complete the request.`,
@@ -449,6 +513,7 @@ function streamAnthropicMessages({
   options,
   estimate,
   substituted,
+  wantsReasoning,
 }: {
   client: { id: string; userId: string };
   model: ResolvedModel;
@@ -456,6 +521,7 @@ function streamAnthropicMessages({
   options: Record<string, unknown>;
   estimate: number;
   substituted: boolean;
+  wantsReasoning: boolean;
 }) {
   const encoder = new TextEncoder();
   const startedAt = Date.now();
@@ -501,9 +567,41 @@ function streamAnthropicMessages({
         });
       };
 
-      let textBlockStarted = false;
-      let blockIndex = 0;
-      const startedToolIndices = new Set<number>();
+      let nextBlockIndex = 0;
+      let openThinkingIndex: number | null = null;
+      let openTextIndex: number | null = null;
+      const toolBlockMap = new Map<number, number>();
+      const openToolIndices = new Set<number>();
+
+      const closeNonToolBlocks = () => {
+        if (openThinkingIndex !== null) {
+          sendEvent('content_block_stop', {
+            type: 'content_block_stop',
+            index: openThinkingIndex,
+          });
+          openThinkingIndex = null;
+        }
+        if (openTextIndex !== null) {
+          sendEvent('content_block_stop', {
+            type: 'content_block_stop',
+            index: openTextIndex,
+          });
+          openTextIndex = null;
+        }
+      };
+
+      const closeToolBlocks = () => {
+        for (const idx of openToolIndices) {
+          sendEvent('content_block_stop', {
+            type: 'content_block_stop',
+            index: idx,
+          });
+        }
+        openToolIndices.clear();
+        toolBlockMap.clear();
+      };
+
+      let sawAnyTool = false;
 
       try {
         for await (const event of routeStream(model, messages, options as never)) {
@@ -511,48 +609,75 @@ function streamAnthropicMessages({
           if (event.substituted) usedSubstitute = true;
 
           if (event.type === 'text') {
-            const textChunk = event.content || event.reasoning || '';
-            if (!textChunk) continue;
-
-            ensureMessageStart();
-
-            if (!textBlockStarted) {
-              textBlockStarted = true;
-              sendEvent('content_block_start', {
-                type: 'content_block_start',
-                index: blockIndex,
-                content_block: { type: 'text', text: '' },
+            if (event.reasoning && wantsReasoning) {
+              ensureMessageStart();
+              closeToolBlocks();
+              if (openTextIndex !== null) {
+                sendEvent('content_block_stop', {
+                  type: 'content_block_stop',
+                  index: openTextIndex,
+                });
+                openTextIndex = null;
+              }
+              if (openThinkingIndex === null) {
+                openThinkingIndex = nextBlockIndex++;
+                sendEvent('content_block_start', {
+                  type: 'content_block_start',
+                  index: openThinkingIndex,
+                  content_block: { type: 'thinking', thinking: '' },
+                });
+              }
+              sendEvent('content_block_delta', {
+                type: 'content_block_delta',
+                index: openThinkingIndex,
+                delta: { type: 'thinking_delta', thinking: event.reasoning },
               });
             }
 
-            answer += textChunk;
-            sendEvent('content_block_delta', {
-              type: 'content_block_delta',
-              index: blockIndex,
-              delta: { type: 'text_delta', text: textChunk },
-            });
+            if (event.content) {
+              ensureMessageStart();
+              closeToolBlocks();
+              if (openThinkingIndex !== null) {
+                sendEvent('content_block_stop', {
+                  type: 'content_block_stop',
+                  index: openThinkingIndex,
+                });
+                openThinkingIndex = null;
+              }
+              if (openTextIndex === null) {
+                openTextIndex = nextBlockIndex++;
+                sendEvent('content_block_start', {
+                  type: 'content_block_start',
+                  index: openTextIndex,
+                  content_block: { type: 'text', text: '' },
+                });
+              }
+
+              answer += event.content;
+              sendEvent('content_block_delta', {
+                type: 'content_block_delta',
+                index: openTextIndex,
+                delta: { type: 'text_delta', text: event.content },
+              });
+            }
             continue;
           }
 
           if (event.type === 'tool_call' && event.toolCalls?.length) {
             ensureMessageStart();
-
-            if (textBlockStarted) {
-              sendEvent('content_block_stop', {
-                type: 'content_block_stop',
-                index: blockIndex,
-              });
-              textBlockStarted = false;
-              blockIndex += 1;
-            }
+            closeNonToolBlocks();
 
             for (const tc of event.toolCalls) {
-              const idx = blockIndex + (tc.index ?? 0);
-              if (!startedToolIndices.has(idx) && tc.function?.name) {
-                startedToolIndices.add(idx);
+              const upstreamIdx = tc.index ?? 0;
+              let blockIdx = toolBlockMap.get(upstreamIdx);
+              if (blockIdx === undefined && tc.function?.name) {
+                blockIdx = nextBlockIndex++;
+                toolBlockMap.set(upstreamIdx, blockIdx);
+                openToolIndices.add(blockIdx);
+                sawAnyTool = true;
                 sendEvent('content_block_start', {
                   type: 'content_block_start',
-                  index: idx,
+                  index: blockIdx,
                   content_block: {
                     type: 'tool_use',
                     id: tc.id || `toolu_${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`,
@@ -561,10 +686,10 @@ function streamAnthropicMessages({
                   },
                 });
               }
-              if (tc.function?.arguments) {
+              if (blockIdx !== undefined && tc.function?.arguments) {
                 sendEvent('content_block_delta', {
                   type: 'content_block_delta',
-                  index: idx,
+                  index: blockIdx,
                   delta: {
                     type: 'input_json_delta',
                     partial_json: tc.function.arguments,
@@ -612,25 +737,14 @@ function streamAnthropicMessages({
         });
       } else {
         ensureMessageStart();
-        if (textBlockStarted) {
-          sendEvent('content_block_stop', {
-            type: 'content_block_stop',
-            index: blockIndex,
-          });
-        }
-        for (const idx of startedToolIndices) {
-          sendEvent('content_block_stop', {
-            type: 'content_block_stop',
-            index: idx,
-          });
-        }
+        closeNonToolBlocks();
+        closeToolBlocks();
 
         const countedOutput = outputTokens > 0 ? outputTokens : Math.ceil(answer.length / 4);
         sendEvent('message_delta', {
           type: 'message_delta',
           delta: {
-            stop_reason:
-              startedToolIndices.size > 0 ? 'tool_use' : stopReason(finishReason),
+            stop_reason: sawAnyTool ? 'tool_use' : stopReason(finishReason),
             stop_sequence: null,
           },
           usage: { output_tokens: countedOutput },
@@ -640,9 +754,19 @@ function streamAnthropicMessages({
 
       controller.close();
 
-      const countedInput = totalTokens > 0 ? inputTokens : estimate;
-      const countedOutput = totalTokens > 0 ? outputTokens : Math.ceil(answer.length / 4);
-      const countedTotal = totalTokens > 0 ? totalTokens : countedInput + countedOutput;
+      const producedOutput = Boolean(answer) || sawAnyTool;
+      const failedWithNoOutput = Boolean(failure) && !producedOutput && totalTokens === 0;
+      const countedInput = failedWithNoOutput ? 0 : totalTokens > 0 ? inputTokens : estimate;
+      const countedOutput = failedWithNoOutput
+        ? 0
+        : totalTokens > 0
+          ? outputTokens
+          : Math.ceil(answer.length / 4);
+      const countedTotal = failedWithNoOutput
+        ? 0
+        : totalTokens > 0
+          ? totalTokens
+          : countedInput + countedOutput;
 
       await recordRequest({
         userId: client.userId,

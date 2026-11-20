@@ -31,7 +31,16 @@ export interface ModelFormValues {
 }
 
 export const MODEL_TIERS = ['fast', 'balanced', 'quality', 'vision', 'reasoning'];
-export const MODEL_CAPABILITIES = ['chat', 'vision', 'tools', 'reasoning'];
+export const MODEL_CAPABILITIES = [
+  'chat',
+  'vision',
+  'tools',
+  'reasoning',
+  'image',
+  'speech',
+  'transcription',
+  'video',
+];
 
 const SLUG_PATTERN = /^[a-z0-9][a-z0-9-]{1,62}[a-z0-9]$/;
 
@@ -134,6 +143,10 @@ export function ModelFormModal({
       values.outputPricePerMillion < 0
     ) {
       setLocalError('The prices must be numbers of zero or more.');
+      return;
+    }
+    if (!Number.isFinite(values.sortOrder)) {
+      setLocalError('The sort order must be a valid integer.');
       return;
     }
     if (values.capabilities.length === 0) {
@@ -331,7 +344,7 @@ export function ModelFormModal({
               min={1}
               step={1000}
               className={`${inputClass} font-mono`}
-              value={values.contextWindow}
+              value={Number.isFinite(values.contextWindow) ? values.contextWindow : ''}
               onChange={(e) => update('contextWindow', Number.parseInt(e.target.value, 10))}
             />
           </Field>
@@ -344,7 +357,7 @@ export function ModelFormModal({
               min={1}
               step={256}
               className={`${inputClass} font-mono`}
-              value={values.maxOutputTokens}
+              value={Number.isFinite(values.maxOutputTokens) ? values.maxOutputTokens : ''}
               onChange={(e) => update('maxOutputTokens', Number.parseInt(e.target.value, 10))}
             />
           </Field>
@@ -359,7 +372,7 @@ export function ModelFormModal({
               min={0}
               step={0.0001}
               className={`${inputClass} font-mono`}
-              value={values.inputPricePerMillion}
+              value={Number.isFinite(values.inputPricePerMillion) ? values.inputPricePerMillion : ''}
               onChange={(e) => update('inputPricePerMillion', Number.parseFloat(e.target.value))}
             />
           </Field>
@@ -372,7 +385,7 @@ export function ModelFormModal({
               min={0}
               step={0.0001}
               className={`${inputClass} font-mono`}
-              value={values.outputPricePerMillion}
+              value={Number.isFinite(values.outputPricePerMillion) ? values.outputPricePerMillion : ''}
               onChange={(e) => update('outputPricePerMillion', Number.parseFloat(e.target.value))}
             />
           </Field>
@@ -385,7 +398,7 @@ export function ModelFormModal({
             type="number"
             step={1}
             className={`${inputClass} font-mono`}
-            value={values.sortOrder}
+            value={Number.isFinite(values.sortOrder) ? values.sortOrder : ''}
             onChange={(e) => update('sortOrder', Number.parseInt(e.target.value, 10))}
           />
         </Field>

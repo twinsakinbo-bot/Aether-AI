@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { resolveSession } from '@/lib/auth/session';
+import { checkIsAdmin } from '@/lib/gateway/auth';
+import { effectivePlanFor } from '@/lib/billing/plans';
 import { prisma } from '@/lib/db/prisma';
 
 export const runtime = 'nodejs';
@@ -27,16 +29,18 @@ export async function GET(req: NextRequest) {
   try {
     const user = await prisma.user.findUnique({
       where: { id: session.userId },
-      select: { role: true, plan: true, name: true },
+      select: { role: true, plan: true, planCurrentPeriodEnd: true, name: true },
     });
     if (user) {
       role = user.role || 'USER';
-      plan = user.plan || plan;
+      plan = effectivePlanFor(user.plan || plan, user.planCurrentPeriodEnd);
       name = user.name;
     }
   } catch {
     // Fall back to what the session carries.
   }
+
+  const isAdmin = role === 'ADMIN' || (await checkIsAdmin(session));
 
   return NextResponse.json({
     data: {
@@ -45,7 +49,7 @@ export async function GET(req: NextRequest) {
       name,
       role,
       plan,
-      isAdmin: role === 'ADMIN',
+      isAdmin,
     },
   });
 }

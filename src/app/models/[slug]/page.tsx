@@ -263,10 +263,35 @@ print(completion.model, completion.choices[0].message.content)`;
   }
 
   let model: Awaited<ReturnType<typeof getModelBySlug>> = null;
+  let catalogUnavailable = false;
   try {
     model = await getModelBySlug(slug);
   } catch {
-    model = null;
+    catalogUnavailable = true;
+  }
+
+  if (catalogUnavailable) {
+    return (
+      <GatewayShell>
+        <div className="py-16 sm:py-24 max-w-lg mx-auto text-center space-y-4">
+          <h1 className="font-display text-2xl font-medium tracking-[-0.02em]">
+            Catalog temporarily unavailable
+          </h1>
+          <p className="text-sm leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+            We could not load details for <code className="font-mono text-xs">{slug}</code> right now.
+            Please refresh in a moment or browse all models.
+          </p>
+          <div className="pt-2 flex items-center justify-center gap-3">
+            <Link href="/models" className="btn btn-primary btn-sm">
+              Browse models
+            </Link>
+            <Link href="/status" className="btn btn-sm">
+              System status
+            </Link>
+          </div>
+        </div>
+      </GatewayShell>
+    );
   }
 
   if (!model || !model.isEnabled) {

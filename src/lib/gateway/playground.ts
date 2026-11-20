@@ -37,10 +37,11 @@ export interface ConversationMessage {
 /** The most recent conversations, newest first. */
 export async function listConversations(userId: string, limit = 50): Promise<ConversationSummary[]> {
   try {
+    const safeLimit = Math.min(100, Math.max(1, Number.isFinite(limit) ? Math.floor(limit) : 50));
     const rows = await prisma.chatConversation.findMany({
       where: { userId },
       orderBy: { updatedAt: 'desc' },
-      take: Math.min(100, Math.max(1, limit)),
+      take: safeLimit,
       include: { _count: { select: { messages: true } } },
     });
 
@@ -159,34 +160,39 @@ export async function addMessage(
     });
     if (!conversation) return false;
 
-    await prisma.chatMessage.create({
-      data: {
-        conversationId,
-        role: message.role,
-        content: message.content,
-        model: message.model || null,
-        inputTokens: message.inputTokens || 0,
-        outputTokens: message.outputTokens || 0,
-        totalTokens: message.totalTokens || 0,
-        latencyMs: message.latencyMs || 0,
-      },
-    });
+    const nextTitle =
+      conversation.title === 'New chat' && message.role === 'user'
+        ? message.content.replace(/\s+/g, ' ').trim().slice(0, 60)
+        : '';
 
-    // The title is the first thing the user said, trimmed to a line.
-    if (conversation.title === 'New chat' && message.role === 'user') {
-      const title = message.content.replace(/\s+/g, ' ').trim().slice(0, 60);
-      if (title) {
-        await prisma.chatConversation.update({
-          where: { id: conversationId },
-          data: { title },
-        });
-      }
+    const run = async (db: typeof prisma) => {
+      await db.chatMessage.create({
+        data: {
+          conversationId,
+          role: message.role,
+          content: message.content,
+          model: message.model || null,
+          inputTokens: message.inputTokens || 0,
+          outputTokens: message.outputTokens || 0,
+          totalTokens: message.totalTokens || 0,
+          latencyMs: message.latencyMs || 0,
+        },
+      });
+
+      await db.chatConversation.update({
+        where: { id: conversationId },
+        data: {
+          ...(nextTitle ? { title: nextTitle } : {}),
+          updatedAt: new Date(),
+        },
+      });
+    };
+
+    if (typeof prisma.$transaction === 'function') {
+      await prisma.$transaction(async (tx) => run((tx ?? prisma) as typeof prisma));
+    } else {
+      await run(prisma);
     }
-
-    await prisma.chatConversation.update({
-      where: { id: conversationId },
-      data: { updatedAt: new Date() },
-    });
 
     return true;
   } catch {
@@ -241,13 +247,17 @@ export async function createPreset(
   input: { name: string; description?: string; systemPrompt: string; icon?: string }
 ): Promise<PresetSummary | null> {
   try {
+    const safeIcon = input.icon
+      ? Array.from(input.icon.trim()).slice(0, 8).join('') || null
+      : null;
+
     const row = await prisma.promptPreset.create({
       data: {
         userId,
-        name: input.name.slice(0, 80),
-        description: input.description?.slice(0, 200) || null,
-        systemPrompt: input.systemPrompt.slice(0, 4000),
-        icon: input.icon?.slice(0, 8) || null,
+        name: input.name.trim().slice(0, 80),
+        description: input.description?.trim().slice(0, 200) || null,
+        systemPrompt: input.systemPrompt.trim().slice(0, 4000),
+        icon: safeIcon,
       },
     });
 

@@ -28,16 +28,18 @@ function readCookie(name: string): string | null {
 
 function writeCookie(name: string, value: string): void {
   if (typeof document === 'undefined') return;
-  // The cookie mirrors the Supabase access token so the server can run the
-  // role check. It is not a credential on its own, because the server
-  // verifies the token signature before trusting it, but it should still not
-  // travel over plain HTTP in production.
+  // The cookie mirrors the Supabase access token so /admin server components
+  // can run the role check. Scoped strictly to /admin so it is not sent on
+  // non-admin routes, and Secure in production.
   const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
-  document.cookie = `${name}=${encodeURIComponent(value)}; path=/; max-age=3600; SameSite=Lax${secure}`;
+  // Clear any legacy root-scoped cookie first.
+  document.cookie = `${name}=; path=/; max-age=0; SameSite=Lax`;
+  document.cookie = `${name}=${encodeURIComponent(value)}; path=/admin; max-age=3600; SameSite=Lax${secure}`;
 }
 
 function clearCookie(name: string): void {
   if (typeof document === 'undefined') return;
+  document.cookie = `${name}=; path=/admin; max-age=0; SameSite=Lax`;
   document.cookie = `${name}=; path=/; max-age=0; SameSite=Lax`;
 }
 
@@ -53,8 +55,13 @@ export function AdminSessionSync({ requireSession = false }: { requireSession?: 
       if (cancelled) return;
 
       if (!token) {
+        const hadCookie = Boolean(readCookie(ADMIN_TOKEN_COOKIE));
+        clearCookie(ADMIN_TOKEN_COOKIE);
+        lastToken.current = null;
         if (requireSession) {
           router.replace('/login?next=/admin');
+        } else if (hadCookie) {
+          router.refresh();
         }
         return;
       }

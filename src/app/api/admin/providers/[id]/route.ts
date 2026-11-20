@@ -6,13 +6,33 @@ import {
   baseUrlOf,
   sanitizeProviderApiKey,
   encryptProviderKey,
+  validateProviderApiUrl,
 } from '@/lib/gateway/providers';
-import { syncCatalog } from '@/lib/gateway/catalog';
+import { invalidateCatalogCache, syncCatalog } from '@/lib/gateway/catalog';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 const NAME_PATTERN = /^[a-z0-9][a-z0-9_-]{1,48}[a-z0-9]$/;
+
+function isSafeLogoUrl(url: string): boolean {
+  if (url.startsWith('/') && !url.startsWith('//')) return true;
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+function originOfUrl(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  try {
+    return new URL(raw).origin.toLowerCase();
+  } catch {
+    return null;
+  }
+}
 
 function redact<T extends { apiKey: string | null }>(provider: T) {
   const { apiKey, ...rest } = provider;
@@ -52,7 +72,11 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   };
 
   try {
-    body = await req.json();
+    const raw: unknown = await req.json();
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      return NextResponse.json({ error: 'The request body must be a JSON object.' }, { status: 400 });
+    }
+    body = raw as typeof body;
   } catch {
     return NextResponse.json({ error: 'The request body is not valid JSON.' }, { status: 400 });
   }
@@ -91,15 +115,25 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     data.type = body.type;
   }
 
+  let apiUrlOriginChanged = false;
   if (body.apiUrl !== undefined) {
     const apiUrl = body.apiUrl === null ? null : String(body.apiUrl).trim();
-    if (apiUrl && !/^https?:\/\//i.test(apiUrl)) {
-      return NextResponse.json(
-        { error: 'The API URL must start with http:// or https://' },
-        { status: 400 }
-      );
+    if (apiUrl) {
+      const urlCheck = validateProviderApiUrl(apiUrl);
+      if (!urlCheck.valid) {
+        return NextResponse.json(
+          { error: urlCheck.error || 'The API URL is not valid.' },
+          { status: 400 }
+        );
+      }
     }
-    data.apiUrl = apiUrl ? baseUrlOf(apiUrl) : null;
+    const normalizedBase = apiUrl ? baseUrlOf(apiUrl) : null;
+    const prevOrigin = originOfUrl(existing.apiUrl);
+    const nextOrigin = originOfUrl(normalizedBase);
+    if (prevOrigin && nextOrigin && prevOrigin !== nextOrigin) {
+      apiUrlOriginChanged = true;
+    }
+    data.apiUrl = normalizedBase;
   }
 
   if (typeof body.model === 'string') {
@@ -134,12 +168,31 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     }
   }
 
+  // Prevent write-only API key exfiltration by redirecting an existing stored key
+  // to a different host origin without re-entering or clearing the key.
+  if (apiUrlOriginChanged && existing.apiKey && data.apiKey === undefined) {
+    return NextResponse.json(
+      {
+        error:
+          'Changing the provider host requires re-entering the API key (or clearing it) to protect stored credentials.',
+      },
+      { status: 400 }
+    );
+  }
+
   if (typeof body.priority === 'number' && Number.isFinite(body.priority)) {
     data.priority = Math.trunc(body.priority);
   }
 
   if (body.logoUrl !== undefined) {
-    data.logoUrl = body.logoUrl ? String(body.logoUrl).trim() : null;
+    const candidateLogo = body.logoUrl ? String(body.logoUrl).trim() : '';
+    if (candidateLogo && !isSafeLogoUrl(candidateLogo)) {
+      return NextResponse.json(
+        { error: 'Logo URL must be an HTTPS URL or a relative path starting with "/".' },
+        { status: 400 }
+      );
+    }
+    data.logoUrl = candidateLogo || null;
   }
 
   if (typeof body.isEnabled === 'boolean') {
@@ -166,19 +219,16 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   const provider = await prisma.provider.update({ where: { id }, data });
   invalidateProviderCache();
 
-  // Switching a provider on or off takes effect at once.
-  //
-  // The catalogue holds the models each provider serves, and a model is only
-  // servable while its provider is enabled. So a provider that is switched
-  // off takes its models out of the catalogue, and one that is switched on
-  // puts them back. Without this, enabling a provider appears to do nothing
-  // until somebody remembers to press the sync button.
-  if (typeof body.isEnabled === 'boolean') {
+  // Switching a provider on or off (including clearing its API key) takes effect at once.
+  const effectiveEnabled =
+    typeof data.isEnabled === 'boolean' ? data.isEnabled : undefined;
+  if (typeof effectiveEnabled === 'boolean') {
     await prisma.gatewayModel.updateMany({
       where: { providerId: id },
-      data: { isEnabled: body.isEnabled, isAutoSelectable: body.isEnabled },
+      data: { isEnabled: effectiveEnabled, isAutoSelectable: effectiveEnabled },
     });
-    if (body.isEnabled) shouldSync = true;
+    invalidateCatalogCache();
+    if (effectiveEnabled) shouldSync = true;
   }
 
   if (shouldSync || body.apiUrl !== undefined) {
@@ -216,6 +266,7 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
 
   await prisma.provider.delete({ where: { id } });
   invalidateProviderCache();
+  invalidateCatalogCache();
 
   return NextResponse.json({ data: { id: existing.id, deleted: true } });
 }

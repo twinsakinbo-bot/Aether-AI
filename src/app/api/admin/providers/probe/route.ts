@@ -13,7 +13,7 @@ export async function GET(req: NextRequest) {
 
   const force = req.nextUrl.searchParams.get('force') === '1';
   if (force) {
-    const reports = await runGlobalHealthProbe();
+    const reports = await runGlobalHealthProbe(true);
     return NextResponse.json({ data: reports });
   }
 

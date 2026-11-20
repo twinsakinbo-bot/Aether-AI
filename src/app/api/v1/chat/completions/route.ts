@@ -12,7 +12,7 @@ import {
 import { checkQuota, estimateRequestTokens, planCanUsePaidModels, rateLimitsFor, recordRequest, userHasWalletBalance } from '@/lib/gateway/usage';
 import { touchApiKey, parsePlanOverride } from '@/lib/gateway/keys';
 import { resolvePlanId } from '@/lib/billing/plans';
-import { getClientIp, checkRateLimit } from '@/lib/security/rate-limiter';
+import { checkRateLimit } from '@/lib/security/rate-limiter';
 import { Message, AIResponse } from '@/lib/ai/types';
 import {
   buildPromptFingerprint,
@@ -54,8 +54,8 @@ interface ChatMessage {
 }
 
 interface ChatRequestBody {
-  model?: string;
-  messages?: ChatMessage[];
+  model?: unknown;
+  messages?: unknown;
   temperature?: number;
   top_p?: number;
   max_tokens?: number;
@@ -67,26 +67,39 @@ interface ChatRequestBody {
   tool_choice?: unknown;
   parallel_tool_calls?: boolean;
   reasoning_effort?: string;
+  cache?: boolean;
 }
 
+const VALID_ROLES = new Set(['system', 'developer', 'user', 'assistant', 'tool']);
+
 /** Flattens OpenAI content parts into plain text plus any image URLs. */
-function normaliseMessages(messages: ChatMessage[]): {
+function normaliseMessages(rawMessages: unknown[]): {
   messages: Message[];
   images: string[];
-} {
+} | null {
   const images: string[] = [];
   const out: Message[] = [];
 
-  for (const message of messages) {
+  for (const item of rawMessages) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      return null;
+    }
+    const message = item as ChatMessage;
+    if (typeof message.role !== 'string' || !VALID_ROLES.has(message.role)) {
+      return null;
+    }
     const role = message.role === 'developer' ? 'system' : message.role;
+    const name = typeof message.name === 'string' ? message.name : undefined;
+    const toolCallId = typeof message.tool_call_id === 'string' ? message.tool_call_id : undefined;
+    const toolCalls = Array.isArray(message.tool_calls) ? message.tool_calls : undefined;
 
     if (typeof message.content === 'string') {
       out.push({
         role,
         content: message.content,
-        name: message.name,
-        tool_call_id: message.tool_call_id,
-        tool_calls: message.tool_calls,
+        name,
+        tool_call_id: toolCallId,
+        tool_calls: toolCalls,
       });
       continue;
     }
@@ -94,19 +107,20 @@ function normaliseMessages(messages: ChatMessage[]): {
     if (Array.isArray(message.content)) {
       const textParts: string[] = [];
       for (const part of message.content) {
+        if (!part || typeof part !== 'object') continue;
         if (part.type === 'text' && typeof part.text === 'string') {
           textParts.push(part.text);
         } else if (part.type === 'image_url') {
           const url = (part.image_url as { url?: string } | undefined)?.url;
-          if (url) images.push(url);
+          if (typeof url === 'string' && url.trim()) images.push(url);
         }
       }
       out.push({
         role,
         content: textParts.join('\n'),
-        name: message.name,
-        tool_call_id: message.tool_call_id,
-        tool_calls: message.tool_calls,
+        name,
+        tool_call_id: toolCallId,
+        tool_calls: toolCalls,
       });
       continue;
     }
@@ -114,9 +128,9 @@ function normaliseMessages(messages: ChatMessage[]): {
     out.push({
       role,
       content: '',
-      name: message.name,
-      tool_call_id: message.tool_call_id,
-      tool_calls: message.tool_calls,
+      name,
+      tool_call_id: toolCallId,
+      tool_calls: toolCalls,
     });
   }
 
@@ -132,8 +146,6 @@ function errorResponse(message: string, status: number, type = 'invalid_request_
 }
 
 export async function POST(req: NextRequest) {
-  const clientIp = getClientIp(req as unknown as Parameters<typeof getClientIp>[0]);
-
   const client = await authenticateGatewayClient(req);
   if (!client) {
     return errorResponse(
@@ -147,11 +159,10 @@ export async function POST(req: NextRequest) {
   const { planSlug: overridePlan, budgetTokens: keyBudget } = parsePlanOverride(client.planOverride);
   const plan = resolvePlanId(overridePlan || client.user.plan || 'free');
 
-  // The rate limit belongs to the plan, and it is keyed on the key rather
-  // than the address, so one account cannot reset its limit by changing
-  // where the request appears to come from.
+  // The rate limit belongs to the plan and is keyed on the account rather than
+  // an individual key or IP, so creating extra keys cannot multiply RPM.
   const limits = await rateLimitsFor(plan);
-  const rateKey = `gateway:${client.id}`;
+  const rateKey = `gateway:${client.userId}`;
   const rateLimit = checkRateLimit(rateKey, limits.requestsPerMinute, 60_000);
 
   if (!rateLimit.allowed) {
@@ -177,19 +188,31 @@ export async function POST(req: NextRequest) {
 
   let body: ChatRequestBody;
   try {
-    body = (await req.json()) as ChatRequestBody;
+    const raw: unknown = await req.json();
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      return errorResponse('The request body must be a JSON object.', 400);
+    }
+    body = raw as ChatRequestBody;
   } catch {
     return errorResponse('The request body is not valid JSON.', 400);
+  }
+
+  if (body.model !== undefined && typeof body.model !== 'string') {
+    return errorResponse('`model` must be a string when provided.', 400);
   }
 
   if (!body.messages || !Array.isArray(body.messages) || body.messages.length === 0) {
     return errorResponse('`messages` is required and must contain at least one message.', 400);
   }
 
-  const { messages, images } = normaliseMessages(body.messages);
+  const normalised = normaliseMessages(body.messages);
+  if (!normalised) {
+    return errorResponse('Each entry in `messages` must be an object with a valid `role`.', 400);
+  }
+  const { messages, images } = normalised;
 
   // Resolve the model. `auto` lets the gateway choose based on the request.
-  const requested = (body.model || 'auto').trim();
+  const requested = (typeof body.model === 'string' && body.model.trim() ? body.model : 'auto').trim();
   const isAuto = isAutoModelSlug(requested);
   const needsTools = Array.isArray(body.tools) && body.tools.length > 0;
   const wantsReasoning = Boolean(body.reasoning_effort);
@@ -321,22 +344,31 @@ export async function POST(req: NextRequest) {
   }
 
   const options = {
-    temperature: typeof body.temperature === 'number' ? body.temperature : undefined,
-    topP: typeof body.top_p === 'number' ? body.top_p : undefined,
+    temperature:
+      typeof body.temperature === 'number' && Number.isFinite(body.temperature)
+        ? body.temperature
+        : undefined,
+    topP:
+      typeof body.top_p === 'number' && Number.isFinite(body.top_p) ? body.top_p : undefined,
     stop: body.stop,
     responseFormat: body.response_format,
     reasoningEffort: typeof body.reasoning_effort === 'string' ? body.reasoning_effort : undefined,
     parallelToolCalls:
       typeof body.parallel_tool_calls === 'boolean' ? body.parallel_tool_calls : undefined,
     maxTokens:
-      typeof body.max_completion_tokens === 'number'
-        ? body.max_completion_tokens
-        : typeof body.max_tokens === 'number'
-          ? body.max_tokens
+      typeof body.max_completion_tokens === 'number' &&
+      Number.isFinite(body.max_completion_tokens) &&
+      body.max_completion_tokens >= 1
+        ? Math.floor(body.max_completion_tokens)
+        : typeof body.max_tokens === 'number' &&
+            Number.isFinite(body.max_tokens) &&
+            body.max_tokens >= 1
+          ? Math.floor(body.max_tokens)
           : undefined,
     images: images.length > 0 ? images : undefined,
     tools: Array.isArray(body.tools) ? (body.tools as never[]) : undefined,
     toolChoice: body.tool_choice,
+    signal: req.signal,
     allowSubstitute: isAuto,
     prefersFree: !canUsePaid,
     wantsReasoning,
@@ -347,14 +379,22 @@ export async function POST(req: NextRequest) {
 
   const canCache = isCacheableRequest({
     temperature: options.temperature,
-    cache: (body as { cache?: boolean }).cache,
+    cache: typeof body.cache === 'boolean' ? body.cache : undefined,
+    hasImages: images.length > 0,
   });
   const cacheKey = canCache
     ? buildPromptFingerprint(model.slug, messages, {
+        userId: client.userId,
         temperature: options.temperature,
+        topP: options.topP,
         maxTokens: options.maxTokens,
+        stop: options.stop,
         tools: options.tools,
+        toolChoice: options.toolChoice,
         responseFormat: options.responseFormat,
+        reasoningEffort: options.reasoningEffort,
+        parallelToolCalls: options.parallelToolCalls,
+        images: options.images,
       })
     : null;
 
@@ -364,13 +404,12 @@ export async function POST(req: NextRequest) {
       if (body.stream) {
         return streamCachedResponse({ client, model, cached, plan });
       }
-      return serveCachedResponse({ client, model, cached });
+      return await serveCachedResponse({ client, model, cached });
     }
   }
 
   if (body.stream) {
     return streamResponse({
-      req,
       client,
       model,
       messages,
@@ -389,7 +428,11 @@ export async function POST(req: NextRequest) {
     const usage = outcome.response.usage || {};
     const servedSlug = outcome.modelSlug || model.slug;
 
-    if (cacheKey && outcome.response.content) {
+    if (
+      cacheKey &&
+      !outcome.substitute &&
+      (outcome.response.content || outcome.response.toolCalls?.length)
+    ) {
       storeCachedPromptResponse(cacheKey, {
         response: outcome.response,
         provider: outcome.provider,
@@ -455,6 +498,10 @@ export async function POST(req: NextRequest) {
   } catch (err: unknown) {
     const error = err as Error & { statusCode?: number };
     const latencyMs = Date.now() - startedAt;
+    const status =
+      typeof error.statusCode === 'number' && error.statusCode >= 400 && error.statusCode < 600
+        ? error.statusCode
+        : 502;
 
     // The provider's error text can carry the request payload, the upstream
     // model id, and sometimes credential fragments. It is recorded for the
@@ -470,16 +517,11 @@ export async function POST(req: NextRequest) {
       provider: model.providerName,
       upstreamModel: model.upstreamModel,
       status: 'FAILURE',
-      statusCode: error.statusCode,
+      statusCode: status,
       latencyMs,
       errorMessage: error.message,
       endpoint: '/api/v1/chat/completions',
     });
-
-    const status =
-      typeof error.statusCode === 'number' && error.statusCode >= 400 && error.statusCode < 600
-        ? error.statusCode
-        : 502;
 
     return errorResponse(
       `Model "${model.slug}" returned an error (HTTP ${status}) and could not complete the request.`,
@@ -491,7 +533,7 @@ export async function POST(req: NextRequest) {
 }
 
 /** Serves an immediate cached response without calling upstream models. */
-function serveCachedResponse({
+async function serveCachedResponse({
   client,
   model,
   cached,
@@ -505,7 +547,7 @@ function serveCachedResponse({
   const completionTokens = usage.outputTokens ?? 0;
   const totalTokens = usage.totalTokens ?? promptTokens + completionTokens;
 
-  void recordRequest({
+  await recordRequest({
     userId: client.userId,
     apiKeyId: client.id,
     modelSlug: model.slug,
@@ -554,6 +596,7 @@ function serveCachedResponse({
     },
     {
       headers: {
+        'x-aether-model': model.slug,
         'x-aether-substitute': '0',
         'x-aether-cache': 'HIT',
       },
@@ -581,7 +624,7 @@ function streamCachedResponse({
   const totalTokens = usage.totalTokens ?? promptTokens + completionTokens;
 
   const stream = new ReadableStream({
-    start(controller) {
+    async start(controller) {
       const send = (payload: unknown) => {
         controller.enqueue(encoder.encode(`data: ${JSON.stringify(payload)}\n\n`));
       };
@@ -597,7 +640,26 @@ function streamCachedResponse({
       if (cached.response.content) {
         send(chunk({ content: cached.response.content }));
       }
-      send(chunk({}, cached.response.finishReason || 'stop'));
+      if (cached.response.toolCalls?.length) {
+        send(
+          chunk({
+            tool_calls: cached.response.toolCalls.map((tc, index) => ({
+              index,
+              id: `call_${crypto.randomUUID().slice(0, 8)}`,
+              type: 'function',
+              function: { name: tc.name, arguments: tc.arguments },
+            })),
+          })
+        );
+      }
+      send(
+        chunk(
+          {},
+          cached.response.toolCalls?.length
+            ? 'tool_calls'
+            : cached.response.finishReason || 'stop'
+        )
+      );
 
       send({
         id: completionId,
@@ -611,6 +673,7 @@ function streamCachedResponse({
           total_tokens: totalTokens,
         },
         aether: {
+          model: model.slug,
           substitute: false,
           cached: true,
         },
@@ -619,7 +682,7 @@ function streamCachedResponse({
       controller.enqueue(encoder.encode('data: [DONE]\n\n'));
       controller.close();
 
-      void recordRequest({
+      await recordRequest({
         userId: client.userId,
         apiKeyId: client.id,
         modelSlug: model.slug,
@@ -642,6 +705,7 @@ function streamCachedResponse({
       'Content-Type': 'text/event-stream; charset=utf-8',
       'Cache-Control': 'no-cache, no-transform',
       Connection: 'keep-alive',
+      'x-aether-model': model.slug,
       'x-aether-substitute': '0',
       'x-aether-cache': 'HIT',
       'x-aether-plan': plan,
@@ -651,7 +715,6 @@ function streamCachedResponse({
 
 /** Streams an OpenAI-shaped SSE response. */
 function streamResponse({
-  req,
   client,
   model,
   messages,
@@ -660,7 +723,6 @@ function streamResponse({
   substituted,
   cacheKey,
 }: {
-  req: NextRequest;
   client: { id: string; userId: string };
   model: ResolvedModel;
   messages: Message[];
@@ -683,6 +745,7 @@ function streamResponse({
   let outputTokens = 0;
   let totalTokens = 0;
   let answer = '';
+  let hadToolCalls = false;
   let failure: string | null = null;
   let upstreamFailure: string | null = null;
   let statusCode: number | undefined;
@@ -707,16 +770,18 @@ function streamResponse({
           if (event.modelSlug) servedModelSlug = event.modelSlug;
           if (event.type === 'text') {
             if (event.substituted) usedSubstitute = true;
+            if (event.reasoning) {
+              send(chunk({ reasoning_content: event.reasoning }));
+            }
             if (event.content) {
               answer += event.content;
               send(chunk({ content: event.content }));
-            } else if (event.reasoning) {
-              send(chunk({ reasoning_content: event.reasoning }));
             }
             continue;
           }
 
           if (event.type === 'tool_call' && event.toolCalls?.length) {
+            hadToolCalls = true;
             if (event.substituted) usedSubstitute = true;
             const deltas = event.toolCalls.map((tc) => ({
               index: tc.index,
@@ -763,6 +828,26 @@ function streamResponse({
         statusCode = error.statusCode;
       }
 
+      const producedOutput = Boolean(answer) || hadToolCalls;
+      const failedWithNoOutput = Boolean(failure) && !producedOutput && totalTokens === 0;
+
+      // The provider's numbers are authoritative. A provider that sends no
+      // usage block would otherwise record zero, which makes the caller's
+      // usage read as nothing when they spent something. Failed requests that
+      // produced no output are never charged.
+      const reported = totalTokens > 0;
+      const countedInput = failedWithNoOutput ? 0 : reported ? inputTokens : estimate;
+      const countedOutput = failedWithNoOutput
+        ? 0
+        : reported
+          ? outputTokens
+          : Math.max(1, Math.ceil(answer.length / 4));
+      const countedTotal = failedWithNoOutput
+        ? 0
+        : reported
+          ? totalTokens
+          : countedInput + countedOutput;
+
       if (failure) {
         send({
           error: {
@@ -771,56 +856,50 @@ function streamResponse({
             code: 'upstream_error',
           },
         });
-      } else if (!sentFinishReason) {
-        send(chunk({}, 'stop'));
-      }
+      } else {
+        if (!sentFinishReason) {
+          send(chunk({}, hadToolCalls ? 'tool_calls' : 'stop'));
+        }
 
-      // The provider's numbers are authoritative. A provider that sends no
-      // usage block would otherwise record zero, which makes the caller's
-      // usage read as nothing when they spent something.
-      const reported = totalTokens > 0;
-      const countedInput = reported ? inputTokens : estimate;
-      const countedOutput = reported ? outputTokens : Math.max(1, Math.ceil(answer.length / 4));
-      const countedTotal = reported ? totalTokens : countedInput + countedOutput;
-
-      // Cache successful response for deterministic/cacheable queries
-      if (!failure && answer && cacheKey) {
-        storeCachedPromptResponse(cacheKey, {
-          response: {
-            content: answer,
-            finishReason: 'stop',
+        // Cache successful non-substituted text responses for deterministic/cacheable queries
+        if (answer && cacheKey && !usedSubstitute && !hadToolCalls) {
+          storeCachedPromptResponse(cacheKey, {
+            response: {
+              content: answer,
+              finishReason: 'stop',
+              provider: providerName,
+              model: upstreamModel,
+              usage: {
+                inputTokens: countedInput,
+                outputTokens: countedOutput,
+                totalTokens: countedTotal,
+              },
+            },
             provider: providerName,
             model: upstreamModel,
-            usage: {
-              inputTokens: countedInput,
-              outputTokens: countedOutput,
-              totalTokens: countedTotal,
-            },
+          });
+        }
+
+        // The usage block, mirroring the non-streaming response.
+        // Exact counted tokens are always populated so IDEs (Cursor, Claude Code)
+        // receive accurate token metrics even when the upstream omits stream usage.
+        send({
+          id: completionId,
+          object: 'chat.completion.chunk',
+          created: Math.floor(Date.now() / 1000),
+          model: servedModelSlug,
+          choices: [],
+          usage: {
+            prompt_tokens: countedInput,
+            completion_tokens: countedOutput,
+            total_tokens: countedTotal,
           },
-          provider: providerName,
-          model: upstreamModel,
+          aether: {
+            model: servedModelSlug,
+            substitute: usedSubstitute,
+          },
         });
       }
-
-      // The usage block, mirroring the non-streaming response.
-      // Exact counted tokens are always populated so IDEs (Cursor, Claude Code)
-      // receive accurate token metrics even when the upstream omits stream usage.
-      send({
-        id: completionId,
-        object: 'chat.completion.chunk',
-        created: Math.floor(Date.now() / 1000),
-        model: servedModelSlug,
-        choices: [],
-        usage: {
-          prompt_tokens: countedInput,
-          completion_tokens: countedOutput,
-          total_tokens: countedTotal,
-        },
-        aether: {
-          model: servedModelSlug,
-          substitute: usedSubstitute,
-        },
-      });
 
       controller.enqueue(encoder.encode('data: [DONE]\n\n'));
       controller.close();

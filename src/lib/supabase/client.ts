@@ -118,6 +118,38 @@ export async function signUpWithEmail(email: string, password: string, fullName?
   return data;
 }
 
+const signOutListeners = new Set<() => void>();
+
+/** Registers a client-side cache reset callback executed whenever signOut() runs. */
+export function onClientSignOut(listener: () => void): () => void {
+  signOutListeners.add(listener);
+  return () => {
+    signOutListeners.delete(listener);
+  };
+}
+
+function clearClientAuthArtifacts() {
+  if (typeof document !== 'undefined') {
+    // Clear both scoped (/admin) and legacy (/) admin cookies.
+    document.cookie = 'aether_admin_token=; path=/admin; max-age=0; SameSite=Lax';
+    document.cookie = 'aether_admin_token=; path=/; max-age=0; SameSite=Lax';
+  }
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.removeItem('aether_user');
+    } catch {
+      // Ignore storage errors
+    }
+  }
+  for (const listener of signOutListeners) {
+    try {
+      listener();
+    } catch {
+      // Ignore listener errors
+    }
+  }
+}
+
 /**
  * Sign in with Magic Link (passwordless email)
  */
@@ -127,7 +159,8 @@ export async function signInWithMagicLink(email: string) {
     throw new Error('Supabase is not configured. Please set NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY.');
   }
 
-  const redirectTo = typeof window !== 'undefined' ? `${window.location.origin}` : undefined;
+  const redirectTo =
+    typeof window !== 'undefined' ? `${window.location.origin}/login?next=/dashboard` : undefined;
 
   const { data, error } = await client.auth.signInWithOtp({
     email,
@@ -144,6 +177,7 @@ export async function signInWithMagicLink(email: string) {
  * Sign out current user
  */
 export async function signOut() {
+  clearClientAuthArtifacts();
   const client = getSupabase();
   if (!client) return;
   const { error } = await client.auth.signOut();

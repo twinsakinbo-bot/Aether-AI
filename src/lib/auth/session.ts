@@ -1,6 +1,7 @@
 import { createHmac, createHash, timingSafeEqual, createPublicKey, verify as verifySignature } from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/db/prisma';
+import { effectivePlanFor } from '@/lib/billing/plans';
 
 /**
  * Server-side identity resolution.
@@ -182,9 +183,11 @@ async function getJwks(): Promise<Jwk[]> {
  * the verdict is cached briefly so a burst of requests does not turn into a
  * burst of round trips.
  */
-async function verifyViaAuthServer(token: string): Promise<VerifiedClaims | null> {
+async function verifyViaAuthServer(
+  token: string
+): Promise<{ claims: VerifiedClaims | null; cacheable: boolean }> {
   const base = supabaseAuthBase();
-  if (!base) return null;
+  if (!base) return { claims: null, cacheable: false };
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 5000);
@@ -199,27 +202,30 @@ async function verifyViaAuthServer(token: string): Promise<VerifiedClaims | null
       },
     });
 
-    if (!res.ok) return null;
+    // Only definitive auth rejections (401/403) should be cached as negative.
+    // Transient 5xx/429 responses must never lock out valid users.
+    if (!res.ok) {
+      return { claims: null, cacheable: res.status === 401 || res.status === 403 };
+    }
 
-    // The auth server accepted the token, so the claims can be trusted. The
-    // payload is still read rather than the response body, so the subject
-    // matches what the rest of the code expects.
     const parts = token.split('.');
-    if (parts.length !== 3) return null;
+    if (parts.length !== 3) return { claims: null, cacheable: true };
 
     let payload: VerifiedClaims;
     try {
       payload = JSON.parse(base64UrlToBuffer(parts[1]).toString('utf8'));
     } catch {
-      return null;
+      return { claims: null, cacheable: true };
     }
 
-    if (!payload.sub) return null;
-    if (typeof payload.exp === 'number' && payload.exp * 1000 <= Date.now()) return null;
+    if (!payload.sub) return { claims: null, cacheable: true };
+    if (typeof payload.exp === 'number' && payload.exp * 1000 <= Date.now()) {
+      return { claims: null, cacheable: true };
+    }
 
-    return payload;
+    return { claims: payload, cacheable: true };
   } catch {
-    return null;
+    return { claims: null, cacheable: false };
   } finally {
     clearTimeout(timeout);
   }
@@ -235,34 +241,50 @@ const authServerVerdicts = new Map<string, { at: number; claims: VerifiedClaims 
 const AUTH_SERVER_CACHE_TTL_MS = 60_000;
 const AUTH_SERVER_CACHE_MAX = 500;
 
-async function verifyToken(token: string): Promise<VerifiedClaims | null> {
-  const local = await verifySupabaseToken(token);
-  if (local) return local;
+async function verifyTokenDetailed(
+  token: string
+): Promise<{ claims: VerifiedClaims | null; rejectReason: RejectReason | null; alg: string | null }> {
+  const local = await verifySupabaseTokenInternal(token);
+  if (local.claims) return local;
 
   const key = createHash('sha256').update(token).digest('hex');
   const cached = authServerVerdicts.get(key);
   if (cached && Date.now() - cached.at < AUTH_SERVER_CACHE_TTL_MS) {
-    return cached.claims;
+    if (cached.claims && typeof cached.claims.exp === 'number' && cached.claims.exp * 1000 <= Date.now()) {
+      authServerVerdicts.delete(key);
+      return { claims: null, rejectReason: 'expired', alg: local.alg };
+    }
+    return {
+      claims: cached.claims,
+      rejectReason: cached.claims ? null : local.rejectReason,
+      alg: local.alg,
+    };
   }
 
-  const claims = await verifyViaAuthServer(token);
+  const remote = await verifyViaAuthServer(token);
 
-  if (authServerVerdicts.size >= AUTH_SERVER_CACHE_MAX) {
-    const oldest = [...authServerVerdicts.entries()].sort(
-      (a, b) => a[1].at - b[1].at
-    )[0];
-    if (oldest) authServerVerdicts.delete(oldest[0]);
+  if (remote.cacheable) {
+    if (authServerVerdicts.size >= AUTH_SERVER_CACHE_MAX) {
+      const oldest = [...authServerVerdicts.entries()].sort(
+        (a, b) => a[1].at - b[1].at
+      )[0];
+      if (oldest) authServerVerdicts.delete(oldest[0]);
+    }
+    authServerVerdicts.set(key, { at: Date.now(), claims: remote.claims });
   }
-  authServerVerdicts.set(key, { at: Date.now(), claims });
 
-  return claims;
+  return {
+    claims: remote.claims,
+    rejectReason: remote.claims ? null : local.rejectReason,
+    alg: local.alg,
+  };
 }
 
 function base64UrlToBuffer(input: string): Buffer {
   return Buffer.from(input.replace(/-/g, '+').replace(/_/g, '/'), 'base64');
 }
 
-function verifyJwtSignature(token: string, jwk: Jwk): boolean {
+function verifyJwtSignature(token: string, jwk: Jwk, alg: string): boolean {
   try {
     const key = createPublicKey({ key: jwk as never, format: 'jwk' });
     const [headerB64, payloadB64, signatureB64] = token.split('.');
@@ -270,12 +292,22 @@ function verifyJwtSignature(token: string, jwk: Jwk): boolean {
     const signingInput = Buffer.from(`${headerB64}.${payloadB64}`);
     const signature = base64UrlToBuffer(signatureB64);
 
-    if (jwk.kty === 'RSA') {
-      return verifySignature('RSA-SHA256', signingInput, key, signature);
-    }
-    if (jwk.kty === 'EC') {
-      const digest = jwk.crv === 'ES384' ? 'sha384' : jwk.crv === 'ES512' ? 'sha512' : 'sha256';
+    if (jwk.kty === 'RSA' && (alg === 'RS256' || alg === 'RS384' || alg === 'RS512')) {
+      const digest =
+        alg === 'RS384' ? 'RSA-SHA384' : alg === 'RS512' ? 'RSA-SHA512' : 'RSA-SHA256';
       return verifySignature(digest, signingInput, key, signature);
+    }
+    if (jwk.kty === 'EC' && (alg === 'ES256' || alg === 'ES384' || alg === 'ES512')) {
+      const expectedCrv =
+        alg === 'ES384' ? 'P-384' : alg === 'ES512' ? 'P-521' : 'P-256';
+      if (jwk.crv && jwk.crv !== expectedCrv) return false;
+      const digest = alg === 'ES384' ? 'sha384' : alg === 'ES512' ? 'sha512' : 'sha256';
+      return verifySignature(
+        digest,
+        signingInput,
+        { key, dsaEncoding: 'ieee-p1363' },
+        signature
+      );
     }
     return false;
   } catch {
@@ -286,6 +318,7 @@ function verifyJwtSignature(token: string, jwk: Jwk): boolean {
 export interface VerifiedClaims {
   sub: string;
   exp: number;
+  nbf?: number;
   role?: string;
   email?: string;
 }
@@ -310,44 +343,19 @@ export type RejectReason =
   | 'no-subject';
 
 let lastRejectReason: RejectReason | null = null;
-/** The algorithm of the token that was rejected, for the logs. */
-let lastRejectAlg: string | null = null;
 
-/** The reason the most recent verification failed, for the logs. */
+/** The reason the most recent verification failed, for diagnostics. */
 export function lastReject(): RejectReason | null {
   return lastRejectReason;
 }
 
-/**
- * Verifies a Supabase access token.
- *
- * Two signing schemes are in the wild and a project can be on either:
- *
- *  - **Asymmetric** (RS256, ES256). The project publishes its public keys at
- *    `/auth/v1/.well-known/jwks.json` and the token names one by `kid`.
- *
- *  - **Symmetric** (HS256). The project signs with a shared secret,
- *    `SUPABASE_JWT_SECRET`. There is no public key to fetch and no `kid` to
- *    match. A project that has adopted Supabase's new publishable key format
- *    is often still on this scheme for its sessions.
- *
- * The original implementation only handled the asymmetric case, so a session
- * token signed with HS256 was rejected outright and every authenticated route
- * answered 401 while the browser was plainly signed in.
- *
- * Exported so the verification path can be tested directly. A test that only
- * goes through a route handler cannot tell a rejected token from a route that
- * never looked at the token, and that distinction is exactly what a broken
- * session looks like from the outside.
- */
-export async function verifySupabaseToken(token: string): Promise<VerifiedClaims | null> {
-  const reject = (reason: RejectReason): null => {
+async function verifySupabaseTokenInternal(
+  token: string
+): Promise<{ claims: VerifiedClaims | null; rejectReason: RejectReason | null; alg: string | null }> {
+  const reject = (reason: RejectReason, alg: string | null = null) => {
     lastRejectReason = reason;
-    return null;
+    return { claims: null, rejectReason: reason, alg };
   };
-
-  lastRejectReason = null;
-  lastRejectAlg = null;
 
   const parts = token.split('.');
   if (parts.length !== 3) return reject('not-a-jwt');
@@ -361,57 +369,59 @@ export async function verifySupabaseToken(token: string): Promise<VerifiedClaims
   }
 
   const alg = (header.alg || '').toUpperCase();
-  lastRejectAlg = alg;
 
   if (alg === 'HS256') {
     const claims = verifyWithSharedSecret(token, headerB64, payloadB64, signatureB64);
-    if (!claims) return reject('signature-mismatch');
-    return claims;
+    if (!claims) return reject('signature-mismatch', alg);
+    lastRejectReason = null;
+    return { claims, rejectReason: null, alg };
   }
 
-  // Reject anything that is not an asymmetric algorithm — this prevents `none`
-  // and HMAC confusion attacks against a public key. An HS256 token is
-  // handled above, against the shared secret, never against a public key.
+  // Reject anything that is not an allowed asymmetric algorithm — prevents `none`
+  // and HMAC confusion attacks against public keys. Asymmetric tokens never
+  // fall back to HS256.
   if (!['RS256', 'RS384', 'RS512', 'ES256', 'ES384', 'ES512'].includes(alg)) {
-    return reject('unsupported-algorithm');
+    return reject('unsupported-algorithm', alg);
   }
 
   const keys = await getJwks();
   if (keys.length === 0) {
     console.warn('[Auth] The JWKS returned no keys for the auth server.');
-    return reject('no-jwks-keys');
+    return reject('no-jwks-keys', alg);
   }
 
-  // Every published key is tried, not only the one the token names.
-  //
-  // The `kid` in the header is a hint, and a project that has rotated its
-  // signing key can briefly publish a JWKS that does not list the key a
-  // still-valid session was signed with. Each key is checked
-  // cryptographically, so trying all of them is no less safe, and it is the
-  // difference between a session working and a session being rejected.
-  const verified = keys.some((k) => verifyJwtSignature(token, k));
+  const verified = keys.some((k) => verifyJwtSignature(token, k, alg));
   if (!verified) {
-    // The token may be signed with a shared secret rather than one of the
-    // published keys. Trying that here as well means a project is verified
-    // whichever scheme it happens to use, instead of only the one that was
-    // implemented first.
-    const claims = verifyWithSharedSecret(token, headerB64, payloadB64, signatureB64);
-    if (claims) return claims;
-    return reject('signature-mismatch');
+    return reject('signature-mismatch', alg);
   }
 
   let payload: VerifiedClaims;
   try {
     payload = JSON.parse(base64UrlToBuffer(payloadB64).toString('utf8'));
   } catch {
-    return reject('unreadable-payload');
+    return reject('unreadable-payload', alg);
   }
 
-  if (!payload.sub) return reject('no-subject');
-  if (typeof payload.exp !== 'number') return reject('no-subject');
-  if (payload.exp * 1000 <= Date.now()) return reject('expired');
+  if (!payload.sub) return reject('no-subject', alg);
+  if (typeof payload.exp !== 'number') return reject('no-subject', alg);
+  const nowSec = Math.floor(Date.now() / 1000);
+  if (payload.exp <= nowSec) return reject('expired', alg);
+  if (typeof payload.nbf === 'number' && payload.nbf > nowSec + 60) return reject('expired', alg);
 
-  return payload;
+  lastRejectReason = null;
+  return { claims: payload, rejectReason: null, alg };
+}
+
+/**
+ * Verifies a Supabase access token.
+ *
+ * Supports both asymmetric JWKS signing (RS256/384/512, ES256/384/512) and
+ * symmetric shared-secret HS256 (`SUPABASE_JWT_SECRET`) without ever allowing
+ * algorithm confusion across the two schemes.
+ */
+export async function verifySupabaseToken(token: string): Promise<VerifiedClaims | null> {
+  const result = await verifySupabaseTokenInternal(token);
+  return result.claims;
 }
 
 /**
@@ -445,8 +455,10 @@ function verifyWithSharedSecret(
     return null;
   }
 
+  const nowSec = Math.floor(Date.now() / 1000);
   if (!payload.sub || typeof payload.exp !== 'number') return null;
-  if (payload.exp * 1000 <= Date.now()) return null;
+  if (payload.exp <= nowSec) return null;
+  if (typeof payload.nbf === 'number' && payload.nbf > nowSec + 60) return null;
 
   return payload;
 }
@@ -467,20 +479,22 @@ export async function resolveSession(req: NextRequest): Promise<Session> {
   const match = authHeader.match(/^Bearer\s+(\S+)$/i);
 
   if (match) {
-    const claims = await verifyToken(match[1]);
+    const { claims, rejectReason, alg } = await verifyTokenDetailed(match[1]);
     if (claims) {
+      const verifiedEmail = claims.email ? claims.email.trim().toLowerCase() : null;
       try {
         // The DB is the source of truth for plan — never the token payload.
         const user = await prisma.user.findUnique({
           where: { id: claims.sub },
-          select: { plan: true, email: true },
+          select: { plan: true, planCurrentPeriodEnd: true, email: true },
         });
         return {
           userId: claims.sub,
-          plan: user?.plan || 'free',
+          plan: effectivePlanFor(user?.plan, user?.planCurrentPeriodEnd),
           isGuest: false,
           guestId: null,
-          email: user?.email ?? claims.email ?? null,
+          // Prefer verified JWT email over mutable DB email.
+          email: verifiedEmail ?? user?.email?.trim().toLowerCase() ?? null,
         };
       } catch {
         return {
@@ -488,16 +502,13 @@ export async function resolveSession(req: NextRequest): Promise<Session> {
           plan: 'free',
           isGuest: false,
           guestId: null,
-          email: claims.email ?? null,
+          email: verifiedEmail,
         };
       }
     }
 
-    // A token was sent and it was not accepted. The reason is logged, never
-    // the token, because a session that stops working with no explanation is
-    // the hardest kind of bug to chase.
     console.warn(
-      `[Auth] A bearer token was rejected: ${lastRejectReason ?? 'unknown'} (alg ${lastRejectAlg ?? 'unknown'}).`
+      `[Auth] A bearer token was rejected: ${rejectReason ?? 'unknown'} (alg ${alg ?? 'unknown'}).`
     );
   }
 

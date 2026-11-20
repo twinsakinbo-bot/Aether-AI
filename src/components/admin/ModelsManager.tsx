@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import { adminRequest } from './api';
@@ -44,6 +44,11 @@ export function ModelsManager({
   const [message, setMessage] = useState<{ tone: 'success' | 'error'; text: string } | null>(null);
   const [pendingEnabled, setPendingEnabled] = useState<Record<string, boolean>>({});
   const [pendingAuto, setPendingAuto] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    setPendingEnabled({});
+    setPendingAuto({});
+  }, [models]);
 
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<AdminModel | null>(null);

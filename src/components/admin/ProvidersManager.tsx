@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { AlertTriangle, Pencil, Plus, Trash2 } from 'lucide-react';
 import { adminRequest } from './api';
@@ -24,6 +24,10 @@ export function ProvidersManager({ providers }: { providers: AdminProvider[] }) 
 
   const [message, setMessage] = useState<{ tone: 'success' | 'error'; text: string } | null>(null);
   const [pendingEnabled, setPendingEnabled] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    setPendingEnabled({});
+  }, [providers]);
 
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<AdminProvider | null>(null);
@@ -66,6 +70,7 @@ export function ProvidersManager({ providers }: { providers: AdminProvider[] }) 
       displayName: values.displayName,
       type: values.type,
       apiUrl: values.apiUrl.trim() || null,
+      logoUrl: values.logoUrl?.trim() || null,
       model: values.model,
       // An empty string keeps the stored key. The key is write only.
       apiKey: values.apiKey,
@@ -356,7 +361,7 @@ export function ProvidersManager({ providers }: { providers: AdminProvider[] }) 
                           <div
                             className="text-[10px] tracking-tight mt-0.5"
                             style={{ color: 'var(--accent)' }}
-                            title="Active fallback provider for 2 models"
+                            title={`Active fallback provider for ${provider.offeringCount} ${provider.offeringCount === 1 ? 'model' : 'models'}`}
                           >
                             {provider.offeringCount} fallback
                           </div>
