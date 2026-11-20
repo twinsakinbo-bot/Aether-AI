@@ -56,12 +56,18 @@ async function fetchGatewaySnapshot(): Promise<LiveGatewaySnapshot | null> {
 }
 
 export function useLiveStatus(): LiveGatewaySnapshot {
-  const [snapshot, setSnapshot] = useState<LiveGatewaySnapshot>(() =>
-    cachedSnapshot ? cachedSnapshot.data : { state: 'operational', modelsPublished: 0, successRate: 1 }
-  );
+  const [snapshot, setSnapshot] = useState<LiveGatewaySnapshot>({
+    state: 'operational',
+    modelsPublished: 0,
+    successRate: 1,
+  });
 
   useEffect(() => {
     let cancelled = false;
+    if (cachedSnapshot && cachedSnapshot.expiresAt > Date.now()) {
+      setSnapshot(cachedSnapshot.data);
+      return;
+    }
     fetchGatewaySnapshot().then((next) => {
       if (!cancelled && next) setSnapshot(next);
     });

@@ -292,9 +292,17 @@ export function DocsTryIt({
     setResult(null);
   };
 
+  const [clientOrigin, setClientOrigin] = useState(siteUrl);
+
+  useEffect(() => {
+    if (typeof window !== 'undefined' && window.location.origin) {
+      setClientOrigin(window.location.origin);
+    }
+  }, []);
+
   const liveCurl = useMemo(() => {
     const trimmedKey = apiKey.trim() || 'aether_live_your_key_here';
-    const base = typeof window !== 'undefined' ? window.location.origin : siteUrl;
+    const base = clientOrigin || siteUrl;
     const url = `${base}${activeMeta.path}`;
 
     if (mode === 'models') {
@@ -316,7 +324,7 @@ export function DocsTryIt({
     }
 
     return `curl ${url} \\\n  -H "Authorization: Bearer ${trimmedKey}" \\\n  -H "Content-Type: application/json" \\\n  -d '${compactBody}'`;
-  }, [activeBody, activeMeta.path, apiKey, mode, siteUrl]);
+  }, [activeBody, activeMeta.path, apiKey, clientOrigin, mode, siteUrl]);
 
   const copyText = async (text: string, setter: (v: boolean) => void) => {
     try {

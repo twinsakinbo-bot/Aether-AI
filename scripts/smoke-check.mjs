@@ -220,9 +220,9 @@ async function auditRoute(page, baseUrl, route, options) {
 async function verifyInteractiveFlows(context, baseUrl) {
   const page = await context.newPage({ viewport: { width: 1280, height: 800 } });
   const errors = [];
-  page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
+  page.on('pageerror', (e) => errors.push(`pageerror [${page.url()}]: ${e.message}`));
   page.on('console', (m) => {
-    if (m.type() === 'error') errors.push(`console: ${m.text()}`);
+    if (m.type() === 'error') errors.push(`console [${page.url()}]: ${m.text()}`);
   });
 
   // 1. Theme toggle & persistence across reload on /
