@@ -4,11 +4,10 @@ import { verifyTelegramByBotWebhook } from '@/lib/gateway/wallet';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-const DEFAULT_BOT_TOKEN = '8897157809:AAE5ig0Ipz45RP0Va58mMCzN9qjZtPTUUAg';
 const DEFAULT_CHANNEL_ID = '@AetherGateway';
 
 function getBotToken(): string {
-  return (process.env.TELEGRAM_BOT_TOKEN || DEFAULT_BOT_TOKEN).trim();
+  return (process.env.TELEGRAM_BOT_TOKEN || '').trim();
 }
 
 function getChannelId(): string {
