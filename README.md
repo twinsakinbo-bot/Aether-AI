@@ -8,6 +8,19 @@ Users sign up, get an API key, and point their own application at
 provider, routes the request, falls over to another backend when the first one
 fails, and meters the tokens against the account's plan.
 
+
+## Open source and community
+
+The original software source code that the maintainers have the right to license is available under the [Apache License 2.0](LICENSE). See [license scope](LICENSE-SCOPE.md) for excluded content, trademarks, third-party assets and retained rights. Existing notices and separately licensed components remain in force.
+
+- [Contributing and local development](CONTRIBUTING.md)
+- [Security reporting](SECURITY.md)
+- [Community standards](CODE_OF_CONDUCT.md)
+- [Maintenance priorities](ROADMAP.md)
+- [Open an issue](https://github.com/twinsakinbo-bot/Aether-AI/issues) or propose a pull request.
+
+The code license does not include access to the hosted service, credentials, paid features, or third-party services. Self-hosted instances use their own configuration and resources.
+
 ## The API
 
 ```
